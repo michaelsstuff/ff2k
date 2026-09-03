@@ -1,0 +1,69 @@
+name: "Development Pre-Release & Deploy"
+
+on:
+  push:
+    branches:
+      - develop
+    paths-ignore:
+      - "README.md"
+      - "docs/**"
+      - ".githooks/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  dev-release:
+    name: "Tag Alpha Pre-Release"
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, 'chore(release):')"
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Git User
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Bump Pre-Release Version
+        id: bump
+        run: |
+          chmod +x scripts/bump-version.sh
+          NEW_VER=$(./scripts/bump-version.sh --dev)
+          echo "version=$NEW_VER" >> "$GITHUB_OUTPUT"
+          echo "New dev version is $NEW_VER"
+
+      - name: Commit Version Bump & Tag
+        run: |
+          NEW_VER="${{ steps.bump.outputs.version }}"
+          TAG="v$NEW_VER"
+          
+          git add Cargo.toml Cargo.lock
+          git commit -m "chore(release): bump dev version to $NEW_VER [skip ci]" || echo "No changes to commit"
+          git tag -a "$TAG" -m "Development Alpha Release $TAG"
+          
+          git push origin develop --follow-tags
+
+  dev-deploy:
+    name: "Deploy Alpha to Development Environment"
+    needs: dev-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Deploy Placeholder
+        run: |
+          echo "🚀 Deploying FF2K Alpha Pre-Release ${{ needs.dev-release.outputs.version }} to dev/staging..."
+          # Insert Docker build/push or remote deployment steps here

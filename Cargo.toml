@@ -6,6 +6,13 @@ members = [
     "crates/worker",
 ]
 
+[workspace.package]
+version = "0.1.0-alpha.1"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["Michael Schietzsch <schietzsch@gmail.com>"]
+repository = "https://github.com/michaelsstuff/ff2k"
+
 [workspace.dependencies]
 tokio = { version = "1.40", features = ["full"] }
 axum = { version = "0.7", features = ["macros", "multipart"] }

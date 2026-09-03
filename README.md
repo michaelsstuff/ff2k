@@ -224,3 +224,103 @@ cargo test --workspace
 | `DELETE` | `/api/v1/tokens/:id` | Revoke Personal Access Token | Session Auth |
 | `GET` / `PATCH` | `/api/v1/users/me` | Get or update profile & preferences | Bearer Token / Session |
 
+
+---
+
+## 6. Git Flow, Automated SemVer & Commit Standards
+
+FF2K uses **Semantic Versioning 2.0.0**, an automated release pipeline, and strict **Conventional Commits 1.0.0** enforcement across local git hooks and GitHub Actions.
+
+### 6.1 Branching Model (Git Flow)
+
+```mermaid
+gitGraph
+   commit id: "v0.1.0-alpha.1"
+   branch develop
+   checkout develop
+   commit id: "feat(backend): bookmark api"
+   commit id: "fix(worker): epub timeout" tag: "v0.1.0-alpha.2"
+   checkout main
+   merge develop id: "release: v0.1.0" tag: "v0.1.0"
+   checkout develop
+   commit id: "feat(shared): crypto helper" tag: "v0.2.0-alpha.1"
+```
+
+| Branch | Purpose | Version Scheme | Triggered Automation |
+| :--- | :--- | :--- | :--- |
+| `main` | Production releases (milestone-ready) | `v0.1.0`, `v0.2.0`, `v1.0.0` | Production deploy + `CHANGELOG.md` + GitHub Release tag |
+| `develop` | Integration branch for alpha/pre-prod development | `v0.1.0-alpha.1`, `v0.1.0-alpha.2` | Dev deploy + Pre-release tag (`vX.Y.Z-alpha.N`) |
+| `feature/*`, `fix/*` | Short-lived feature & bugfix branches | Inherited from base | CI PR validation & Commitlint |
+
+---
+
+### 6.2 Commit Message Rules (Conventional Commits 1.0.0)
+
+All commit messages must strictly adhere to the Conventional Commits format:
+
+```text
+<type>(<optional-scope>)<!>: <description>
+
+[optional body]
+
+[optional footer(s)]
+```
+
+#### Allowed Types:
+| Type | Purpose | SemVer Impact | Example |
+| :--- | :--- | :--- | :--- |
+| `feat` | New feature or capability | **MINOR** (`0.1.0` $\to$ `0.2.0`) | `feat(api): add chapter bookmark endpoint` |
+| `fix` | Bug fix in code | **PATCH** (`0.1.0` $\to$ `0.1.1`) | `fix(worker): handle epub image decoding errors` |
+| `perf` | Performance improvement | **PATCH** (`0.1.0` $\to$ `0.1.1`) | `perf(db): add composite index on work slug` |
+| `refactor` | Code change that neither fixes nor adds a feature | None / Patch | `refactor(shared): extract password hashing` |
+| `docs` | Documentation only updates | None | `docs: update API setup and contributing guide` |
+| `test` | Adding or fixing test suites | None | `test(backend): add integration tests for auth` |
+| `style` | Formatting, white-space changes | None | `style: fix rustfmt indentation in router` |
+| `build` | Build system or cargo dependency changes | None / Patch | `build(deps): bump tokio from 1.39 to 1.40` |
+| `ci` | CI configuration and release scripts | None | `ci: add automated release workflow` |
+| `chore` | Maintenance tasks | None | `chore: update .gitignore rules` |
+| `revert` | Reverts a previous commit | **PATCH** | `revert: revert PR #42` |
+
+#### Breaking Changes:
+- Append `!` immediately before the colon, e.g.:
+  ```text
+  feat(api)!: replace v1 session token structure with PASETO
+  ```
+- Or add `BREAKING CHANGE: <explanation>` in the footer:
+  ```text
+  feat(auth): change token schema
+
+  BREAKING CHANGE: The /api/v1/auth/login endpoint now returns JWT tokens.
+  ```
+- Breaking changes automatically trigger a **MAJOR** SemVer bump (`0.1.0` $\to$ `1.0.0`).
+
+---
+
+### 6.3 Local Git Hook Setup
+
+Enforce commit standards locally before commits can be created:
+
+```bash
+# Run the setup script to enable git hooks
+./scripts/setup-hooks.sh
+```
+
+This installs `.githooks/commit-msg`, which validates commit messages and prevents invalid commits with helpful formatting tips.
+
+---
+
+### 6.4 Version Bumping & Changelog Preview
+
+You can preview or calculate next versions locally using the helper script:
+
+```bash
+# Preview current version and calculated next versions
+./scripts/bump-version.sh --preview
+
+# Calculate & apply next dev alpha bump (Cargo.toml + Cargo.lock)
+./scripts/bump-version.sh --dev
+
+# Calculate & apply next production SemVer bump (Cargo.toml + Cargo.lock)
+./scripts/bump-version.sh --prod
+```
+
