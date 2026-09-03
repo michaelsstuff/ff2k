@@ -2,6 +2,38 @@
 
 {% block title %}{{ work.title }} - FF2K{% endblock %}
 
+{% block head_extra %}
+    {% if work.rating.is_adult() %}
+    <meta name="rating" content="RTA-5042-1996-1400-1579-RTA">
+    {% endif %}
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "Book",
+        "name": {{ work.title|json }},
+        "description": {{ work.summary|json }},
+        "inLanguage": {{ work.language|json }},
+        "wordCount": {{ work.word_count }},
+        "numberOfPages": {{ work.chapter_count }},
+        "contentRating": {{ work.rating.schema_content_rating()|json }},
+        "typicalAgeRange": {{ work.rating.typical_age_range()|json }},
+        "author": [
+            {% for author in work.authors %}
+            {
+                "@type": "Person",
+                "name": {{ author|json }}
+            }{% if !loop.last %},{% endif %}
+            {% endfor %}
+        ],
+        "genre": [
+            {% for (name, _slug) in work.fandoms %}
+            {{ name|json }}{% if !loop.last %},{% endif %}
+            {% endfor %}
+        ]
+    }
+    </script>
+{% endblock %}
+
 {% block content %}
 <div class="card">
     <!-- Header with Title, Authors, and Rating -->

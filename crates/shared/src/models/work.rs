@@ -17,6 +17,42 @@ impl ContentRating {
     pub fn is_adult(&self) -> bool {
         matches!(self, ContentRating::Mature | ContentRating::Explicit)
     }
+
+    pub fn typical_age_range(&self) -> &'static str {
+        match self {
+            ContentRating::General => "all",
+            ContentRating::Teen => "13-17",
+            ContentRating::Mature => "18+",
+            ContentRating::Explicit => "18+",
+        }
+    }
+
+    pub fn schema_content_rating(&self) -> &'static str {
+        match self {
+            ContentRating::General => "General Audiences",
+            ContentRating::Teen => "Teen And Up",
+            ContentRating::Mature => "Mature",
+            ContentRating::Explicit => "Explicit",
+        }
+    }
+
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            ContentRating::General => "General Audiences",
+            ContentRating::Teen => "Teen And Up",
+            ContentRating::Mature => "Mature",
+            ContentRating::Explicit => "Explicit (18+)",
+        }
+    }
+
+    pub fn css_class(&self) -> &'static str {
+        match self {
+            ContentRating::General => "general",
+            ContentRating::Teen => "teen",
+            ContentRating::Mature => "mature",
+            ContentRating::Explicit => "explicit",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, utoipa::ToSchema)]
@@ -156,5 +192,29 @@ pub struct ChapterDetailsResponse {
     pub published_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_content_rating_attributes() {
+        assert_eq!(ContentRating::General.typical_age_range(), "all");
+        assert_eq!(ContentRating::Teen.typical_age_range(), "13-17");
+        assert_eq!(ContentRating::Mature.typical_age_range(), "18+");
+        assert_eq!(ContentRating::Explicit.typical_age_range(), "18+");
+
+        assert_eq!(ContentRating::General.schema_content_rating(), "General Audiences");
+        assert_eq!(ContentRating::Teen.schema_content_rating(), "Teen And Up");
+        assert_eq!(ContentRating::Mature.schema_content_rating(), "Mature");
+        assert_eq!(ContentRating::Explicit.schema_content_rating(), "Explicit");
+
+        assert!(!ContentRating::General.is_adult());
+        assert!(!ContentRating::Teen.is_adult());
+        assert!(ContentRating::Mature.is_adult());
+        assert!(ContentRating::Explicit.is_adult());
+    }
 }
 

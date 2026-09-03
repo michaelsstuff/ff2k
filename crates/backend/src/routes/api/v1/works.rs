@@ -5,7 +5,7 @@ use crate::{
 };
 use axum::{
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::IntoResponse,
     Json,
 };
@@ -183,19 +183,8 @@ pub async fn get_work(
         age_ctx.require_adult_access()?;
     }
 
-    let mut headers = HeaderMap::new();
-    if work.rating.is_adult() {
-        headers.insert("Age", "18".parse().unwrap());
-        headers.insert(
-            "PICS-Label",
-            r#"(pics-1.1 "http://www.icra.org/ratingsv02.html" l gen true for "http://ff2k" r (cz 1 lz 1 nz 1 oz 1 vz 1))"#
-                .parse()
-                .unwrap(),
-        );
-    }
-
     let response = WorkResponse::from(work);
-    Ok((headers, Json(response)))
+    Ok(Json(response))
 }
 
 pub async fn create_work(
@@ -245,18 +234,7 @@ pub async fn get_chapter(
 
     let chapter = work_service::get_chapter_details(&state, work_id, seq).await?;
 
-    let mut headers = HeaderMap::new();
-    if work.rating.is_adult() {
-        headers.insert("Age", "18".parse().unwrap());
-        headers.insert(
-            "PICS-Label",
-            r#"(pics-1.1 "http://www.icra.org/ratingsv02.html" l gen true for "http://ff2k" r (cz 1 lz 1 nz 1 oz 1 vz 1))"#
-                .parse()
-                .unwrap(),
-        );
-    }
-
-    Ok((headers, Json(chapter)))
+    Ok(Json(chapter))
 }
 
 pub async fn like_work_api(

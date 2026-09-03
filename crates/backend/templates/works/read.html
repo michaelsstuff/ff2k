@@ -2,6 +2,28 @@
 
 {% block title %}Chapter {{ chapter.sequence_number }}: {{ chapter.title }} - {{ work_title }} - FF2K{% endblock %}
 
+{% block head_extra %}
+    {% if work_rating.is_adult() %}
+    <meta name="rating" content="RTA-5042-1996-1400-1579-RTA">
+    {% endif %}
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "Chapter",
+        "name": {{ chapter.title|json }},
+        "position": {{ chapter.sequence_number }},
+        "wordCount": {{ chapter.word_count }},
+        "isPartOf": {
+            "@type": "Book",
+            "name": {{ work_title|json }},
+            "url": "/works/{{ work_slug }}",
+            "contentRating": {{ work_rating.schema_content_rating()|json }},
+            "typicalAgeRange": {{ work_rating.typical_age_range()|json }}
+        }
+    }
+    </script>
+{% endblock %}
+
 {% block content %}
 <div class="card">
     <div style="margin-bottom: 1.5rem; text-align: center;">

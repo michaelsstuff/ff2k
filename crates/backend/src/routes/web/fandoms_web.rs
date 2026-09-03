@@ -11,7 +11,7 @@ use axum::{
     http::StatusCode,
     response::Response,
 };
-use shared::models::{ContentRating, Fandom, Work};
+use shared::models::{Fandom, Work};
 use uuid::Uuid;
 
 pub struct FandomViewItem {
@@ -135,19 +135,13 @@ pub async fn get_fandom_web(
     let mut work_items = Vec::with_capacity(works.len());
     for w in works {
         if let Ok(meta) = crate::services::work_service::fetch_work_full_metadata(&state, w).await {
-            let (rating_str, rating_cls) = match meta.rating {
-                ContentRating::General => ("General Audiences", "general"),
-                ContentRating::Teen => ("Teen And Up", "teen"),
-                ContentRating::Mature => ("Mature", "mature"),
-                ContentRating::Explicit => ("Explicit (18+)", "explicit"),
-            };
             work_items.push(WorkViewItem {
                 id: meta.id,
                 title: meta.title,
                 slug: meta.slug,
                 summary: meta.summary,
-                rating: rating_str.to_string(),
-                rating_class: rating_cls.to_string(),
+                rating: meta.rating.display_name().to_string(),
+                rating_class: meta.rating.css_class().to_string(),
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,

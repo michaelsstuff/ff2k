@@ -14,7 +14,7 @@ use axum::{
 use serde::Deserialize;
 use shared::{
     crypto::{hash_identity_peppered, hash_password},
-    models::{ContentRating, User, UserRole, Work},
+    models::{User, UserRole, Work},
 };
 use uuid::Uuid;
 
@@ -116,19 +116,13 @@ pub async fn profile_page(
     let mut liked_items = Vec::with_capacity(liked_raw.len());
     for w in liked_raw {
         if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
-            let (rating_str, rating_cls) = match meta.rating {
-                ContentRating::General => ("General Audiences", "general"),
-                ContentRating::Teen => ("Teen And Up", "teen"),
-                ContentRating::Mature => ("Mature", "mature"),
-                ContentRating::Explicit => ("Explicit (18+)", "explicit"),
-            };
             liked_items.push(WorkViewItem {
                 id: meta.id,
                 title: meta.title,
                 slug: meta.slug,
                 summary: meta.summary,
-                rating: rating_str.to_string(),
-                rating_class: rating_cls.to_string(),
+                rating: meta.rating.display_name().to_string(),
+                rating_class: meta.rating.css_class().to_string(),
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,
@@ -299,19 +293,13 @@ pub async fn profile_submit(
     let mut liked_items = Vec::with_capacity(liked_raw.len());
     for w in liked_raw {
         if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
-            let (rating_str, rating_cls) = match meta.rating {
-                ContentRating::General => ("General Audiences", "general"),
-                ContentRating::Teen => ("Teen And Up", "teen"),
-                ContentRating::Mature => ("Mature", "mature"),
-                ContentRating::Explicit => ("Explicit (18+)", "explicit"),
-            };
             liked_items.push(WorkViewItem {
                 id: meta.id,
                 title: meta.title,
                 slug: meta.slug,
                 summary: meta.summary,
-                rating: rating_str.to_string(),
-                rating_class: rating_cls.to_string(),
+                rating: meta.rating.display_name().to_string(),
+                rating_class: meta.rating.css_class().to_string(),
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,
@@ -407,12 +395,6 @@ pub async fn author_dashboard(
     let work_items = works
         .into_iter()
         .map(|w| {
-            let (rating_str, rating_cls) = match w.rating {
-                ContentRating::General => ("General Audiences", "general"),
-                ContentRating::Teen => ("Teen And Up", "teen"),
-                ContentRating::Mature => ("Mature", "mature"),
-                ContentRating::Explicit => ("Explicit (18+)", "explicit"),
-            };
             let status_str = match w.status {
                 shared::models::WorkStatus::Draft => "draft",
                 shared::models::WorkStatus::Published => "published",
@@ -422,8 +404,8 @@ pub async fn author_dashboard(
             AuthorWorkViewItem {
                 id: w.id,
                 title: w.title,
-                rating: rating_str.to_string(),
-                rating_class: rating_cls.to_string(),
+                rating: w.rating.display_name().to_string(),
+                rating_class: w.rating.css_class().to_string(),
                 word_count: w.word_count,
                 chapter_count: w.chapter_count,
                 status: status_str.to_string(),
@@ -471,19 +453,13 @@ pub async fn public_likes_page(
     let mut liked_items = Vec::with_capacity(liked_raw.len());
     for w in liked_raw {
         if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
-            let (rating_str, rating_cls) = match meta.rating {
-                ContentRating::General => ("General Audiences", "general"),
-                ContentRating::Teen => ("Teen And Up", "teen"),
-                ContentRating::Mature => ("Mature", "mature"),
-                ContentRating::Explicit => ("Explicit (18+)", "explicit"),
-            };
             liked_items.push(WorkViewItem {
                 id: meta.id,
                 title: meta.title,
                 slug: meta.slug,
                 summary: meta.summary,
-                rating: rating_str.to_string(),
-                rating_class: rating_cls.to_string(),
+                rating: meta.rating.display_name().to_string(),
+                rating_class: meta.rating.css_class().to_string(),
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,

@@ -38,7 +38,7 @@ rand = "0.8"
 ammonia = "4.0"
 utoipa = { version = "5.0", features = ["axum_extras", "chrono", "uuid"] }
 utoipa-swagger-ui = { version = "8.0", features = ["axum"] }
-askama = { version = "0.12", features = ["with-axum"] }
+askama = { version = "0.12", features = ["with-axum", "serde-json"] }
 askama_axum = "0.4"
 validator = { version = "0.19", features = ["derive"] }
 aws-sdk-s3 = "1.52"

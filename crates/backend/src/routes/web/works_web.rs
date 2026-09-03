@@ -47,6 +47,7 @@ pub struct ChapterReadTemplate {
     pub work_id: Uuid,
     pub work_slug: String,
     pub work_title: String,
+    pub work_rating: ContentRating,
     pub chapter: ChapterReadItem,
 }
 
@@ -103,19 +104,13 @@ pub async fn list_works_web(
     let mut work_items = Vec::with_capacity(works.len());
     for w in works {
         if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
-            let (rating_str, rating_cls) = match meta.rating {
-                ContentRating::General => ("General Audiences", "general"),
-                ContentRating::Teen => ("Teen And Up", "teen"),
-                ContentRating::Mature => ("Mature", "mature"),
-                ContentRating::Explicit => ("Explicit (18+)", "explicit"),
-            };
             work_items.push(WorkViewItem {
                 id: meta.id,
                 title: meta.title,
                 slug: meta.slug,
                 summary: meta.summary,
-                rating: rating_str.to_string(),
-                rating_class: rating_cls.to_string(),
+                rating: meta.rating.display_name().to_string(),
+                rating_class: meta.rating.css_class().to_string(),
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,
@@ -182,13 +177,6 @@ pub async fn get_work_web(
     .await
     .unwrap_or_default();
 
-    let (rating_str, rating_cls) = match work.rating {
-        ContentRating::General => ("General Audiences", "general"),
-        ContentRating::Teen => ("Teen And Up", "teen"),
-        ContentRating::Mature => ("Mature", "mature"),
-        ContentRating::Explicit => ("Explicit (18+)", "explicit"),
-    };
-
     let chapter_items = chapters
         .into_iter()
         .map(|c| ChapterItem {
@@ -201,8 +189,8 @@ pub async fn get_work_web(
     let template = WorkDetailTemplate {
         current_username,
         work: meta,
-        rating_str: rating_str.to_string(),
-        rating_class: rating_cls.to_string(),
+        rating_str: work.rating.display_name().to_string(),
+        rating_class: work.rating.css_class().to_string(),
         chapters: chapter_items,
     };
 
@@ -242,6 +230,7 @@ pub async fn read_chapter_web(
         work_id: work.id,
         work_slug: work.slug,
         work_title: work.title,
+        work_rating: work.rating,
         chapter: ChapterReadItem {
             sequence_number: chapter.sequence_number,
             title: chapter.title,

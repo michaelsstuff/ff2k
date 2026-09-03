@@ -81,8 +81,8 @@ To prevent tag explosion and maintain high-speed query indexing:
 - When banned, user rows are purged while the hash is stored in `banned_identity_hashes`. Registration attempts silently check against this hash table.
 
 ### 2.4 Age-Gating & Edge Caching
-- Clean URLs serve age-restricted content through edge-validated HMAC tokens.
-- Explicit endpoints attach `Age: 18` and ICRA `PICS-Label` headers, and serve `/age-de.xml` for international compliance.
+- Clean URLs serve age-restricted content through edge-validated HMAC tokens and session verification (`AgeGateContext`).
+- Serves machine-readable `/age-de.xml` for international and German youth media compliance (JMStV / FSM).
 
 
 
