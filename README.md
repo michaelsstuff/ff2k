@@ -135,7 +135,7 @@ Please refer to [**CONTRIBUTING.md**](CONTRIBUTING.md) for full development guid
 
 If you discover a security vulnerability in FF2K, please review our [**Security Policy (SECURITY.md)**](SECURITY.md).
 Confidential reports should be sent to:
-📧 **security@fail4free.de** (PGP encrypted).
+📧 **security@ff2k.net** (PGP encrypted).
 
 ---
 

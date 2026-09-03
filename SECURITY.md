@@ -9,7 +9,7 @@ We take the security of FF2K seriously. If you believe you have found a security
 ### Responsible Disclosure
 
 Send an email to:
-📧 **security@fail4free.de**
+📧 **security@ff2k.net**
 
 For confidential communication and encrypted vulnerability disclosures, please encrypt your message using our PGP public key below.
 
@@ -20,20 +20,20 @@ For confidential communication and encrypted vulnerability disclosures, please e
 ```text
 -----BEGIN PGP PUBLIC KEY BLOCK-----
 
-xjMEapk9SBYJKwYBBAHaRw8BAQdAWqQ6F+XqihIAJU9qYW3Ox2ezSTLzs7iR
-nV/VXDBeUinNLXNlY3VyaXR5QGZhaWw0ZnJlZS5kZSA8c2VjdXJpdHlAZmFp
-bDRmcmVlLmRlPsLAEQQTFgoAgwWCapk9SAMLCQcJEDbsX6bjEb04RRQAAAAA
-ABwAIHNhbHRAbm90YXRpb25zLm9wZW5wZ3Bqcy5vcmdsfVyhn1kl6dVwgL92
-9nvH/tZVZeNZC76ePQp7PTyM8AMVCggEFgACAQIZAQKbAwIeARYhBKHctQ3e
-jyetR5Rb9TbsX6bjEb04AAAToQEA3de9d4kUCCiSqeTNhV7yIyxgQjExNCje
-xld+dbRxLEIA/1VnjmLtN6p44Z4YyEYxTEZCkxVKaQoKm6l/Dk9LCgAEzjgE
-apk9SBIKKwYBBAGXVQEFAQEHQFkwHHeDIFKGXtTnS2IrNJobl4XAr0d04KQ4
-2tTtCpZ0AwEIB8K+BBgWCgBwBYJqmT1ICRA27F+m4xG9OEUUAAAAAAAcACBz
-YWx0QG5vdGF0aW9ucy5vcGVucGdwanMub3JnFZd4eRRDH8geNmmEUnzFs3tM
-HYAWAxb8WT0dBHOQbP0CmwwWIQSh3LUN3o8nrUeUW/U27F+m4xG9OAAAqOIB
-AKZowlHZPr19dS9pyYt+yrLrNnn+XxrCwGfQFTg1V0Q/AQCZgtspmxuXgGRn
-F3Xzxtq19uyY4EnC2MgMNWTTrJtTDQ==
-=EV2Z
+xjMEaplP2BYJKwYBBAHaRw8BAQdAKT6TulKfhvgJ5rBfCWFI5eEVYtDe5HoM
+RWMNZPqMmPPNJXNlY3VyaXR5QGZmMmsubmV0IDxzZWN1cml0eUBmZjJrLm5l
+dD7CwBEEExYKAIMFgmqZT9gDCwkHCRDI0P+CvFioBEUUAAAAAAAcACBzYWx0
+QG5vdGF0aW9ucy5vcGVucGdwanMub3Jn2ebq6N4hW6siRhp052/rOIbSSpHn
+6uquaiq20LM9RroDFQoIBBYAAgECGQECmwMCHgEWIQQpepSriqgZcXS7K+7I
+0P+CvFioBAAApbUBAJBl9GhNQyVotNe0PqW22hbr7VjVzcTcCGQdvzJYwD3s
+AQDT6nNLyLtboUf2kl7kq349MFWuj9Ha0FES91jIFLDwDs44BGqZT9gSCisG
+AQQBl1UBBQEBB0BHkYUYeWnkORCT+5qMiD/F3N1pNXzeS7mkv8fl6eD0EQMB
+CAfCvgQYFgoAcAWCaplP2AkQyND/grxYqARFFAAAAAAAHAAgc2FsdEBub3Rh
+dGlvbnMub3BlbnBncGpzLm9yZyIpytW6Ol8MVH8ieOCc7s4vamCf7BF6sYIr
+y9WkaMPtApsMFiEEKXqUq4qoGXF0uyvuyND/grxYqAQAAEUDAQDmd2ZAM2U+
+c/qSbUYN/PJD+71s1Ol/Tb/FIs1vTqiXVwD9HF17IZbF3buEVwm13hEPDvRj
+X1iVqhPStxxgUQsbbQM=
+=dTGC
 -----END PGP PUBLIC KEY BLOCK-----
 ```
 
