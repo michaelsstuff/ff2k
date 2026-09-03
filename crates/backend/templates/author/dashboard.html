@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+
+{% block title %}Author Studio - FF2K{% endblock %}
+
+{% block content %}
+<div style="margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center;">
+    <div>
+        <h1 style="margin: 0 0 0.25rem 0; color: var(--primary);">Author Studio</h1>
+        <p style="margin: 0; color: var(--text-muted);">Manage your stories, series, and release schedules.</p>
+    </div>
+    <div>
+        <a href="/profile" class="badge" style="padding: 0.5rem 1rem; text-decoration: none;">&larr; Back to Profile</a>
+    </div>
+</div>
+
+<!-- Author Stats Overview -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem;">
+    <div class="card" style="margin-bottom: 0; text-align: center;">
+        <div style="color: var(--text-muted); font-size: 0.9rem;">Total Works</div>
+        <div style="font-size: 2rem; font-weight: 700; color: var(--primary); margin: 0.25rem 0;">{{ author_stats.works_count }}</div>
+    </div>
+    <div class="card" style="margin-bottom: 0; text-align: center;">
+        <div style="color: var(--text-muted); font-size: 0.9rem;">Total Word Count</div>
+        <div style="font-size: 2rem; font-weight: 700; color: var(--text-color); margin: 0.25rem 0;">{{ author_stats.total_words }}</div>
+    </div>
+    <div class="card" style="margin-bottom: 0; text-align: center;">
+        <div style="color: var(--text-muted); font-size: 0.9rem;">Published Chapters</div>
+        <div style="font-size: 2rem; font-weight: 700; color: var(--text-color); margin: 0.25rem 0;">{{ author_stats.chapters_count }}</div>
+    </div>
+    <div class="card" style="margin-bottom: 0; text-align: center;">
+        <div style="color: var(--text-muted); font-size: 0.9rem;">Subscribers</div>
+        <div style="font-size: 2rem; font-weight: 700; color: #86efac; margin: 0.25rem 0;">{{ author_stats.subscribers_count }}</div>
+    </div>
+</div>
+
+<!-- Dummy Author Functionality / Preview Box -->
+<div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h3 style="margin: 0;">Your Works</h3>
+        <div style="display: flex; gap: 0.5rem;">
+            <a href="/docs" class="btn" style="padding: 0.4rem 0.9rem; font-size: 0.9rem;">+ New Work (API)</a>
+        </div>
+    </div>
+
+    {% if works.is_empty() %}
+    <div style="padding: 2.5rem 1rem; text-align: center; background-color: var(--bg-color); border-radius: 6px;">
+        <p style="color: var(--text-muted); margin-bottom: 1rem;">You have not published any works yet.</p>
+        <p style="font-size: 0.9rem; color: var(--text-muted); max-width: 500px; margin: 0 auto;">
+            Use the web reader or the native Developer REST API at <code>/api/v1/works</code> to publish chapters and trigger automatic MinIO S3 storage & plagiarism fingerprinting.
+        </p>
+    </div>
+    {% else %}
+    <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+        {% for w in works %}
+        <div style="padding: 1rem; background-color: var(--bg-color); border-radius: 6px; display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                <h4 style="margin: 0 0 0.25rem 0;"><a href="/works/{{ w.id }}" style="color: var(--text-color); text-decoration: none;">{{ w.title }}</a></h4>
+                <div style="font-size: 0.85rem; color: var(--text-muted);">
+                    <span>{{ w.word_count }} words</span> &bull; 
+                    <span>{{ w.chapter_count }} chapter(s)</span> &bull; 
+                    <span>Status: <strong style="text-transform: capitalize;">{{ w.status }}</strong></span>
+                </div>
+            </div>
+            <div>
+                <span class="badge {{ w.rating_class }}">{{ w.rating }}</span>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

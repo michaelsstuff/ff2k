@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+
+{% block title %}{{ work.title }} - FF2K{% endblock %}
+
+{% block content %}
+<div class="card">
+    <!-- Header with Title, Authors, and Rating -->
+    <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 1rem;">
+        <div>
+            <h1 style="margin: 0 0 0.25rem 0; color: var(--primary);">{{ work.title }}</h1>
+            <div style="font-size: 1.05rem; color: var(--text-muted); margin-bottom: 0.5rem;">
+                by 
+                {% for author in work.authors %}
+                <strong style="color: var(--text-color);">{{ author }}</strong>{% if !loop.last %}, {% endif %}
+                {% endfor %}
+            </div>
+            <div style="color: var(--text-muted); font-size: 0.9rem;">
+                <span>Language: {{ work.language }}</span> &bull;
+                <span>{{ work.word_count }} words</span> &bull;
+                <span>{{ work.chapter_count }} chapter(s)</span>
+            </div>
+        </div>
+        <div>
+            <span class="badge {{ rating_class }}">{{ rating_str }}</span>
+        </div>
+    </div>
+
+    <!-- Structured Tag Taxonomy Section -->
+    <div style="margin: 1.5rem 0; padding: 1rem; background-color: var(--bg-color); border-radius: 6px; display: flex; flex-direction: column; gap: 0.75rem; font-size: 0.9rem;">
+        <!-- Fandoms -->
+        {% if !work.fandoms.is_empty() %}
+        <div>
+            <strong style="color: var(--text-muted);">Fandoms:</strong>
+            {% for (name, slug) in work.fandoms %}
+            <a href="/fandoms/{{ slug }}" class="badge" style="background-color: #312e81; color: #c7d2fe; text-decoration: none; margin-left: 0.25rem;">{{ name }}</a>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Warnings -->
+        {% if !work.warnings.is_empty() %}
+        <div>
+            <strong style="color: var(--text-muted);">Warnings:</strong>
+            {% for w in work.warnings %}
+            <span class="badge" style="background-color: #7f1d1d; color: #fca5a5; margin-left: 0.25rem;">{{ w }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Categories -->
+        {% if !work.categories.is_empty() %}
+        <div>
+            <strong style="color: var(--text-muted);">Categories:</strong>
+            {% for c in work.categories %}
+            <span class="badge" style="background-color: #14532d; color: #86efac; margin-left: 0.25rem;">{{ c }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Relationships -->
+        {% if !work.relationships.is_empty() %}
+        <div>
+            <strong style="color: var(--text-muted);">Relationships:</strong>
+            {% for r in work.relationships %}
+            <span class="badge" style="background-color: #701a75; color: #f5d0fe; margin-left: 0.25rem;">{{ r }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Characters -->
+        {% if !work.characters.is_empty() %}
+        <div>
+            <strong style="color: var(--text-muted);">Characters:</strong>
+            {% for ch in work.characters %}
+            <span class="badge" style="background-color: var(--tag-bg); color: var(--tag-text); margin-left: 0.25rem;">{{ ch }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Flavors / Additional Tags -->
+        {% if !work.flavors.is_empty() %}
+        <div>
+            <strong style="color: var(--text-muted);">Tags & Tropes:</strong>
+            {% for f in work.flavors %}
+            <span class="badge" style="background-color: #1e293b; border: 1px solid var(--border-color); color: var(--text-muted); margin-left: 0.25rem;">{{ f }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Summary -->
+    <div style="margin: 1.5rem 0; padding: 1rem; background-color: var(--bg-color); border-radius: 6px; border-left: 3px solid var(--primary);">
+        <h4 style="margin: 0 0 0.5rem 0;">Summary</h4>
+        <p style="margin: 0; color: var(--text-color); font-size: 1rem; line-height: 1.6;">{{ work.summary }}</p>
+    </div>
+
+    {% if work.authors_note.is_some() %}
+    <div style="margin: 1.5rem 0; padding: 1rem; background-color: var(--bg-color); border-radius: 6px;">
+        <h4 style="margin: 0 0 0.5rem 0;">Author's Note</h4>
+        <p style="margin: 0; color: var(--text-muted); font-style: italic;">{{ work.authors_note.as_deref().unwrap_or("") }}</p>
+    </div>
+    {% endif %}
+
+    <!-- Chapter Index -->
+    <h3 style="margin-top: 2rem; margin-bottom: 1rem;">Chapters</h3>
+    {% if chapters.is_empty() %}
+    <p style="color: var(--text-muted);">No published chapters yet.</p>
+    {% else %}
+    <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+        {% for ch in chapters %}
+        <div style="padding: 0.75rem 1rem; background-color: var(--bg-color); border-radius: 6px; display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                <strong>Chapter {{ ch.sequence_number }}:</strong> 
+                <a href="/works/{{ work.slug }}/chapters/{{ ch.sequence_number }}" style="color: var(--primary); font-weight: 500; margin-left: 0.5rem;">{{ ch.title }}</a>
+            </div>
+            <div style="color: var(--text-muted); font-size: 0.85rem;">
+                {{ ch.word_count }} words
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- Proof-of-Reading Engagement Gate & Like Component -->
+    <div x-data="{
+        liked: localStorage.getItem('ff2k_liked_{{ work.slug }}') === 'true',
+        timeElapsed: false,
+        scrolled: false
+    }"
+    x-init="
+        setTimeout(() => {
+            timeElapsed = true;
+            if (scrolled) $dispatch('load-like-btn');
+        }, 20000);
+        let observer = new IntersectionObserver((entries) => {
+            if (entries[0].isIntersecting) {
+                scrolled = true;
+                if (timeElapsed) $dispatch('load-like-btn');
+            }
+        });
+        observer.observe($refs.tracker);
+    "
+    id="like-container"
+    style="margin-top: 2.5rem; text-align: center; border-top: 1px solid var(--border-color); padding-top: 2rem;">
+
+        <!-- Scroll Tracking Sentinel -->
+        <div x-ref="tracker" style="height: 1px; width: 100%;"></div>
+
+        <!-- State A: Already liked in this browser -->
+        <template x-if="liked">
+            <button class="btn" disabled style="background-color: #be185d; color: white; cursor: default;">
+                ❤️ Liked! ({{ work.likes_count }})
+            </button>
+        </template>
+
+        <!-- State B: Pending reading engagement -->
+        <template x-if="!liked">
+            <div @load-like-btn.window="$dispatch('trigger-htmx')">
+                <button class="btn" style="opacity: 0.7; cursor: default;" title="Finish reading to like this work">
+                    🤍 Like ({{ work.likes_count }})
+                </button>
+                <div hx-get="/works/{{ work.slug }}/like-button"
+                     hx-trigger="trigger-htmx from:body"
+                     hx-target="#like-container"
+                     hx-swap="outerHTML"></div>
+            </div>
+        </template>
+    </div>
+</div>
+{% endblock %}
+
+

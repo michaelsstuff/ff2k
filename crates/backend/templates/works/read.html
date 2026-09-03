@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+
+{% block title %}Chapter {{ chapter.sequence_number }}: {{ chapter.title }} - {{ work_title }} - FF2K{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div style="margin-bottom: 1.5rem; text-align: center;">
+        <p style="color: var(--text-muted); margin-bottom: 0.25rem;">
+            <a href="/works/{{ work_slug }}" style="color: var(--text-muted); text-decoration: underline;">&larr; Back to {{ work_title }}</a>
+        </p>
+        <h1 style="margin: 0 0 0.5rem 0; color: var(--primary);">Chapter {{ chapter.sequence_number }}: {{ chapter.title }}</h1>
+        <div style="font-size: 0.85rem; color: var(--text-muted);">
+            <span>{{ chapter.word_count }} words</span>
+        </div>
+    </div>
+
+    {% if !chapter.authors_note_before.is_empty() %}
+    <div style="margin: 1.5rem 0; padding: 1rem; background-color: var(--bg-color); border-radius: 6px; font-style: italic; color: var(--text-muted);">
+        <strong>Author's Note:</strong> {{ chapter.authors_note_before }}
+    </div>
+    {% endif %}
+
+    <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 2rem 0;">
+
+    <article style="font-size: 1.15rem; line-height: 1.8; color: var(--text-color); margin: 2rem 0;">
+        {{ chapter.content_html|safe }}
+    </article>
+
+    <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 2rem 0;">
+
+    {% if !chapter.authors_note_after.is_empty() %}
+    <div style="margin: 1.5rem 0; padding: 1rem; background-color: var(--bg-color); border-radius: 6px; font-style: italic; color: var(--text-muted);">
+        <strong>End Note:</strong> {{ chapter.authors_note_after }}
+    </div>
+    {% endif %}
+
+    <!-- Proof-of-Reading Engagement Gate & Like Component -->
+    <div x-data="{
+        liked: localStorage.getItem('ff2k_liked_{{ work_slug }}') === 'true',
+        timeElapsed: false,
+        scrolled: false
+    }"
+    x-init="
+        setTimeout(() => {
+            timeElapsed = true;
+            if (scrolled) $dispatch('load-like-btn');
+        }, 20000);
+        let observer = new IntersectionObserver((entries) => {
+            if (entries[0].isIntersecting) {
+                scrolled = true;
+                if (timeElapsed) $dispatch('load-like-btn');
+            }
+        });
+        observer.observe($refs.tracker);
+    "
+    id="like-container"
+    style="margin: 2rem 0; text-align: center;">
+
+        <!-- Scroll Tracking Sentinel -->
+        <div x-ref="tracker" style="height: 1px; width: 100%;"></div>
+
+        <!-- State A: Already liked in this browser -->
+        <template x-if="liked">
+            <button class="btn" disabled style="background-color: #be185d; color: white; cursor: default;">
+                ❤️ Liked!
+            </button>
+        </template>
+
+        <!-- State B: Pending reading engagement -->
+        <template x-if="!liked">
+            <div @load-like-btn.window="$dispatch('trigger-htmx')">
+                <button class="btn" style="opacity: 0.7; cursor: default;" title="Finish reading to like this story">
+                    🤍 Like Story
+                </button>
+                <div hx-get="/works/{{ work_slug }}/like-button"
+                     hx-trigger="trigger-htmx from:body"
+                     hx-target="#like-container"
+                     hx-swap="outerHTML"></div>
+            </div>
+        </template>
+    </div>
+
+    <div style="display: flex; justify-content: space-between; margin-top: 2rem;">
+
+        <div>
+            {% if chapter.sequence_number > 1 %}
+            <a href="/works/{{ work_slug }}/chapters/{{ chapter.sequence_number - 1 }}" class="badge" style="padding: 0.5rem 1rem; text-decoration: none;">&larr; Previous Chapter</a>
+            {% endif %}
+        </div>
+        <div>
+            <a href="/works/{{ work_slug }}" class="badge" style="padding: 0.5rem 1rem; text-decoration: none;">Work Index</a>
+        </div>
+        <div>
+            <a href="/works/{{ work_slug }}/chapters/{{ chapter.sequence_number + 1 }}" class="badge" style="padding: 0.5rem 1rem; text-decoration: none;">Next Chapter &rarr;</a>
+        </div>
+    </div>
+</div>
+{% endblock %}
+

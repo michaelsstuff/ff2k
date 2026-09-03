@@ -1,0 +1,47 @@
+use serde::Deserialize;
+use std::env;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct AppConfig {
+    pub database_url: String,
+    pub redis_url: String,
+    pub server_host: String,
+    pub server_port: u16,
+    pub pepper_secret: String,
+    pub session_secret: String,
+    pub edge_hmac_secret: String,
+    pub s3_endpoint: Option<String>,
+    pub s3_bucket: String,
+    pub s3_region: String,
+    pub s3_access_key: String,
+    pub s3_secret_key: String,
+}
+
+impl AppConfig {
+    pub fn load_from_env() -> Result<Self, anyhow::Error> {
+        let _ = dotenvy::dotenv();
+
+        Ok(Self {
+            database_url: env::var("DATABASE_URL")
+                .unwrap_or_else(|_| "postgres://postgres:postgres@localhost:5432/ff2k_dev".to_string()),
+            redis_url: env::var("REDIS_URL")
+                .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string()),
+            server_host: env::var("SERVER_HOST").unwrap_or_else(|_| "0.0.0.0".to_string()),
+            server_port: env::var("SERVER_PORT")
+                .unwrap_or_else(|_| "3000".to_string())
+                .parse()
+                .unwrap_or(3000),
+            pepper_secret: env::var("PEPPER_SECRET")
+                .unwrap_or_else(|_| "default_secret_pepper_please_change_in_production_ff2k".to_string()),
+            session_secret: env::var("SESSION_SECRET")
+                .unwrap_or_else(|_| "default_session_secret_please_change_in_production_ff2k".to_string()),
+            edge_hmac_secret: env::var("EDGE_HMAC_SECRET")
+                .unwrap_or_else(|_| "default_edge_secret_please_change_in_production_ff2k".to_string()),
+            s3_endpoint: env::var("S3_ENDPOINT").ok(),
+            s3_bucket: env::var("S3_BUCKET").unwrap_or_else(|_| "ff2k-chapters".to_string()),
+            s3_region: env::var("S3_REGION").unwrap_or_else(|_| "us-east-1".to_string()),
+            s3_access_key: env::var("AWS_ACCESS_KEY_ID").unwrap_or_else(|_| "minioadmin".to_string()),
+            s3_secret_key: env::var("AWS_SECRET_ACCESS_KEY").unwrap_or_else(|_| "minioadmin".to_string()),
+        })
+    }
+}

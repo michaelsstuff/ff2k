@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Terms of Service - FF2K{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h1>Terms of Service & Usage Policy</h1>
+    <p><em>Effective Date: August 31, 2026</em></p>
+
+    <h3>1. Acceptable Content & Tag Taxonomy</h3>
+    <p>
+        All works must be classified accurately according to our dual-layer Tag Taxonomy. 
+        Conversational commentary in tag fields is strictly prohibited; authors must use the dedicated Author's Note fields.
+    </p>
+
+    <h3>2. Plagiarism, Scraping & Automated Bot Abuse</h3>
+    <p>
+        Automated scraping, bulk downloading outside approved API rate limits, and plagiarism are strictly banned.
+        Our systems utilize automated MinHash/LSH signature fingerprinting to detect unauthorized content duplication.
+    </p>
+
+    <h3>3. Age Verification & Adult Content</h3>
+    <p>
+        Content classified as <strong>Mature</strong> or <strong>Explicit</strong> is strictly age-gated.
+        Users accessing adult content must verify their age. Unverified requests to adult content will be rejected with HTTP 403.
+    </p>
+
+    <h3>4. Enforcement & Account Bans</h3>
+    <p>
+        Violations of these terms result in a graduated enforcement ladder: Warnings, Content Removal, Account Suspension,
+        or Permanent Placement on our Cryptographic Ban List.
+    </p>
+</div>
+{% endblock %}

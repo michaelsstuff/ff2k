@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}FF2K - Fanfiction Platform{% endblock %}</title>
+    <!-- HTMX 4.0.0 for dynamic server-rendered fragments -->
+    <script src="https://unpkg.com/htmx.org@4.0.0"></script>
+    <!-- Alpine.js for lightweight UI state -->
+    <script defer src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js"></script>
+
+    <!-- Simple modern typography and responsive styling -->
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --surface-color: #1e293b;
+            --text-color: #f8fafc;
+            --text-muted: #94a3b8;
+            --primary: #6366f1;
+            --primary-hover: #4f46e5;
+            --border-color: #334155;
+            --tag-bg: #334155;
+            --tag-text: #e2e8f0;
+            --danger: #ef4444;
+        }
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            line-height: 1.6;
+        }
+        header {
+            background-color: var(--surface-color);
+            border-bottom: 1px solid var(--border-color);
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        header a {
+            color: var(--text-color);
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .nav-links {
+            display: flex;
+            gap: 1.5rem;
+            align-items: center;
+        }
+        .nav-links a {
+            color: var(--text-muted);
+            font-weight: 500;
+        }
+        .nav-links a:hover {
+            color: var(--text-color);
+        }
+        main {
+            max-width: 1100px;
+            margin: 2rem auto;
+            padding: 0 1.5rem;
+        }
+        .card {
+            background-color: var(--surface-color);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+        .form-group {
+            margin-bottom: 1.25rem;
+        }
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+            font-size: 0.95rem;
+        }
+        .form-control {
+            width: 100%;
+            padding: 0.65rem 0.85rem;
+            background-color: var(--bg-color);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            color: var(--text-color);
+            font-size: 1rem;
+            box-sizing: border-box;
+        }
+        .form-control:focus {
+            outline: none;
+            border-color: var(--primary);
+        }
+        .btn {
+            display: inline-block;
+            padding: 0.7rem 1.5rem;
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            text-align: center;
+        }
+        .btn:hover {
+            background-color: var(--primary-hover);
+        }
+        .alert {
+            padding: 0.85rem 1rem;
+            border-radius: 6px;
+            margin-bottom: 1.25rem;
+            font-size: 0.95rem;
+        }
+        .alert-danger {
+            background-color: #7f1d1d;
+            color: #fca5a5;
+            border: 1px solid #991b1b;
+        }
+        .alert-success {
+            background-color: #14532d;
+            color: #86efac;
+            border: 1px solid #166534;
+        }
+        .badge {
+
+
+            display: inline-block;
+            padding: 0.2rem 0.6rem;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            background-color: var(--tag-bg);
+            color: var(--tag-text);
+        }
+        .badge.explicit {
+            background-color: #7f1d1d;
+            color: #fca5a5;
+        }
+        .badge.mature {
+            background-color: #78350f;
+            color: #fde68a;
+        }
+        .badge.general {
+            background-color: #14532d;
+            color: #86efac;
+        }
+        footer {
+            border-top: 1px solid var(--border-color);
+            padding: 2rem;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+        }
+        footer a {
+            color: var(--text-muted);
+            margin: 0 0.5rem;
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <a href="/" style="font-size: 1.25rem; color: var(--primary);">FF2K</a>
+        </div>
+        <div class="nav-links">
+            <a href="/works">Works</a>
+            <a href="/fandoms">Fandoms</a>
+            {% if !current_username.is_empty() %}
+            <a href="/profile" style="color: var(--text-color); font-weight: 600; font-size: 0.95rem; text-decoration: none;">👤 {{ current_username }}</a>
+            <a href="/logout" style="color: var(--danger); font-size: 0.9rem; text-decoration: underline;">Logout</a>
+            {% else %}
+
+            <a href="/login">Login</a>
+            <a href="/register" class="btn" style="padding: 0.35rem 0.85rem; font-size: 0.9rem;">Register</a>
+            {% endif %}
+            <a href="/docs" style="font-size: 0.9rem;">API Docs</a>
+        </div>
+
+
+    </header>
+
+    <main>
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer>
+        <p>&copy; 2026 FF2K Fanfiction Platform. High-Performance SSR & Open API.</p>
+        <p>
+            <a href="/legal/privacy">Privacy Policy</a> | 
+            <a href="/legal/tos">Terms of Service</a> | 
+            <a href="/age-de.xml">Age Classification (age-de.xml)</a>
+        </p>
+    </footer>
+</body>
+</html>

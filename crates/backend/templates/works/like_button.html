@@ -1,0 +1,6 @@
+<form hx-post="/works/{{ work_slug }}/like" hx-target="#like-container" hx-swap="outerHTML" style="display: inline-block;">
+    <input type="hidden" name="token" value="{{ token }}">
+    <button type="submit" class="btn" style="background-color: var(--surface-color); border: 1px solid var(--primary); color: var(--text-color); cursor: pointer; transition: transform 0.15s ease;" onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">
+        ❤️ Like (<span id="likes-count">{{ likes_count }}</span>)
+    </button>
+</form>

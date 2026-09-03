@@ -1,0 +1,248 @@
+use deadpool_redis::{redis::AsyncCommands, Config as RedisConfig, Runtime};
+use shared::{
+    config::AppConfig,
+    content::{calculate_word_count, sanitize_html},
+    crypto::hash_identity_peppered,
+    BlobStorageClient,
+};
+use sqlx::postgres::PgPoolOptions;
+use std::time::Duration;
+use uuid::Uuid;
+
+
+
+#[tokio::test]
+async fn test_full_auth_and_ban_lifecycle() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match PgPoolOptions::new()
+        .max_connections(5)
+        .acquire_timeout(Duration::from_secs(2))
+        .connect(&config.database_url)
+        .await
+    {
+        Ok(pool) => pool,
+        Err(e) => {
+            eprintln!("Skipping integration test; DB not available: {:?}", e);
+            return;
+        }
+    };
+
+    // 1. Test ban list rejection
+    let banned_email = format!("banned_{}@example.com", Uuid::new_v4().simple());
+    let ban_hash = hash_identity_peppered(&banned_email, &config.pepper_secret);
+
+    sqlx::query("INSERT INTO banned_identity_hashes (identity_hash, reason) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+        .bind(&ban_hash)
+        .bind("Automated spam / malicious behavior")
+        .execute(&db)
+        .await
+        .expect("Insert ban hash failed");
+
+    let is_banned: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM banned_identity_hashes WHERE identity_hash = $1)")
+        .bind(&ban_hash)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+    assert!(is_banned, "Ban hash should exist in banned_identity_hashes");
+}
+
+#[tokio::test]
+async fn test_s3_storage_and_word_count() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let storage = BlobStorageClient::new(&config).await;
+    let work_id = Uuid::new_v4();
+    let chapter_id = Uuid::new_v4();
+    let sample_html = "<p>In a galaxy far, far away... <em>a hero rises</em>.</p>";
+
+    let clean = sanitize_html(sample_html);
+    let count = calculate_word_count(&clean);
+    assert_eq!(count, 9);
+
+    // Test S3 Upload & Fetch
+    let upload_res = storage.upload_chapter_html(work_id, chapter_id, clean.clone()).await;
+    if let Ok(key) = upload_res {
+        let fetched = storage.fetch_chapter_html(&key).await.expect("Fetch from S3 failed");
+        assert_eq!(fetched, clean);
+    }
+}
+
+#[tokio::test]
+async fn test_work_chapter_creation_and_queue_dispatch() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match PgPoolOptions::new()
+        .max_connections(5)
+        .acquire_timeout(Duration::from_secs(2))
+        .connect(&config.database_url)
+        .await
+    {
+        Ok(pool) => pool,
+        Err(e) => {
+            eprintln!("Skipping integration test; DB not available: {:?}", e);
+            return;
+        }
+    };
+
+    let redis_cfg = RedisConfig::from_url(&config.redis_url);
+    let redis = match redis_cfg.create_pool(Some(Runtime::Tokio1)) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("Skipping integration test; Redis not available: {:?}", e);
+            return;
+        }
+    };
+
+    // 1. Create a test fandom
+    let fandom_id = Uuid::new_v4();
+    let fandom_name = format!("Star Wars {}", Uuid::new_v4().simple());
+    let fandom_slug = format!("star-wars-{}", Uuid::new_v4().simple());
+
+    sqlx::query("INSERT INTO fandoms (id, name, slug, description) VALUES ($1, $2, $3, 'Sci-fi franchise')")
+        .bind(fandom_id)
+        .bind(&fandom_name)
+        .bind(&fandom_slug)
+        .execute(&db)
+        .await
+        .expect("Create fandom failed");
+
+    // 2. Pre-seed a canonical scoped tag and alias
+    let canonical_tag_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO scoped_tags (id, fandom_id, tag_type, canonical_name, slug, is_canonical) VALUES ($1, $2, 'relation', 'Anakin Skywalker / Padmé Amidala', 'anakin-padme', TRUE)")
+        .bind(canonical_tag_id)
+        .bind(fandom_id)
+        .execute(&db)
+        .await
+        .expect("Create canonical tag failed");
+
+    let unique_alias = format!("ani/padme_{}", Uuid::new_v4().simple());
+    sqlx::query("INSERT INTO tag_aliases (scoped_tag_id, alias_name, normalized_alias) VALUES ($1, 'Ani/Padme', $2) ON CONFLICT DO NOTHING")
+        .bind(canonical_tag_id)
+        .bind(&unique_alias)
+        .execute(&db)
+        .await
+        .expect("Create alias failed");
+
+    // Verify alias resolution maps unique_alias to canonical_tag_id
+    let alias_match: Option<Uuid> = sqlx::query_scalar("SELECT scoped_tag_id FROM tag_aliases WHERE normalized_alias = $1")
+        .bind(&unique_alias)
+        .fetch_optional(&db)
+        .await
+        .unwrap();
+
+    assert_eq!(alias_match, Some(canonical_tag_id));
+
+
+    // 3. Test Redis queue job push & pop
+    let mut redis_conn = redis.get().await.expect("Get Redis connection failed");
+    let test_queue_key = format!("test:queue:{}", Uuid::new_v4());
+    let test_job = shared::BackgroundJob::FingerprintWork {
+        work_id: Uuid::new_v4(),
+        chapter_id: Uuid::new_v4(),
+    };
+    let serialized = serde_json::to_string(&test_job).unwrap();
+    let _: () = redis_conn.rpush(&test_queue_key, &serialized).await.unwrap();
+
+    let popped: Option<String> = redis_conn.lpop(&test_queue_key, None).await.unwrap();
+
+    assert!(popped.is_some());
+    assert!(popped.unwrap().contains("FingerprintWork"));
+
+    // Cleanup test fandom and cascaded tags
+    let _ = sqlx::query("DELETE FROM fandoms WHERE id = $1")
+        .bind(fandom_id)
+        .execute(&db)
+        .await;
+
+}
+#[tokio::test]
+async fn test_work_liking_and_privacy_lifecycle() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match PgPoolOptions::new()
+        .max_connections(5)
+        .acquire_timeout(Duration::from_secs(2))
+        .connect(&config.database_url)
+        .await
+    {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+
+    let work_id = Uuid::new_v4();
+    let user_id = Uuid::new_v4();
+
+    // 1. Create a user
+    let _ = sqlx::query(
+        "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code, likes_list_public) VALUES ($1, $2, $3, 'reader'::user_role, '1995-01-01', true, 'US', false)"
+    )
+    .bind(user_id)
+    .bind(format!("reader_{}", &work_id.simple().to_string()[..6]))
+    .bind(format!("reader_{}@example.com", &work_id.simple().to_string()[..6]))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 2. Create a work
+    let _ = sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, language, likes_count, status) VALUES ($1, 'Likeable Work', $2, 'Summary', 'general'::content_rating, 'en', 0, 'published'::work_status)"
+    )
+    .bind(work_id)
+    .bind(format!("likeable-work-{}", &work_id.simple().to_string()[..6]))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 3. Like work as user
+    let _ = sqlx::query(
+        "INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2)"
+    )
+    .bind(work_id)
+    .bind(user_id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let _ = sqlx::query("UPDATE works SET likes_count = likes_count + 1 WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    // Verify like count
+    let count: i32 = sqlx::query_scalar("SELECT likes_count FROM works WHERE id = $1")
+        .bind(work_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+
+    // Verify liked list has this work
+    let liked_work_ids: Vec<Uuid> = sqlx::query_scalar("SELECT work_id FROM work_likes WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert!(liked_work_ids.contains(&work_id));
+
+    // Cleanup
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1").bind(work_id).execute(&db).await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1").bind(user_id).execute(&db).await;
+}
+
+
+

@@ -1,0 +1,160 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::Type;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "content_rating", rename_all = "snake_case")]
+pub enum ContentRating {
+    General,
+    Teen,
+    Mature,
+    Explicit,
+}
+
+impl ContentRating {
+    pub fn is_adult(&self) -> bool {
+        matches!(self, ContentRating::Mature | ContentRating::Explicit)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "work_status", rename_all = "snake_case")]
+pub enum WorkStatus {
+    Draft,
+    Published,
+    HeldForReview,
+    Archived,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "collaboration_status", rename_all = "snake_case")]
+pub enum CollaborationStatus {
+    Pending,
+    Accepted,
+    Rejected,
+}
+
+
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct Series {
+    pub id: Uuid,
+    pub title: String,
+    pub summary: Option<String>,
+    pub is_multi_author: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct SeriesAuthor {
+    pub series_id: Uuid,
+    pub user_id: Uuid,
+    pub role: String,
+    pub position: i32,
+    pub status: CollaborationStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct Work {
+    pub id: Uuid,
+    pub title: String,
+    pub slug: String,
+    pub summary: String,
+    pub authors_note: Option<String>,
+    pub rating: ContentRating,
+    pub language: String,
+    pub word_count: i32,
+    pub chapter_count: i32,
+    pub likes_count: i32,
+    pub status: WorkStatus,
+    pub is_locked: bool,
+    pub cover_image_url: Option<String>,
+    pub minhash_signature: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct WorkLike {
+    pub id: Uuid,
+    pub work_id: Uuid,
+    pub user_id: Uuid,
+    pub created_at: DateTime<Utc>,
+}
+
+
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct WorkAuthor {
+    pub work_id: Uuid,
+    pub user_id: Uuid,
+    pub is_owner: bool,
+    pub status: CollaborationStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct Chapter {
+    pub id: Uuid,
+    pub work_id: Uuid,
+    pub sequence_number: i32,
+    pub title: String,
+    pub s3_blob_path: String,
+    pub word_count: i32,
+    pub authors_note_before: Option<String>,
+    pub authors_note_after: Option<String>,
+    pub published_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema, validator::Validate)]
+pub struct CreateWorkRequest {
+    #[validate(length(min = 1, max = 255, message = "Title must be between 1 and 255 characters"))]
+    pub title: String,
+
+    #[validate(length(min = 1, max = 5000, message = "Summary must be between 1 and 5000 characters"))]
+    pub summary: String,
+
+    pub authors_note: Option<String>,
+    pub rating: ContentRating,
+    pub language: Option<String>,
+
+    pub fandom_ids: Vec<Uuid>,
+    pub global_tag_ids: Option<Vec<Uuid>>,
+    pub character_tags: Option<Vec<String>>,
+    pub relation_tags: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema, validator::Validate)]
+pub struct CreateChapterRequest {
+    #[validate(length(min = 1, max = 255, message = "Chapter title must be between 1 and 255 characters"))]
+    pub title: String,
+
+    #[validate(length(min = 1, message = "Chapter content cannot be empty"))]
+    pub content: String,
+
+    pub authors_note_before: Option<String>,
+    pub authors_note_after: Option<String>,
+    pub publish: Option<bool>,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct ChapterDetailsResponse {
+    pub id: Uuid,
+    pub work_id: Uuid,
+    pub sequence_number: i32,
+    pub title: String,
+    pub content_html: String,
+    pub word_count: i32,
+    pub authors_note_before: Option<String>,
+    pub authors_note_after: Option<String>,
+    pub published_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+

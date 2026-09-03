@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}Browse Works - FF2K{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+    <h2>Browse Published Works</h2>
+    <div>
+        <span class="badge">Country: {{ country_code }}</span>
+    </div>
+</div>
+
+{% if works.is_empty() %}
+<div class="card" style="text-align: center; padding: 3rem 1.5rem;">
+    <p style="color: var(--text-muted); font-size: 1.1rem;">No works found. Publish your first story via the API!</p>
+</div>
+{% else %}
+{% for work in works %}
+<div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
+        <div>
+            <h3 style="margin: 0 0 0.25rem 0;">
+                <a href="/works/{{ work.slug }}" style="color: var(--text-color); text-decoration: none;">{{ work.title }}</a>
+            </h3>
+            <div style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                by 
+                {% for author in work.authors %}
+                <strong style="color: var(--text-color);">{{ author }}</strong>{% if !loop.last %}, {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+        <div>
+            <span class="badge {{ work.rating_class }}">{{ work.rating }}</span>
+        </div>
+    </div>
+
+    <!-- Tags Row -->
+    <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 1rem; font-size: 0.85rem;">
+        {% for (name, slug) in work.fandoms %}
+        <a href="/fandoms/{{ slug }}" class="badge" style="background-color: #312e81; color: #c7d2fe; text-decoration: none;">{{ name }}</a>
+        {% endfor %}
+
+        {% for w in work.warnings %}
+        <span class="badge" style="background-color: #7f1d1d; color: #fca5a5;">{{ w }}</span>
+        {% endfor %}
+
+        {% for r in work.relationships %}
+        <span class="badge" style="background-color: #701a75; color: #f5d0fe;">{{ r }}</span>
+        {% endfor %}
+
+        {% for ch in work.characters %}
+        <span class="badge" style="background-color: var(--tag-bg); color: var(--tag-text);">{{ ch }}</span>
+        {% endfor %}
+
+        {% for f in work.flavors %}
+        <span class="badge" style="background-color: #1e293b; border: 1px solid var(--border-color); color: var(--text-muted);">{{ f }}</span>
+        {% endfor %}
+    </div>
+
+    <p style="color: var(--text-muted); margin: 0 0 1rem 0; font-size: 0.95rem;">{{ work.summary }}</p>
+
+    <div style="font-size: 0.85rem; color: var(--text-muted); display: flex; gap: 1rem; border-top: 1px solid var(--border-color); padding-top: 0.75rem;">
+        <span><strong>{{ work.word_count }}</strong> words</span>
+        <span><strong>{{ work.chapter_count }}</strong> chapter(s)</span>
+        <span>Language: {{ work.language }}</span>
+    </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}
+
