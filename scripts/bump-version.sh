@@ -56,6 +56,28 @@ get_last_prod_tag() {
     git -C "$REPO_ROOT" tag -l --sort=-v:refname "v[0-9]*.[0-9]*.[0-9]*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true
 }
 
+# Get highest existing pre-release number from Git tags for a given base and type
+get_highest_prerelease_tag_num() {
+    local major="$1"
+    local minor="$2"
+    local patch="$3"
+    local ptype="$4"
+
+    local pattern="^v${major}\.${minor}\.${patch}-${ptype}\.([0-9]+)$"
+    local max_num=0
+
+    while read -r tag; do
+        if [[ "$tag" =~ $pattern ]]; then
+            local num="${BASH_REMATCH[1]}"
+            if [ "$num" -gt "$max_num" ]; then
+                max_num="$num"
+            fi
+        fi
+    done < <(git -C "$REPO_ROOT" tag -l "v${major}.${minor}.${patch}-${ptype}.*" 2>/dev/null || true)
+
+    echo "$max_num"
+}
+
 # Determine bump type (major, minor, patch) from commits since last prod tag
 calculate_bump_type() {
     local last_tag
@@ -80,43 +102,10 @@ calculate_bump_type() {
 }
 
 calculate_next_prod_version() {
-    local bump
-    bump=$(calculate_bump_type)
-    
-    # If currently on a pre-release like 0.1.0-alpha.1, the base target is 0.1.0
+    local candidate
     if [ -n "$PRERELEASE_TYPE" ]; then
-        echo "$MAJOR.$MINOR.$PATCH"
-        return
-    fi
-
-    local n_major=$MAJOR
-    local n_minor=$MINOR
-    local n_patch=$PATCH
-
-    case "$bump" in
-        major)
-            n_major=$((MAJOR + 1))
-            n_minor=0
-            n_patch=0
-            ;;
-        minor)
-            n_minor=$((MINOR + 1))
-            n_patch=0
-            ;;
-        patch)
-            n_patch=$((PATCH + 1))
-            ;;
-    esac
-
-    echo "$n_major.$n_minor.$n_patch"
-}
-
-calculate_next_dev_version() {
-    if [ -n "$PRERELEASE_TYPE" ]; then
-        local next_num=$((PRERELEASE_NUM + 1))
-        echo "$MAJOR.$MINOR.$PATCH-$PRERELEASE_TYPE.$next_num"
+        candidate="$MAJOR.$MINOR.$PATCH"
     else
-        # If currently on a released version e.g. 0.1.0, start next alpha
         local bump
         bump=$(calculate_bump_type)
         local n_major=$MAJOR
@@ -137,8 +126,61 @@ calculate_next_dev_version() {
                 n_patch=$((PATCH + 1))
                 ;;
         esac
-        echo "$n_major.$n_minor.$n_patch-alpha.1"
+        candidate="$n_major.$n_minor.$n_patch"
     fi
+
+    # Safety: ensure candidate prod tag doesn't already exist
+    while git -C "$REPO_ROOT" rev-parse "refs/tags/v$candidate" >/dev/null 2>&1 || git -C "$REPO_ROOT" tag -l "v$candidate" | grep -q "^v$candidate$"; do
+        local p_maj p_min p_pat
+        IFS='.' read -r p_maj p_min p_pat <<< "$candidate"
+        candidate="$p_maj.$p_min.$((p_pat + 1))"
+    done
+
+    echo "$candidate"
+}
+
+calculate_next_dev_version() {
+    local target_major=$MAJOR
+    local target_minor=$MINOR
+    local target_patch=$PATCH
+    local target_type="${PRERELEASE_TYPE:-alpha}"
+    local base_num="${PRERELEASE_NUM:-0}"
+
+    if [ -z "$PRERELEASE_TYPE" ]; then
+        # If currently on a released version e.g. 0.1.0, start next alpha
+        local bump
+        bump=$(calculate_bump_type)
+        case "$bump" in
+            major)
+                target_major=$((MAJOR + 1))
+                target_minor=0
+                target_patch=0
+                ;;
+            minor)
+                target_minor=$((MINOR + 1))
+                target_patch=0
+                ;;
+            patch)
+                target_patch=$((PATCH + 1))
+                ;;
+        esac
+        target_type="alpha"
+        base_num=0
+    fi
+
+    local highest_tag_num
+    highest_tag_num=$(get_highest_prerelease_tag_num "$target_major" "$target_minor" "$target_patch" "$target_type")
+
+    local next_num=$((base_num > highest_tag_num ? base_num : highest_tag_num))
+    next_num=$((next_num + 1))
+
+    local candidate="$target_major.$target_minor.$target_patch-$target_type.$next_num"
+    while git -C "$REPO_ROOT" rev-parse "refs/tags/v$candidate" >/dev/null 2>&1 || git -C "$REPO_ROOT" tag -l "v$candidate" | grep -q "^v$candidate$"; do
+        next_num=$((next_num + 1))
+        candidate="$target_major.$target_minor.$target_patch-$target_type.$next_num"
+    done
+
+    echo "$candidate"
 }
 
 MODE="${1:---preview}"
