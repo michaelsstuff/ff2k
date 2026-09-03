@@ -22,15 +22,6 @@ jobs:
   dev-release:
     name: "Tag Alpha Pre-Release"
     runs-on: ubuntu-latest
-    if: |
-      !contains(github.event.head_commit.message, '[skip ci]') &&
-      !startsWith(github.event.head_commit.message, 'docs') &&
-      !startsWith(github.event.head_commit.message, 'style') &&
-      !contains(github.event.head_commit.message, 'chore(release):')
-      !contains(github.event.head_commit.message, '[skip ci]') &&
-      !startsWith(github.event.head_commit.message, 'docs') &&
-      !startsWith(github.event.head_commit.message, 'style') &&
-      !contains(github.event.head_commit.message, 'chore(release):')
     outputs:
       version: ${{ steps.bump.outputs.version }}
     steps:
