@@ -188,3 +188,4 @@ Confidential reports should be sent to:
 | `GET` / `PATCH` | `/api/v1/users/me` | Get or update profile & preferences | Bearer Token / Session |
 
 
+
