@@ -120,63 +120,26 @@ ff2k/
 
 ---
 
-## 4. Local Test Environment & Docker Setup
+## 4. Contributing & Development Setup
 
-FF2K includes a containerized development environment via `docker-compose.yml` providing PostgreSQL, Redis, and MinIO S3 object storage.
-
-### 4.1 Running the Infrastructure
-
-To start all local services:
-```bash
-docker compose up -d
-```
-
-| Service | Container Name | Port(s) | Default Credentials | Purpose |
-| :--- | :--- | :--- | :--- | :--- |
-| **PostgreSQL 16** | `ff2k-postgres` | `5432` | `postgres:postgrespassword` / `ff2k_dev` | Relational Metadata Store |
-| **Redis 7** | `ff2k-redis` | `6379` | None | Sessions, Queues, Rate Limiting |
-| **MinIO S3** | `ff2k-minio` | `9000` (API), `9001` (Console) | `minioadmin:minioadmin` | HTML Chapter Blobs & Exports |
-
-### 4.2 Applying Database Migrations
-
-Apply the initial schema migrations to the PostgreSQL database:
-```bash
-docker exec -i ff2k-postgres psql -U postgres -d ff2k_dev < migrations/20260831000001_initial_schema.sql
-```
-
-### 4.3 Environment Configuration
-
-Copy `.env.example` to `.env` (it is pre-configured with the default local docker credentials):
-```bash
-cp .env.example .env
-```
-
-### 4.4 Running Tests & Verification
-
-Execute all workspace unit tests and live database integration tests:
-```bash
-cargo test --workspace
-```
-
-### 4.5 Running Application Nodes
-
-- **Launch the Web & API Monolith:**
-  ```bash
-  cargo run --bin backend
-  ```
-  - Web UI: `http://localhost:3000/`
-  - Interactive Swagger Docs: `http://localhost:3000/api/docs`
-  - Health Check: `http://localhost:3000/api/v1/health`
-  - MinIO Console: `http://localhost:9001/`
-
-- **Launch the Background Worker Node:**
-  ```bash
-  cargo run --bin worker
-  ```
+Please refer to [**CONTRIBUTING.md**](CONTRIBUTING.md) for full development guidelines:
+- 🛠️ Local environment setup (Docker Compose, PostgreSQL, Redis, MinIO)
+- 🌿 Branching model (**Git Flow** for Alpha / Pre-Prod)
+- 📝 **Conventional Commits 1.0.0** standards & hook enforcement (`./scripts/setup-hooks.sh`)
+- 🧪 Running test suites and linters
+- 🚀 Automated SemVer pre-releases and production release pipelines
 
 ---
 
-## 5. Web Routes & API Endpoints Overview
+## 5. Security & Vulnerability Reporting
+
+If you discover a security vulnerability in FF2K, please review our [**Security Policy (SECURITY.md)**](SECURITY.md).
+Confidential reports should be sent to:
+📧 **security@fail4free.de** (PGP encrypted).
+
+---
+
+## 6. Web Routes & API Endpoints Overview
 
 ### Web SSR Routes (Browser)
 | Method | Route | Description | Auth Requirement |
@@ -223,4 +186,5 @@ cargo test --workspace
 | `POST` | `/api/v1/tokens` | Create Personal Access Token with scopes | Session Auth |
 | `DELETE` | `/api/v1/tokens/:id` | Revoke Personal Access Token | Session Auth |
 | `GET` / `PATCH` | `/api/v1/users/me` | Get or update profile & preferences | Bearer Token / Session |
+
 

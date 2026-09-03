@@ -1,0 +1,54 @@
+name: "Lint Commit Messages"
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+  push:
+    branches:
+      - main
+      - develop
+
+jobs:
+  commitlint:
+    name: "Validate Conventional Commits"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check Commits Format
+        run: |
+          chmod +x .githooks/commit-msg
+          
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_REF="origin/${{ github.base_ref }}"
+            echo "Checking commits between $BASE_REF and HEAD..."
+            COMMITS=$(git log "$BASE_REF..HEAD" --format="%H")
+          else
+            echo "Checking latest commit..."
+            COMMITS=$(git log -n 1 --format="%H")
+          fi
+
+          FAILED=0
+          for COMMIT in $COMMITS; do
+            MSG=$(git log -n 1 --format="%B" "$COMMIT")
+            TMP_FILE=$(mktemp)
+            echo "$MSG" > "$TMP_FILE"
+            
+            echo "Validating commit $COMMIT: $(git log -n 1 --format='%s' "$COMMIT")"
+            if ! .githooks/commit-msg "$TMP_FILE"; then
+              echo "❌ Invalid commit message in $COMMIT"
+              FAILED=1
+            fi
+            rm -f "$TMP_FILE"
+          done
+
+          if [ $FAILED -ne 0 ]; then
+            echo "❌ Commit linting failed. Please fix commit messages according to Conventional Commits."
+            exit 1
+          fi
+          echo "✅ All commit messages conform to Conventional Commits!"
