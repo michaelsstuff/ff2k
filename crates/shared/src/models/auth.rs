@@ -6,7 +6,11 @@ use validator::Validate;
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct RegisterRequest {
-    #[validate(length(min = 3, max = 30, message = "Username must be between 3 and 30 characters"))]
+    #[validate(length(
+        min = 3,
+        max = 30,
+        message = "Username must be between 3 and 30 characters"
+    ))]
     pub username: String,
 
     #[validate(email(message = "Invalid email format"))]
@@ -39,7 +43,11 @@ pub struct AuthResponse {
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct CreatePatRequest {
-    #[validate(length(min = 1, max = 50, message = "Token name must be between 1 and 50 characters"))]
+    #[validate(length(
+        min = 1,
+        max = 50,
+        message = "Token name must be between 1 and 50 characters"
+    ))]
     pub name: String,
     pub scopes: Vec<String>,
     pub expires_in_days: Option<i64>,

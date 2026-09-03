@@ -18,7 +18,6 @@ pub struct ApiAuth {
     pub token_id: Uuid,
 }
 
-
 impl ApiAuth {
     pub fn has_scope(&self, required_scope: &str) -> bool {
         self.scopes.iter().any(|s| s == required_scope || s == "*")
@@ -40,7 +39,10 @@ impl ApiAuth {
 impl FromRequestParts<AppState> for ApiAuth {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
         let auth_header = parts
             .headers
             .get(header::AUTHORIZATION)
@@ -50,7 +52,9 @@ impl FromRequestParts<AppState> for ApiAuth {
         let token = if let Some(stripped) = auth_header.strip_prefix("Bearer ") {
             stripped.trim()
         } else {
-            return Err(AppError::Unauthorized("Authorization header must use Bearer scheme".to_string()));
+            return Err(AppError::Unauthorized(
+                "Authorization header must use Bearer scheme".to_string(),
+            ));
         };
 
         // Hash token with SHA256 to lookup in personal_access_tokens
@@ -78,7 +82,11 @@ impl FromRequestParts<AppState> for ApiAuth {
 
         let row = match row {
             Some(r) => r,
-            None => return Err(AppError::Unauthorized("Invalid or expired API token".to_string())),
+            None => {
+                return Err(AppError::Unauthorized(
+                    "Invalid or expired API token".to_string(),
+                ))
+            }
         };
 
         let expires_at: Option<DateTime<Utc>> = row.try_get("expires_at").ok();
@@ -88,33 +96,52 @@ impl FromRequestParts<AppState> for ApiAuth {
             }
         }
 
-        let pat_id: Uuid = row.try_get("id").map_err(|e| AppError::InternalServerError(e.to_string()))?;
+        let pat_id: Uuid = row
+            .try_get("id")
+            .map_err(|e| AppError::InternalServerError(e.to_string()))?;
         let scopes: Vec<String> = row.try_get("scopes").unwrap_or_default();
 
         // Asynchronously update last_used_at
         let db_clone = state.db().clone();
         tokio::spawn(async move {
-            let _ = sqlx::query("UPDATE personal_access_tokens SET last_used_at = NOW() WHERE id = $1")
-                .bind(pat_id)
-                .execute(&db_clone)
-                .await;
+            let _ =
+                sqlx::query("UPDATE personal_access_tokens SET last_used_at = NOW() WHERE id = $1")
+                    .bind(pat_id)
+                    .execute(&db_clone)
+                    .await;
         });
 
         let user = User {
-            id: row.try_get("u_id").map_err(|e| AppError::InternalServerError(e.to_string()))?,
-            username: row.try_get("username").map_err(|e| AppError::InternalServerError(e.to_string()))?,
+            id: row
+                .try_get("u_id")
+                .map_err(|e| AppError::InternalServerError(e.to_string()))?,
+            username: row
+                .try_get("username")
+                .map_err(|e| AppError::InternalServerError(e.to_string()))?,
             email: row.try_get("email").ok(),
-            role: row.try_get("role").map_err(|e| AppError::InternalServerError(e.to_string()))?,
-            date_of_birth: row.try_get("date_of_birth").map_err(|e| AppError::InternalServerError(e.to_string()))?,
+            role: row
+                .try_get("role")
+                .map_err(|e| AppError::InternalServerError(e.to_string()))?,
+            date_of_birth: row
+                .try_get("date_of_birth")
+                .map_err(|e| AppError::InternalServerError(e.to_string()))?,
             is_age_verified: row.try_get("is_age_verified").unwrap_or(false),
             adult_content_enabled: row.try_get("adult_content_enabled").unwrap_or(false),
-            country_code: row.try_get("country_code").unwrap_or_else(|_| "US".to_string()),
-            status: row.try_get("status").map_err(|e| AppError::InternalServerError(e.to_string()))?,
+            country_code: row
+                .try_get("country_code")
+                .unwrap_or_else(|_| "US".to_string()),
+            status: row
+                .try_get("status")
+                .map_err(|e| AppError::InternalServerError(e.to_string()))?,
             bio: row.try_get("bio").ok(),
             avatar_url: row.try_get("avatar_url").ok(),
             likes_list_public: row.try_get("likes_list_public").unwrap_or(false),
-            created_at: row.try_get("u_created_at").map_err(|e| AppError::InternalServerError(e.to_string()))?,
-            updated_at: row.try_get("u_updated_at").map_err(|e| AppError::InternalServerError(e.to_string()))?,
+            created_at: row
+                .try_get("u_created_at")
+                .map_err(|e| AppError::InternalServerError(e.to_string()))?,
+            updated_at: row
+                .try_get("u_updated_at")
+                .map_err(|e| AppError::InternalServerError(e.to_string()))?,
         };
 
         Ok(ApiAuth {
@@ -171,5 +198,3 @@ mod tests {
         assert!(auth_wildcard.require_scope("any:action").is_ok());
     }
 }
-
-

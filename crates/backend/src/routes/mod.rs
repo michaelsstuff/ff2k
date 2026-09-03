@@ -14,5 +14,3 @@ pub fn create_router(state: AppState) -> Router {
         .merge(web::router())
         .with_state(state)
 }
-
-

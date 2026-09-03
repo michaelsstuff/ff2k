@@ -21,7 +21,6 @@ pub fn render_html_error(status: StatusCode, message: String) -> Response {
         message,
     };
 
-
     match template.render() {
         Ok(html) => (status, Html(html)).into_response(),
         Err(e) => (
@@ -31,4 +30,3 @@ pub fn render_html_error(status: StatusCode, message: String) -> Response {
             .into_response(),
     }
 }
-

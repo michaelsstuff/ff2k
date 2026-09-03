@@ -29,16 +29,16 @@ pub fn compute_minhash_signature(text: &str, num_hashes: usize) -> Vec<u64> {
     let mut signature = vec![u64::MAX; num_hashes];
 
     for shingle in &shingles {
-        for i in 0..num_hashes {
+        for (i, hash_slot) in signature.iter_mut().enumerate().take(num_hashes) {
             let mut hasher = Sha256::new();
             hasher.update(shingle.as_bytes());
-            hasher.update(&(i as u64).to_le_bytes());
+            hasher.update((i as u64).to_le_bytes());
             let hash_bytes = hasher.finalize();
 
             // Extract first 8 bytes as u64
             let hash_val = u64::from_le_bytes(hash_bytes[0..8].try_into().unwrap());
-            if hash_val < signature[i] {
-                signature[i] = hash_val;
+            if hash_val < *hash_slot {
+                *hash_slot = hash_val;
             }
         }
     }
@@ -97,7 +97,8 @@ mod tests {
 
     #[test]
     fn test_different_text_low_similarity() {
-        let text1 = "Quantum physics explores atomic scale interactions and probability amplitudes.";
+        let text1 =
+            "Quantum physics explores atomic scale interactions and probability amplitudes.";
         let text2 = "A fantasy wizard brewed an elderberry potion inside the ancient hollow tree.";
 
         let sig1 = compute_minhash_signature(text1, DEFAULT_NUM_HASHES);

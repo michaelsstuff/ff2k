@@ -11,15 +11,11 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use shared::{
-    models::{
-        ContentRating, CreateChapterRequest, CreateWorkRequest, Work,
-        WorkStatus,
-    },
+    models::{ContentRating, CreateChapterRequest, CreateWorkRequest, Work, WorkStatus},
     AppError, AppResult,
 };
 
 use uuid::Uuid;
-
 
 #[derive(Debug, Deserialize)]
 pub struct ListWorksQuery {
@@ -157,7 +153,6 @@ pub async fn list_works(
     Ok(Json(response))
 }
 
-
 pub async fn get_work(
     State(state): State<AppState>,
     Path(work_id): Path<Uuid>,
@@ -243,7 +238,8 @@ pub async fn like_work_api(
     Path(work_id): Path<Uuid>,
 ) -> AppResult<impl IntoResponse> {
     auth.require_scope("write:likes")?;
-    let (likes_count, liked) = crate::services::likes_service::record_api_work_like(&state, work_id, &auth.user).await?;
+    let (likes_count, liked) =
+        crate::services::likes_service::record_api_work_like(&state, work_id, &auth.user).await?;
     Ok((
         StatusCode::OK,
         Json(serde_json::json!({
@@ -254,6 +250,3 @@ pub async fn like_work_api(
         })),
     ))
 }
-
-
-

@@ -43,10 +43,7 @@ pub async fn list_fandoms_web(
     State(state): State<AppState>,
     session_auth: SessionAuth,
 ) -> impl IntoResponse {
-    let current_username = session_auth
-        .user
-        .map(|u| u.username)
-        .unwrap_or_default();
+    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
 
     let fandoms: Vec<Fandom> = sqlx::query_as::<_, Fandom>(
         "SELECT id, name, slug, parent_fandom_id, description, created_at FROM fandoms ORDER BY name ASC"
@@ -77,10 +74,7 @@ pub async fn get_fandom_web(
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
-    let current_username = session_auth
-        .user
-        .map(|u| u.username)
-        .unwrap_or_default();
+    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
 
     // Query fandom strictly by human-readable slug
     let fandom: Option<Fandom> = sqlx::query_as::<_, Fandom>(
@@ -91,10 +85,14 @@ pub async fn get_fandom_web(
     .await
     .unwrap_or(None);
 
-
     let fandom = match fandom {
         Some(f) => f,
-        None => return render_html_error(StatusCode::NOT_FOUND, format!("Fandom '{}' not found", slug_or_id)),
+        None => {
+            return render_html_error(
+                StatusCode::NOT_FOUND,
+                format!("Fandom '{}' not found", slug_or_id),
+            )
+        }
     };
 
     // Query published works in this fandom
@@ -156,7 +154,6 @@ pub async fn get_fandom_web(
         }
     }
 
-
     // Query character tags in this fandom
     let characters: Vec<String> = sqlx::query_scalar(
         "SELECT canonical_name FROM scoped_tags WHERE fandom_id = $1 AND tag_type = 'character' AND is_canonical = TRUE ORDER BY canonical_name ASC LIMIT 20"
@@ -180,6 +177,3 @@ pub async fn get_fandom_web(
 
     template.into_response()
 }
-
-
-

@@ -20,7 +20,6 @@ pub enum ScopedTagType {
     Relation,
 }
 
-
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct GlobalTag {
     pub id: Uuid,

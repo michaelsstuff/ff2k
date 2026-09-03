@@ -63,7 +63,10 @@ pub async fn logout(
     let mut headers = HeaderMap::new();
     headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
 
-    Ok((headers, Json(serde_json::json!({ "message": "Successfully logged out" }))))
+    Ok((
+        headers,
+        Json(serde_json::json!({ "message": "Successfully logged out" })),
+    ))
 }
 
 pub async fn orphan_account(
@@ -81,7 +84,10 @@ pub async fn orphan_account(
     let mut headers = HeaderMap::new();
     headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
 
-    Ok((headers, Json(serde_json::json!({ "message": "Account successfully orphaned and pseudonymized" }))))
+    Ok((
+        headers,
+        Json(serde_json::json!({ "message": "Account successfully orphaned and pseudonymized" })),
+    ))
 }
 
 pub async fn hard_delete_account(
@@ -99,5 +105,8 @@ pub async fn hard_delete_account(
     let mut headers = HeaderMap::new();
     headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
 
-    Ok((headers, Json(serde_json::json!({ "message": "Account permanently deleted" }))))
+    Ok((
+        headers,
+        Json(serde_json::json!({ "message": "Account permanently deleted" })),
+    ))
 }

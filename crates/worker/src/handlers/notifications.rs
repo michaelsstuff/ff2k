@@ -82,8 +82,10 @@ mod tests {
 
         assert!(recipients.insert(user1));
         assert!(recipients.insert(user2));
-        assert!(!recipients.insert(user1), "Duplicate user should be ignored");
+        assert!(
+            !recipients.insert(user1),
+            "Duplicate user should be ignored"
+        );
         assert_eq!(recipients.len(), 2);
     }
 }
-

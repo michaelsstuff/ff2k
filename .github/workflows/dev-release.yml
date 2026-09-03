@@ -19,8 +19,49 @@ permissions:
   packages: write
 
 jobs:
+  lint:
+    name: "Lint & Format Checks"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check Code Formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy Linter
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: "Unit & Integration Tests"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Workspace Compilation Check
+        run: cargo check --workspace
+
+      - name: Run Test Suite
+        run: cargo test --workspace
+
   dev-release:
     name: "Tag Alpha Pre-Release"
+    needs: [lint, test]
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.bump.outputs.version }}
@@ -60,7 +101,7 @@ jobs:
 
   dev-deploy:
     name: "Deploy Alpha to Development Environment"
-    needs: dev-release
+    needs: [lint, test, dev-release]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code

@@ -5,12 +5,36 @@ use std::collections::HashSet;
 /// while allowing standard literary formatting.
 pub fn sanitize_html(input: &str) -> String {
     let mut builder = Builder::default();
-    
+
     // Set allowed tags for fanfiction content
     let tags: HashSet<&str> = [
-        "p", "br", "hr", "b", "i", "u", "s", "strong", "em", "strike",
-        "blockquote", "span", "div", "pre", "code", "sub", "sup",
-        "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "a",
+        "p",
+        "br",
+        "hr",
+        "b",
+        "i",
+        "u",
+        "s",
+        "strong",
+        "em",
+        "strike",
+        "blockquote",
+        "span",
+        "div",
+        "pre",
+        "code",
+        "sub",
+        "sup",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "ul",
+        "ol",
+        "li",
+        "a",
     ]
     .into_iter()
     .collect();
@@ -63,4 +87,3 @@ mod tests {
         assert_eq!(count, 9);
     }
 }
-

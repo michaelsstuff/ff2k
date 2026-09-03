@@ -43,10 +43,7 @@ pub async fn index_handler(
     geo: EdgeGeo,
     session_auth: SessionAuth,
 ) -> impl IntoResponse {
-    let current_username = session_auth
-        .user
-        .map(|u| u.username)
-        .unwrap_or_default();
+    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
 
     let works: Vec<Work> = sqlx::query_as::<_, Work>(
         r#"
@@ -65,7 +62,9 @@ pub async fn index_handler(
 
     let mut work_items = Vec::with_capacity(works.len());
     for w in works {
-        let meta = work_service::fetch_work_full_metadata(&state, w).await.unwrap();
+        let meta = work_service::fetch_work_full_metadata(&state, w)
+            .await
+            .unwrap();
         work_items.push(WorkViewItem {
             id: meta.id,
             title: meta.title,
@@ -92,6 +91,3 @@ pub async fn index_handler(
         works: work_items,
     }
 }
-
-
-

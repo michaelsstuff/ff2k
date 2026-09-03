@@ -20,19 +20,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 1. Clean previous data
     println!("🧹 Cleaning old test data...");
     sqlx::query("DELETE FROM work_likes").execute(&pool).await?;
-    sqlx::query("DELETE FROM series_works").execute(&pool).await?;
-    sqlx::query("DELETE FROM series_authors").execute(&pool).await?;
+    sqlx::query("DELETE FROM series_works")
+        .execute(&pool)
+        .await?;
+    sqlx::query("DELETE FROM series_authors")
+        .execute(&pool)
+        .await?;
     sqlx::query("DELETE FROM series").execute(&pool).await?;
     sqlx::query("DELETE FROM chapters").execute(&pool).await?;
-    sqlx::query("DELETE FROM work_authors").execute(&pool).await?;
-    sqlx::query("DELETE FROM work_fandoms").execute(&pool).await?;
-    sqlx::query("DELETE FROM work_global_tags").execute(&pool).await?;
-    sqlx::query("DELETE FROM work_scoped_tags").execute(&pool).await?;
-    sqlx::query("DELETE FROM relationship_characters").execute(&pool).await?;
-    sqlx::query("DELETE FROM tag_aliases").execute(&pool).await?;
-    sqlx::query("DELETE FROM scoped_tags").execute(&pool).await?;
+    sqlx::query("DELETE FROM work_authors")
+        .execute(&pool)
+        .await?;
+    sqlx::query("DELETE FROM work_fandoms")
+        .execute(&pool)
+        .await?;
+    sqlx::query("DELETE FROM work_global_tags")
+        .execute(&pool)
+        .await?;
+    sqlx::query("DELETE FROM work_scoped_tags")
+        .execute(&pool)
+        .await?;
+    sqlx::query("DELETE FROM relationship_characters")
+        .execute(&pool)
+        .await?;
+    sqlx::query("DELETE FROM tag_aliases")
+        .execute(&pool)
+        .await?;
+    sqlx::query("DELETE FROM scoped_tags")
+        .execute(&pool)
+        .await?;
     sqlx::query("DELETE FROM works").execute(&pool).await?;
-    sqlx::query("DELETE FROM users WHERE id != '00000000-0000-0000-0000-000000000000'").execute(&pool).await?;
+    sqlx::query("DELETE FROM users WHERE id != '00000000-0000-0000-0000-000000000000'")
+        .execute(&pool)
+        .await?;
 
     let default_pwd_hash = shared::crypto::hash_password("Password123!").unwrap();
 
@@ -55,7 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (uid, uname, email, role, dob, age_v, adult_v, country, bio, public_l) in users {
         let user_id = Uuid::parse_str(uid)?;
         let date = chrono::NaiveDate::parse_from_str(dob, "%Y-%m-%d")?;
-        
+
         sqlx::query(
             "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, likes_list_public)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active'::user_status, $9, $10)
@@ -127,29 +147,105 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("✅ Seeding Complete! Enjoy your rich FF2K environment!");
     Ok(())
 }
-async fn seed_scoped_tags(pool: &PgPool, sw_id: Uuid, hp_id: Uuid, lotr_id: Uuid, mcu_id: Uuid) -> Result<(), Box<dyn std::error::Error>> {
+async fn seed_scoped_tags(
+    pool: &PgPool,
+    sw_id: Uuid,
+    hp_id: Uuid,
+    lotr_id: Uuid,
+    mcu_id: Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
     let chars = vec![
-        ("c0000001-1111-1111-1111-111111111111", sw_id, "Luke Skywalker", "luke-skywalker"),
-        ("c0000002-1111-1111-1111-111111111111", sw_id, "Anakin Skywalker", "anakin-skywalker"),
-        ("c0000003-1111-1111-1111-111111111111", sw_id, "Padmé Amidala", "padme-amidala"),
-        ("c0000004-1111-1111-1111-111111111111", sw_id, "Leia Organa", "leia-organa"),
-        ("c0000005-1111-1111-1111-111111111111", sw_id, "Han Solo", "han-solo"),
-        ("c0000006-1111-1111-1111-111111111111", sw_id, "Ahsoka Tano", "ahsoka-tano"),
-        ("c0000007-2222-2222-2222-222222222222", hp_id, "Harry Potter", "harry-potter"),
-        ("c0000008-2222-2222-2222-222222222222", hp_id, "Hermione Granger", "hermione-granger"),
-        ("c0000009-2222-2222-2222-222222222222", hp_id, "Ron Weasley", "ron-weasley"),
-        ("c0000010-4444-4444-4444-444444444444", mcu_id, "Tony Stark", "tony-stark"),
-        ("c0000011-4444-4444-4444-444444444444", mcu_id, "Peter Parker", "peter-parker"),
-        ("c0000012-4444-4444-4444-444444444444", mcu_id, "Steve Rogers", "steve-rogers"),
-        ("c0000013-3333-3333-3333-333333333333", lotr_id, "Frodo Baggins", "frodo-baggins"),
-        ("c0000014-3333-3333-3333-333333333333", lotr_id, "Samwise Gamgee", "samwise-gamgee"),
+        (
+            "c0000001-1111-1111-1111-111111111111",
+            sw_id,
+            "Luke Skywalker",
+            "luke-skywalker",
+        ),
+        (
+            "c0000002-1111-1111-1111-111111111111",
+            sw_id,
+            "Anakin Skywalker",
+            "anakin-skywalker",
+        ),
+        (
+            "c0000003-1111-1111-1111-111111111111",
+            sw_id,
+            "Padmé Amidala",
+            "padme-amidala",
+        ),
+        (
+            "c0000004-1111-1111-1111-111111111111",
+            sw_id,
+            "Leia Organa",
+            "leia-organa",
+        ),
+        (
+            "c0000005-1111-1111-1111-111111111111",
+            sw_id,
+            "Han Solo",
+            "han-solo",
+        ),
+        (
+            "c0000006-1111-1111-1111-111111111111",
+            sw_id,
+            "Ahsoka Tano",
+            "ahsoka-tano",
+        ),
+        (
+            "c0000007-2222-2222-2222-222222222222",
+            hp_id,
+            "Harry Potter",
+            "harry-potter",
+        ),
+        (
+            "c0000008-2222-2222-2222-222222222222",
+            hp_id,
+            "Hermione Granger",
+            "hermione-granger",
+        ),
+        (
+            "c0000009-2222-2222-2222-222222222222",
+            hp_id,
+            "Ron Weasley",
+            "ron-weasley",
+        ),
+        (
+            "c0000010-4444-4444-4444-444444444444",
+            mcu_id,
+            "Tony Stark",
+            "tony-stark",
+        ),
+        (
+            "c0000011-4444-4444-4444-444444444444",
+            mcu_id,
+            "Peter Parker",
+            "peter-parker",
+        ),
+        (
+            "c0000012-4444-4444-4444-444444444444",
+            mcu_id,
+            "Steve Rogers",
+            "steve-rogers",
+        ),
+        (
+            "c0000013-3333-3333-3333-333333333333",
+            lotr_id,
+            "Frodo Baggins",
+            "frodo-baggins",
+        ),
+        (
+            "c0000014-3333-3333-3333-333333333333",
+            lotr_id,
+            "Samwise Gamgee",
+            "samwise-gamgee",
+        ),
     ];
 
     for (cid, fid, cname, cslug) in chars {
         sqlx::query(
             "INSERT INTO scoped_tags (id, fandom_id, tag_type, canonical_name, slug, is_canonical)
              VALUES ($1, $2, 'character'::scoped_tag_type, $3, $4, true)
-             ON CONFLICT (id) DO NOTHING"
+             ON CONFLICT (id) DO NOTHING",
         )
         .bind(Uuid::parse_str(cid)?)
         .bind(fid)
@@ -160,9 +256,30 @@ async fn seed_scoped_tags(pool: &PgPool, sw_id: Uuid, hp_id: Uuid, lotr_id: Uuid
     }
 
     let rels = vec![
-        ("d0000001-1111-1111-1111-111111111111", sw_id, "Anakin Skywalker / Padmé Amidala", "anakin-skywalker-padme-amidala", "c0000002-1111-1111-1111-111111111111", "c0000003-1111-1111-1111-111111111111"),
-        ("d0000002-1111-1111-1111-111111111111", sw_id, "Han Solo / Leia Organa", "han-solo-leia-organa", "c0000005-1111-1111-1111-111111111111", "c0000004-1111-1111-1111-111111111111"),
-        ("d0000003-2222-2222-2222-222222222222", hp_id, "Ron Weasley / Hermione Granger", "ron-weasley-hermione-granger", "c0000009-2222-2222-2222-222222222222", "c0000008-2222-2222-2222-222222222222"),
+        (
+            "d0000001-1111-1111-1111-111111111111",
+            sw_id,
+            "Anakin Skywalker / Padmé Amidala",
+            "anakin-skywalker-padme-amidala",
+            "c0000002-1111-1111-1111-111111111111",
+            "c0000003-1111-1111-1111-111111111111",
+        ),
+        (
+            "d0000002-1111-1111-1111-111111111111",
+            sw_id,
+            "Han Solo / Leia Organa",
+            "han-solo-leia-organa",
+            "c0000005-1111-1111-1111-111111111111",
+            "c0000004-1111-1111-1111-111111111111",
+        ),
+        (
+            "d0000003-2222-2222-2222-222222222222",
+            hp_id,
+            "Ron Weasley / Hermione Granger",
+            "ron-weasley-hermione-granger",
+            "c0000009-2222-2222-2222-222222222222",
+            "c0000008-2222-2222-2222-222222222222",
+        ),
     ];
 
     for (rid, fid, rname, rslug, char1, char2) in rels {
@@ -173,7 +290,7 @@ async fn seed_scoped_tags(pool: &PgPool, sw_id: Uuid, hp_id: Uuid, lotr_id: Uuid
         sqlx::query(
             "INSERT INTO scoped_tags (id, fandom_id, tag_type, canonical_name, slug, is_canonical)
              VALUES ($1, $2, 'relation'::scoped_tag_type, $3, $4, true)
-             ON CONFLICT (id) DO NOTHING"
+             ON CONFLICT (id) DO NOTHING",
         )
         .bind(rel_uuid)
         .bind(fid)
@@ -193,25 +310,79 @@ async fn seed_scoped_tags(pool: &PgPool, sw_id: Uuid, hp_id: Uuid, lotr_id: Uuid
 
 async fn distribute_likes(pool: &PgPool) -> Result<(), Box<dyn std::error::Error>> {
     let likes = vec![
-        ("a0000001-1111-1111-1111-111111111111", vec!["22222222-aaaa-2222-aaaa-222222222222", "44444444-aaaa-4444-aaaa-444444444444", "77777777-aaaa-7777-aaaa-777777777777", "88888888-aaaa-8888-aaaa-888888888888", "99999999-aaaa-9999-aaaa-999999999999"]),
-        ("a0000002-2222-2222-2222-222222222222", vec!["11111111-aaaa-1111-aaaa-111111111111", "44444444-aaaa-4444-aaaa-444444444444", "55555555-aaaa-5555-aaaa-555555555555", "66666666-aaaa-6666-aaaa-666666666666", "77777777-aaaa-7777-aaaa-777777777777", "99999999-aaaa-9999-aaaa-999999999999"]),
-        ("a0000003-3333-3333-3333-333333333333", vec!["11111111-aaaa-1111-aaaa-111111111111", "22222222-aaaa-2222-aaaa-222222222222", "55555555-aaaa-5555-aaaa-555555555555", "77777777-aaaa-7777-aaaa-777777777777", "88888888-aaaa-8888-aaaa-888888888888"]),
-        ("a0000005-5555-5555-5555-555555555555", vec!["11111111-aaaa-1111-aaaa-111111111111", "22222222-aaaa-2222-aaaa-222222222222", "44444444-aaaa-4444-aaaa-444444444444", "55555555-aaaa-5555-aaaa-555555555555", "88888888-aaaa-8888-aaaa-888888888888", "99999999-aaaa-9999-aaaa-999999999999"]),
-        ("a0000006-6666-6666-6666-666666666666", vec!["11111111-aaaa-1111-aaaa-111111111111", "44444444-aaaa-4444-aaaa-444444444444", "77777777-aaaa-7777-aaaa-777777777777"]),
+        (
+            "a0000001-1111-1111-1111-111111111111",
+            vec![
+                "22222222-aaaa-2222-aaaa-222222222222",
+                "44444444-aaaa-4444-aaaa-444444444444",
+                "77777777-aaaa-7777-aaaa-777777777777",
+                "88888888-aaaa-8888-aaaa-888888888888",
+                "99999999-aaaa-9999-aaaa-999999999999",
+            ],
+        ),
+        (
+            "a0000002-2222-2222-2222-222222222222",
+            vec![
+                "11111111-aaaa-1111-aaaa-111111111111",
+                "44444444-aaaa-4444-aaaa-444444444444",
+                "55555555-aaaa-5555-aaaa-555555555555",
+                "66666666-aaaa-6666-aaaa-666666666666",
+                "77777777-aaaa-7777-aaaa-777777777777",
+                "99999999-aaaa-9999-aaaa-999999999999",
+            ],
+        ),
+        (
+            "a0000003-3333-3333-3333-333333333333",
+            vec![
+                "11111111-aaaa-1111-aaaa-111111111111",
+                "22222222-aaaa-2222-aaaa-222222222222",
+                "55555555-aaaa-5555-aaaa-555555555555",
+                "77777777-aaaa-7777-aaaa-777777777777",
+                "88888888-aaaa-8888-aaaa-888888888888",
+            ],
+        ),
+        (
+            "a0000005-5555-5555-5555-555555555555",
+            vec![
+                "11111111-aaaa-1111-aaaa-111111111111",
+                "22222222-aaaa-2222-aaaa-222222222222",
+                "44444444-aaaa-4444-aaaa-444444444444",
+                "55555555-aaaa-5555-aaaa-555555555555",
+                "88888888-aaaa-8888-aaaa-888888888888",
+                "99999999-aaaa-9999-aaaa-999999999999",
+            ],
+        ),
+        (
+            "a0000006-6666-6666-6666-666666666666",
+            vec![
+                "11111111-aaaa-1111-aaaa-111111111111",
+                "44444444-aaaa-4444-aaaa-444444444444",
+                "77777777-aaaa-7777-aaaa-777777777777",
+            ],
+        ),
     ];
 
     for (wid, uids) in likes {
         let work_id = Uuid::parse_str(wid)?;
         for uid in uids {
             let user_id = Uuid::parse_str(uid)?;
-            let _ = sqlx::query("INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-                .bind(work_id).bind(user_id).execute(pool).await;
+            let _ = sqlx::query(
+                "INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            )
+            .bind(work_id)
+            .bind(user_id)
+            .execute(pool)
+            .await;
         }
     }
     Ok(())
 }
 
-async fn seed_work_1(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
+async fn seed_work_1(
+    pool: &PgPool,
+    storage: &BlobStorageClient,
+    fid: Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
     let wid = Uuid::parse_str("a0000001-1111-1111-1111-111111111111")?;
     let author_id = Uuid::parse_str("11111111-aaaa-1111-aaaa-111111111111")?;
 
@@ -241,7 +412,11 @@ async fn seed_work_1(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid) -> R
     Ok(())
 }
 
-async fn seed_work_2(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
+async fn seed_work_2(
+    pool: &PgPool,
+    storage: &BlobStorageClient,
+    fid: Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
     let wid = Uuid::parse_str("a0000002-2222-2222-2222-222222222222")?;
     let padme_id = Uuid::parse_str("22222222-aaaa-2222-aaaa-222222222222")?;
     let anakin_id = Uuid::parse_str("33333333-aaaa-3333-aaaa-333333333333")?;
@@ -254,8 +429,22 @@ async fn seed_work_2(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid) -> R
     link_author(pool, wid, padme_id, true).await?;
     link_author(pool, wid, anakin_id, false).await?;
     link_fandom(pool, wid, fid).await?;
-    link_global_tags(pool, wid, &["f-m", "angst", "slow-burn", "no-warnings-apply"]).await?;
-    link_scoped_tags(pool, wid, &["d0000001-1111-1111-1111-111111111111", "c0000002-1111-1111-1111-111111111111", "c0000003-1111-1111-1111-111111111111"]).await?;
+    link_global_tags(
+        pool,
+        wid,
+        &["f-m", "angst", "slow-burn", "no-warnings-apply"],
+    )
+    .await?;
+    link_scoped_tags(
+        pool,
+        wid,
+        &[
+            "d0000001-1111-1111-1111-111111111111",
+            "c0000002-1111-1111-1111-111111111111",
+            "c0000003-1111-1111-1111-111111111111",
+        ],
+    )
+    .await?;
 
     upload_chapter(pool, storage, wid, 1, "Whispers in the Rotunda", 2100,
         "<p>The Grand Convocation Chamber buzzed with the agitated murmurs of two thousand delegacies. Padmé watched the glowing holoscreens with a furrowed brow.</p><p>An encrypted data packet had arrived in her private terminal an hour before session—detailing unexplained supply requisitions diverted toward the Outer Rim.</p><p>'Padmé,' a familiar voice spoke from the shadows of the balcony doorway. Anakin stepped forward, his Jedi cloak draped over his shoulders. 'We need to talk about what you found.'</p>",
@@ -268,7 +457,12 @@ async fn seed_work_2(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid) -> R
     Ok(())
 }
 
-async fn seed_work_3(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid, sid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
+async fn seed_work_3(
+    pool: &PgPool,
+    storage: &BlobStorageClient,
+    fid: Uuid,
+    sid: Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
     let wid = Uuid::parse_str("a0000003-3333-3333-3333-333333333333")?;
     let hermione_id = Uuid::parse_str("44444444-aaaa-4444-aaaa-444444444444")?;
 
@@ -280,8 +474,21 @@ async fn seed_work_3(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid, sid:
     link_author(pool, wid, hermione_id, true).await?;
     link_fandom(pool, wid, fid).await?;
     link_series(pool, sid, wid, 1).await?;
-    link_global_tags(pool, wid, &["gen", "fluff", "found-family", "no-warnings-apply"]).await?;
-    link_scoped_tags(pool, wid, &["c0000008-2222-2222-2222-222222222222", "c0000007-2222-2222-2222-222222222222"]).await?;
+    link_global_tags(
+        pool,
+        wid,
+        &["gen", "fluff", "found-family", "no-warnings-apply"],
+    )
+    .await?;
+    link_scoped_tags(
+        pool,
+        wid,
+        &[
+            "c0000008-2222-2222-2222-222222222222",
+            "c0000007-2222-2222-2222-222222222222",
+        ],
+    )
+    .await?;
 
     upload_chapter(pool, storage, wid, 1, "The Locked Grimoire", 1450,
         "<p>The scent of aged vellum and beeswax always brought Hermione a sense of comforting clarity. It was past curfew, but the special library pass signed by Professor McGonagall gleamed on the desk beside her stack of parchment.</p><p>Behind a row of heavy folio volumes on fourteenth-century charm theory, her fingertips brushed against a slight depression in the stone wall. A soft silver chime echoed through the silent stacks.</p>",
@@ -294,7 +501,12 @@ async fn seed_work_3(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid, sid:
     Ok(())
 }
 
-async fn seed_work_4(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid, sid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
+async fn seed_work_4(
+    pool: &PgPool,
+    storage: &BlobStorageClient,
+    fid: Uuid,
+    sid: Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
     let wid = Uuid::parse_str("a0000004-4444-4444-4444-444444444444")?;
     let hermione_id = Uuid::parse_str("44444444-aaaa-4444-aaaa-444444444444")?;
 
@@ -316,7 +528,11 @@ async fn seed_work_4(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid, sid:
     Ok(())
 }
 
-async fn seed_work_5(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
+async fn seed_work_5(
+    pool: &PgPool,
+    storage: &BlobStorageClient,
+    fid: Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
     let wid = Uuid::parse_str("a0000005-5555-5555-5555-555555555555")?;
     let tony_id = Uuid::parse_str("66666666-aaaa-6666-aaaa-666666666666")?;
     let peter_id = Uuid::parse_str("77777777-aaaa-7777-aaaa-777777777777")?;
@@ -329,8 +545,26 @@ async fn seed_work_5(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid) -> R
     link_author(pool, wid, tony_id, true).await?;
     link_author(pool, wid, peter_id, false).await?;
     link_fandom(pool, wid, fid).await?;
-    link_global_tags(pool, wid, &["gen", "alternate-universe", "hurt-comfort", "graphic-violence"]).await?;
-    link_scoped_tags(pool, wid, &["c0000010-4444-4444-4444-444444444444", "c0000011-4444-4444-4444-444444444444"]).await?;
+    link_global_tags(
+        pool,
+        wid,
+        &[
+            "gen",
+            "alternate-universe",
+            "hurt-comfort",
+            "graphic-violence",
+        ],
+    )
+    .await?;
+    link_scoped_tags(
+        pool,
+        wid,
+        &[
+            "c0000010-4444-4444-4444-444444444444",
+            "c0000011-4444-4444-4444-444444444444",
+        ],
+    )
+    .await?;
 
     upload_chapter(pool, storage, wid, 1, "A Glitch in the Arc Reactor", 1900,
         "<p>'Mr. Stark, is that reading normal?' Peter leaned over the holographic workbench, pointing at a spiking sinusoidal wave in the tachyon containment chamber.</p><p>Tony didn't look up from his coffee mug. 'Depends on your definition of normal, kid. If your definition includes spontaneous temporal refraction, then yeah, perfectly normal.'</p>",
@@ -347,7 +581,12 @@ async fn seed_work_5(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid) -> R
     Ok(())
 }
 
-async fn seed_work_6(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid, sid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
+async fn seed_work_6(
+    pool: &PgPool,
+    storage: &BlobStorageClient,
+    fid: Uuid,
+    sid: Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
     let wid = Uuid::parse_str("a0000006-6666-6666-6666-666666666666")?;
     let frodo_id = Uuid::parse_str("88888888-aaaa-8888-aaaa-888888888888")?;
 
@@ -369,19 +608,41 @@ async fn seed_work_6(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid, sid:
     Ok(())
 }
 
-async fn seed_work_7(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
+async fn seed_work_7(
+    pool: &PgPool,
+    storage: &BlobStorageClient,
+    fid: Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
     let wid = Uuid::parse_str("a0000007-7777-7777-7777-777777777777")?;
     let padme_id = Uuid::parse_str("22222222-aaaa-2222-aaaa-222222222222")?;
 
-    insert_work(pool, wid, "Midnight on Naboo", "midnight-on-naboo",
+    insert_work(
+        pool,
+        wid,
+        "Midnight on Naboo",
+        "midnight-on-naboo",
         "A quiet, secluded evening under the moonlight at the Lake Country retreat.",
         Some("Romance and warmth during peaceful days on Naboo."),
-        ContentRating::Explicit, 2100, 1, 23).await?;
+        ContentRating::Explicit,
+        2100,
+        1,
+        23,
+    )
+    .await?;
 
     link_author(pool, wid, padme_id, true).await?;
     link_fandom(pool, wid, fid).await?;
     link_global_tags(pool, wid, &["f-m", "fluff", "no-warnings-apply"]).await?;
-    link_scoped_tags(pool, wid, &["d0000001-1111-1111-1111-111111111111", "c0000002-1111-1111-1111-111111111111", "c0000003-1111-1111-1111-111111111111"]).await?;
+    link_scoped_tags(
+        pool,
+        wid,
+        &[
+            "d0000001-1111-1111-1111-111111111111",
+            "c0000002-1111-1111-1111-111111111111",
+            "c0000003-1111-1111-1111-111111111111",
+        ],
+    )
+    .await?;
 
     upload_chapter(pool, storage, wid, 1, "Moonlight over the Falls", 2100,
         "<p>The night air carried the fragrance of water lilies from the lake below. Balcony curtains billowed gently in the summer breeze as candlelight flickered across the marble floor.</p>",
@@ -391,7 +652,19 @@ async fn seed_work_7(pool: &PgPool, storage: &BlobStorageClient, fid: Uuid) -> R
 }
 
 // Helpers
-async fn insert_work(pool: &PgPool, id: Uuid, title: &str, slug: &str, summary: &str, authors_note: Option<&str>, rating: ContentRating, word_count: i32, chapter_count: i32, likes_count: i32) -> Result<(), Box<dyn std::error::Error>> {
+#[allow(clippy::too_many_arguments)]
+async fn insert_work(
+    pool: &PgPool,
+    id: Uuid,
+    title: &str,
+    slug: &str,
+    summary: &str,
+    authors_note: Option<&str>,
+    rating: ContentRating,
+    word_count: i32,
+    chapter_count: i32,
+    likes_count: i32,
+) -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query(
         "INSERT INTO works (id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status)
          VALUES ($1, $2, $3, $4, $5, $6, 'en', $7, $8, $9, 'published'::work_status)
@@ -402,25 +675,48 @@ async fn insert_work(pool: &PgPool, id: Uuid, title: &str, slug: &str, summary: 
     Ok(())
 }
 
-async fn link_author(pool: &PgPool, wid: Uuid, uid: Uuid, is_owner: bool) -> Result<(), Box<dyn std::error::Error>> {
+async fn link_author(
+    pool: &PgPool,
+    wid: Uuid,
+    uid: Uuid,
+    is_owner: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query("INSERT INTO work_authors (work_id, user_id, is_owner, status) VALUES ($1, $2, $3, 'accepted'::collaboration_status) ON CONFLICT DO NOTHING")
         .bind(wid).bind(uid).bind(is_owner).execute(pool).await?;
     Ok(())
 }
 
-async fn link_fandom(pool: &PgPool, wid: Uuid, fid: Uuid) -> Result<(), Box<dyn std::error::Error>> {
-    sqlx::query("INSERT INTO work_fandoms (work_id, fandom_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-        .bind(wid).bind(fid).execute(pool).await?;
+async fn link_fandom(
+    pool: &PgPool,
+    wid: Uuid,
+    fid: Uuid,
+) -> Result<(), Box<dyn std::error::Error>> {
+    sqlx::query(
+        "INSERT INTO work_fandoms (work_id, fandom_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(wid)
+    .bind(fid)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
-async fn link_series(pool: &PgPool, sid: Uuid, wid: Uuid, seq: i32) -> Result<(), Box<dyn std::error::Error>> {
+async fn link_series(
+    pool: &PgPool,
+    sid: Uuid,
+    wid: Uuid,
+    seq: i32,
+) -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query("INSERT INTO series_works (series_id, work_id, sequence_number) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
         .bind(sid).bind(wid).bind(seq).execute(pool).await?;
     Ok(())
 }
 
-async fn link_global_tags(pool: &PgPool, wid: Uuid, slugs: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+async fn link_global_tags(
+    pool: &PgPool,
+    wid: Uuid,
+    slugs: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
     for slug in slugs {
         sqlx::query("INSERT INTO work_global_tags (work_id, tag_id) SELECT $1, id FROM global_tags WHERE slug = $2 ON CONFLICT DO NOTHING")
             .bind(wid).bind(slug).execute(pool).await?;
@@ -428,19 +724,41 @@ async fn link_global_tags(pool: &PgPool, wid: Uuid, slugs: &[&str]) -> Result<()
     Ok(())
 }
 
-async fn link_scoped_tags(pool: &PgPool, wid: Uuid, tag_ids: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+async fn link_scoped_tags(
+    pool: &PgPool,
+    wid: Uuid,
+    tag_ids: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
     for tid in tag_ids {
-        sqlx::query("INSERT INTO work_scoped_tags (work_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-            .bind(wid).bind(Uuid::parse_str(tid)?).execute(pool).await?;
+        sqlx::query(
+            "INSERT INTO work_scoped_tags (work_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(wid)
+        .bind(Uuid::parse_str(tid)?)
+        .execute(pool)
+        .await?;
     }
     Ok(())
 }
 
-async fn upload_chapter(pool: &PgPool, storage: &BlobStorageClient, wid: Uuid, seq: i32, title: &str, word_count: i32, content_html: &str, note_before: Option<&str>, note_after: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+#[allow(clippy::too_many_arguments)]
+async fn upload_chapter(
+    pool: &PgPool,
+    storage: &BlobStorageClient,
+    wid: Uuid,
+    seq: i32,
+    title: &str,
+    word_count: i32,
+    content_html: &str,
+    note_before: Option<&str>,
+    note_after: Option<&str>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let cid = Uuid::new_v4();
     let s3_path = format!("chapters/{}/{}.html", wid, cid);
 
-    storage.upload_chapter_html(wid, cid, content_html.to_string()).await?;
+    storage
+        .upload_chapter_html(wid, cid, content_html.to_string())
+        .await?;
 
     sqlx::query(
         "INSERT INTO chapters (id, work_id, sequence_number, title, s3_blob_path, word_count, authors_note_before, authors_note_after, published_at)
@@ -451,5 +769,3 @@ async fn upload_chapter(pool: &PgPool, storage: &BlobStorageClient, wid: Uuid, s
 
     Ok(())
 }
-
-

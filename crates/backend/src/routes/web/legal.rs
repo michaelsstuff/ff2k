@@ -23,4 +23,3 @@ pub async fn tos_handler(session_auth: SessionAuth) -> impl IntoResponse {
     let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
     TosTemplate { current_username }
 }
-

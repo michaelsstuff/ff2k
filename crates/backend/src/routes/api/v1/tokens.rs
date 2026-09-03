@@ -1,8 +1,4 @@
-use crate::{
-    extractors::SessionAuth,
-    services::token_service,
-    state::AppState,
-};
+use crate::{extractors::SessionAuth, services::token_service, state::AppState};
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -41,5 +37,7 @@ pub async fn revoke_personal_access_token(
 ) -> AppResult<impl IntoResponse> {
     let user = session_auth.require_user()?;
     token_service::revoke_token(&state, user.id, token_id).await?;
-    Ok(Json(serde_json::json!({ "message": "API token revoked successfully" })))
+    Ok(Json(
+        serde_json::json!({ "message": "API token revoked successfully" }),
+    ))
 }

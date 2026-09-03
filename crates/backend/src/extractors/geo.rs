@@ -1,8 +1,4 @@
-use axum::{
-    async_trait,
-    extract::FromRequestParts,
-    http::request::Parts,
-};
+use axum::{async_trait, extract::FromRequestParts, http::request::Parts};
 use shared::AppError;
 
 #[derive(Debug, Clone)]
@@ -11,7 +7,6 @@ pub struct EdgeGeo {
     #[allow(dead_code)]
     pub client_ip: Option<String>,
 }
-
 
 #[async_trait]
 impl<S> FromRequestParts<S> for EdgeGeo
@@ -42,4 +37,3 @@ where
         })
     }
 }
-

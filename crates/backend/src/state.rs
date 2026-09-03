@@ -55,4 +55,3 @@ impl AppState {
         &self.inner.dispatcher
     }
 }
-

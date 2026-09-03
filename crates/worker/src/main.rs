@@ -1,11 +1,7 @@
 mod handlers;
 
 use deadpool_redis::{redis::AsyncCommands, Config as RedisConfig, Runtime};
-use shared::{
-    config::AppConfig,
-    queue::REDIS_JOB_QUEUE,
-    BackgroundJob, BlobStorageClient,
-};
+use shared::{config::AppConfig, queue::REDIS_JOB_QUEUE, BackgroundJob, BlobStorageClient};
 use sqlx::postgres::PgPoolOptions;
 use std::time::Duration;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -13,12 +9,19 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::registry()
-        .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,worker=debug".into()))
+        .with(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info,worker=debug".into()),
+        )
         .with(tracing_subscriber::fmt::layer())
         .init();
 
     let config = AppConfig::load_from_env()?;
-    tracing::info!("Starting Background Worker Node (Redis: {}, DB: {})", config.redis_url, config.database_url);
+    tracing::info!(
+        "Starting Background Worker Node (Redis: {}, DB: {})",
+        config.redis_url,
+        config.database_url
+    );
 
     let db = PgPoolOptions::new()
         .max_connections(10)
@@ -30,7 +33,10 @@ async fn main() -> anyhow::Result<()> {
     let redis_pool = redis_cfg.create_pool(Some(Runtime::Tokio1))?;
     let storage = BlobStorageClient::new(&config).await;
 
-    tracing::info!("Worker successfully connected to Redis and PostgreSQL. Listening on queue '{}'...", REDIS_JOB_QUEUE);
+    tracing::info!(
+        "Worker successfully connected to Redis and PostgreSQL. Listening on queue '{}'...",
+        REDIS_JOB_QUEUE
+    );
 
     let mut shutdown_signal = tokio::spawn(wait_for_shutdown());
 
@@ -81,7 +87,11 @@ async fn poll_and_execute_job(
     let job: BackgroundJob = match serde_json::from_str(&job_payload) {
         Ok(j) => j,
         Err(e) => {
-            tracing::error!("Failed to deserialize job payload '{}': {:?}", job_payload, e);
+            tracing::error!(
+                "Failed to deserialize job payload '{}': {:?}",
+                job_payload,
+                e
+            );
             return Ok(());
         }
     };
@@ -139,4 +149,3 @@ async fn wait_for_shutdown() {
         _ = terminate => {},
     }
 }
-

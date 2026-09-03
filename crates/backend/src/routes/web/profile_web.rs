@@ -85,10 +85,7 @@ pub struct PublicLikesTemplate {
     pub liked_works: Vec<WorkViewItem>,
 }
 
-pub async fn profile_page(
-    State(state): State<AppState>,
-    session_auth: SessionAuth,
-) -> Response {
+pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -104,7 +101,10 @@ pub async fn profile_page(
         Err(_) => return Redirect::to("/login").into_response(),
     };
 
-    let is_author = matches!(user_db.role, UserRole::Author | UserRole::Admin | UserRole::Moderator);
+    let is_author = matches!(
+        user_db.role,
+        UserRole::Author | UserRole::Admin | UserRole::Moderator
+    );
     let role_str = match user_db.role {
         UserRole::Reader => "reader",
         UserRole::Author => "author",
@@ -112,7 +112,9 @@ pub async fn profile_page(
         UserRole::Admin => "admin",
     };
 
-    let liked_raw = likes_service::fetch_user_liked_works(&state, user_db.id).await.unwrap_or_default();
+    let liked_raw = likes_service::fetch_user_liked_works(&state, user_db.id)
+        .await
+        .unwrap_or_default();
     let mut liked_items = Vec::with_capacity(liked_raw.len());
     for w in liked_raw {
         if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
@@ -160,8 +162,6 @@ pub async fn profile_page(
     template.into_response()
 }
 
-
-
 pub async fn profile_submit(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -176,8 +176,10 @@ pub async fn profile_submit(
     let mut success_msg = String::new();
 
     let new_email = form.email.trim().to_string();
-    let new_adult_enabled = form.adult_content_enabled.as_deref() == Some("true") || form.adult_content_enabled.as_deref() == Some("on");
-    let new_likes_public = form.likes_list_public.as_deref() == Some("true") || form.likes_list_public.as_deref() == Some("on");
+    let new_adult_enabled = form.adult_content_enabled.as_deref() == Some("true")
+        || form.adult_content_enabled.as_deref() == Some("on");
+    let new_likes_public = form.likes_list_public.as_deref() == Some("true")
+        || form.likes_list_public.as_deref() == Some("on");
     let new_bio = form.bio.map(|b| b.trim().to_string()).unwrap_or_default();
 
     // 1. If adult content requested, verify age
@@ -190,7 +192,7 @@ pub async fn profile_submit(
         let pepper = &state.config().pepper_secret;
         let ban_hash = hash_identity_peppered(&new_email, pepper);
         let is_banned: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM banned_identity_hashes WHERE identity_hash = $1)"
+            "SELECT EXISTS(SELECT 1 FROM banned_identity_hashes WHERE identity_hash = $1)",
         )
         .bind(&ban_hash)
         .fetch_one(state.db())
@@ -201,7 +203,7 @@ pub async fn profile_submit(
             error_msg = "Unable to update email address.".to_string();
         } else {
             let email_exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM users WHERE email = $1 AND id != $2)"
+                "SELECT EXISTS(SELECT 1 FROM users WHERE email = $1 AND id != $2)",
             )
             .bind(&new_email)
             .bind(user.id)
@@ -264,7 +266,7 @@ pub async fn profile_submit(
                 .await;
             }
 
-            if let Ok(_) = tx.commit().await {
+            if tx.commit().await.is_ok() {
                 success_msg = "Profile updated successfully!".to_string();
             } else {
                 error_msg = "Failed to commit profile updates.".to_string();
@@ -281,7 +283,10 @@ pub async fn profile_submit(
     .await
     .unwrap_or(user);
 
-    let is_author = matches!(user_db.role, UserRole::Author | UserRole::Admin | UserRole::Moderator);
+    let is_author = matches!(
+        user_db.role,
+        UserRole::Author | UserRole::Admin | UserRole::Moderator
+    );
     let role_str = match user_db.role {
         UserRole::Reader => "reader",
         UserRole::Author => "author",
@@ -289,7 +294,9 @@ pub async fn profile_submit(
         UserRole::Admin => "admin",
     };
 
-    let liked_raw = likes_service::fetch_user_liked_works(&state, user_db.id).await.unwrap_or_default();
+    let liked_raw = likes_service::fetch_user_liked_works(&state, user_db.id)
+        .await
+        .unwrap_or_default();
     let mut liked_items = Vec::with_capacity(liked_raw.len());
     for w in liked_raw {
         if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
@@ -337,11 +344,7 @@ pub async fn profile_submit(
     template.into_response()
 }
 
-
-pub async fn become_author(
-    State(state): State<AppState>,
-    session_auth: SessionAuth,
-) -> Response {
+pub async fn become_author(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -385,7 +388,7 @@ pub async fn author_dashboard(
     let works_count = works.len();
 
     let subscribers_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM subscriptions WHERE target_type = 'author' AND target_id = $1"
+        "SELECT COUNT(*) FROM subscriptions WHERE target_type = 'author' AND target_id = $1",
     )
     .bind(user.id)
     .fetch_one(state.db())
@@ -432,7 +435,11 @@ pub async fn public_likes_page(
     session_auth: SessionAuth,
     Path(username): Path<String>,
 ) -> Response {
-    let current_username = session_auth.user.as_ref().map(|u| u.username.clone()).unwrap_or_default();
+    let current_username = session_auth
+        .user
+        .as_ref()
+        .map(|u| u.username.clone())
+        .unwrap_or_default();
 
     let target_user: User = match sqlx::query_as::<_, User>(
         "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, created_at, updated_at FROM users WHERE LOWER(username) = LOWER($1)"
@@ -449,7 +456,9 @@ pub async fn public_likes_page(
         return Redirect::to("/works").into_response();
     }
 
-    let liked_raw = likes_service::fetch_user_liked_works(&state, target_user.id).await.unwrap_or_default();
+    let liked_raw = likes_service::fetch_user_liked_works(&state, target_user.id)
+        .await
+        .unwrap_or_default();
     let mut liked_items = Vec::with_capacity(liked_raw.len());
     for w in liked_raw {
         if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
@@ -482,5 +491,3 @@ pub async fn public_likes_page(
 
     template.into_response()
 }
-
-

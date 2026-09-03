@@ -74,8 +74,6 @@ pub enum CollaborationStatus {
     Rejected,
 }
 
-
-
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct Series {
     pub id: Uuid,
@@ -123,8 +121,6 @@ pub struct WorkLike {
     pub created_at: DateTime<Utc>,
 }
 
-
-
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct WorkAuthor {
     pub work_id: Uuid,
@@ -150,10 +146,18 @@ pub struct Chapter {
 
 #[derive(Debug, Deserialize, utoipa::ToSchema, validator::Validate)]
 pub struct CreateWorkRequest {
-    #[validate(length(min = 1, max = 255, message = "Title must be between 1 and 255 characters"))]
+    #[validate(length(
+        min = 1,
+        max = 255,
+        message = "Title must be between 1 and 255 characters"
+    ))]
     pub title: String,
 
-    #[validate(length(min = 1, max = 5000, message = "Summary must be between 1 and 5000 characters"))]
+    #[validate(length(
+        min = 1,
+        max = 5000,
+        message = "Summary must be between 1 and 5000 characters"
+    ))]
     pub summary: String,
 
     pub authors_note: Option<String>,
@@ -168,7 +172,11 @@ pub struct CreateWorkRequest {
 
 #[derive(Debug, Deserialize, utoipa::ToSchema, validator::Validate)]
 pub struct CreateChapterRequest {
-    #[validate(length(min = 1, max = 255, message = "Chapter title must be between 1 and 255 characters"))]
+    #[validate(length(
+        min = 1,
+        max = 255,
+        message = "Chapter title must be between 1 and 255 characters"
+    ))]
     pub title: String,
 
     #[validate(length(min = 1, message = "Chapter content cannot be empty"))]
@@ -194,7 +202,6 @@ pub struct ChapterDetailsResponse {
     pub updated_at: DateTime<Utc>,
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,7 +213,10 @@ mod tests {
         assert_eq!(ContentRating::Mature.typical_age_range(), "18+");
         assert_eq!(ContentRating::Explicit.typical_age_range(), "18+");
 
-        assert_eq!(ContentRating::General.schema_content_rating(), "General Audiences");
+        assert_eq!(
+            ContentRating::General.schema_content_rating(),
+            "General Audiences"
+        );
         assert_eq!(ContentRating::Teen.schema_content_rating(), "Teen And Up");
         assert_eq!(ContentRating::Mature.schema_content_rating(), "Mature");
         assert_eq!(ContentRating::Explicit.schema_content_rating(), "Explicit");
@@ -217,4 +227,3 @@ mod tests {
         assert!(ContentRating::Explicit.is_adult());
     }
 }
-

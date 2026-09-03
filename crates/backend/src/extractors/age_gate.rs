@@ -1,10 +1,6 @@
 use crate::extractors::SessionAuth;
 use crate::state::AppState;
-use axum::{
-    async_trait,
-    extract::FromRequestParts,
-    http::request::Parts,
-};
+use axum::{async_trait, extract::FromRequestParts, http::request::Parts};
 use shared::{crypto::verify_age_token, AppError};
 
 #[derive(Debug, Clone)]
@@ -13,7 +9,6 @@ pub struct AgeGateContext {
     #[allow(dead_code)]
     pub user_id: Option<String>,
 }
-
 
 impl AgeGateContext {
     pub fn require_adult_access(&self) -> Result<(), AppError> {
@@ -29,10 +24,19 @@ impl AgeGateContext {
 impl FromRequestParts<AppState> for AgeGateContext {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
         // 1. Check if edge token is provided via X-Age-Token header
-        if let Some(token_val) = parts.headers.get("x-age-token").and_then(|v| v.to_str().ok()) {
-            if let Some((user_id, is_adult)) = verify_age_token(token_val, &state.config().edge_hmac_secret) {
+        if let Some(token_val) = parts
+            .headers
+            .get("x-age-token")
+            .and_then(|v| v.to_str().ok())
+        {
+            if let Some((user_id, is_adult)) =
+                verify_age_token(token_val, &state.config().edge_hmac_secret)
+            {
                 if is_adult {
                     return Ok(AgeGateContext {
                         is_adult_verified: true,
@@ -59,7 +63,6 @@ impl FromRequestParts<AppState> for AgeGateContext {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,5 +82,3 @@ mod tests {
         assert!(unverified_ctx.require_adult_access().is_err());
     }
 }
-
-

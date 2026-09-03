@@ -3,9 +3,7 @@ use chrono::{Datelike, Utc};
 use deadpool_redis::redis::AsyncCommands;
 use shared::{
     crypto::{generate_secure_token, hash_identity_peppered, hash_password, verify_password},
-    models::{
-        AuthResponse, LoginRequest, RegisterRequest, User, UserRole, UserStatus,
-    },
+    models::{AuthResponse, LoginRequest, RegisterRequest, User, UserRole, UserStatus},
     AppError, AppResult,
 };
 use sqlx::Row;
@@ -20,11 +18,13 @@ pub async fn register_user(
     req: RegisterRequest,
     default_country: Option<String>,
 ) -> AppResult<AuthResponse> {
-    req.validate().map_err(|e| AppError::ValidationError(e.to_string()))?;
+    req.validate()
+        .map_err(|e| AppError::ValidationError(e.to_string()))?;
 
     // 1. Calculate user age
     let today = Utc::now().date_naive();
-    let age = today.year() - req.date_of_birth.year()
+    let age = today.year()
+        - req.date_of_birth.year()
         - if (today.month(), today.day()) < (req.date_of_birth.month(), req.date_of_birth.day()) {
             1
         } else {
@@ -43,7 +43,7 @@ pub async fn register_user(
     let email_ban_hash = hash_identity_peppered(&req.email, pepper);
 
     let is_banned: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM banned_identity_hashes WHERE identity_hash = $1)"
+        "SELECT EXISTS(SELECT 1 FROM banned_identity_hashes WHERE identity_hash = $1)",
     )
     .bind(&email_ban_hash)
     .fetch_one(state.db())
@@ -56,27 +56,31 @@ pub async fn register_user(
     }
 
     // 3. Check for existing username or email
-    let user_exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM users WHERE username = $1 OR email = $2)"
-    )
-    .bind(&req.username)
-    .bind(&req.email)
-    .fetch_one(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?;
+    let user_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE username = $1 OR email = $2)")
+            .bind(&req.username)
+            .bind(&req.email)
+            .fetch_one(state.db())
+            .await
+            .map_err(AppError::DatabaseError)?;
 
     if user_exists {
-        return Err(AppError::BadRequest("Username or email already in use".to_string()));
+        return Err(AppError::BadRequest(
+            "Username or email already in use".to_string(),
+        ));
     }
 
     // 4. Hash password with Argon2id
-    let password_hash = hash_password(&req.password)
-        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    let password_hash =
+        hash_password(&req.password).map_err(|e| AppError::InternalServerError(e.to_string()))?;
 
     // 5. Begin transaction
     let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
     let user_id = Uuid::new_v4();
-    let country = req.country_code.or(default_country).unwrap_or_else(|| "US".to_string());
+    let country = req
+        .country_code
+        .or(default_country)
+        .unwrap_or_else(|| "US".to_string());
 
     sqlx::query(
         r#"
@@ -98,7 +102,7 @@ pub async fn register_user(
         r#"
         INSERT INTO user_identities (user_id, provider, provider_sub_id, password_hash)
         VALUES ($1, 'email', $2, $3)
-        "#
+        "#,
     )
     .bind(user_id)
     .bind(&req.email)
@@ -112,7 +116,11 @@ pub async fn register_user(
     // 6. Create session in Redis
     let session_id = generate_secure_token(32);
     let redis_key = format!("session:{}", session_id);
-    let mut redis_conn = state.redis().get().await.map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    let mut redis_conn = state
+        .redis()
+        .get()
+        .await
+        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
     let _: () = redis_conn
         .set_ex(&redis_key, user_id.to_string(), SESSION_TTL_SECONDS)
         .await
@@ -129,7 +137,6 @@ pub async fn register_user(
     })
 }
 
-
 pub async fn login_user(state: &AppState, req: LoginRequest) -> AppResult<AuthResponse> {
     let row = sqlx::query(
         r#"
@@ -145,12 +152,18 @@ pub async fn login_user(state: &AppState, req: LoginRequest) -> AppResult<AuthRe
     .map_err(AppError::DatabaseError)?
     .ok_or_else(|| AppError::Unauthorized("Invalid username/email or password".to_string()))?;
 
-    let status: UserStatus = row.try_get("status").map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    let status: UserStatus = row
+        .try_get("status")
+        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
     if status == UserStatus::Banned || status == UserStatus::Suspended {
-        return Err(AppError::Forbidden("Account is suspended or banned".to_string()));
+        return Err(AppError::Forbidden(
+            "Account is suspended or banned".to_string(),
+        ));
     }
     if status == UserStatus::Orphaned {
-        return Err(AppError::Unauthorized("This account has been orphaned and closed".to_string()));
+        return Err(AppError::Unauthorized(
+            "This account has been orphaned and closed".to_string(),
+        ));
     }
 
     let password_hash: Option<String> = row.try_get("password_hash").ok();
@@ -160,19 +173,31 @@ pub async fn login_user(state: &AppState, req: LoginRequest) -> AppResult<AuthRe
     };
 
     if !is_valid {
-        return Err(AppError::Unauthorized("Invalid username/email or password".to_string()));
+        return Err(AppError::Unauthorized(
+            "Invalid username/email or password".to_string(),
+        ));
     }
 
-    let user_id: Uuid = row.try_get("id").map_err(|e| AppError::InternalServerError(e.to_string()))?;
-    let username: String = row.try_get("username").map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    let user_id: Uuid = row
+        .try_get("id")
+        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    let username: String = row
+        .try_get("username")
+        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
     let email: Option<String> = row.try_get("email").ok();
-    let role: UserRole = row.try_get("role").map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    let role: UserRole = row
+        .try_get("role")
+        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
     let is_age_verified: bool = row.try_get("is_age_verified").unwrap_or(false);
     let adult_content_enabled: bool = row.try_get("adult_content_enabled").unwrap_or(false);
 
     let session_id = generate_secure_token(32);
     let redis_key = format!("session:{}", session_id);
-    let mut redis_conn = state.redis().get().await.map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    let mut redis_conn = state
+        .redis()
+        .get()
+        .await
+        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
     let _: () = redis_conn
         .set_ex(&redis_key, user_id.to_string(), SESSION_TTL_SECONDS)
         .await
@@ -198,8 +223,15 @@ pub async fn login_user(state: &AppState, req: LoginRequest) -> AppResult<AuthRe
 
 pub async fn logout_user(state: &AppState, session_id: &str) -> AppResult<()> {
     let redis_key = format!("session:{}", session_id);
-    let mut redis_conn = state.redis().get().await.map_err(|e| AppError::InternalServerError(e.to_string()))?;
-    let _: () = redis_conn.del(&redis_key).await.map_err(AppError::RedisError)?;
+    let mut redis_conn = state
+        .redis()
+        .get()
+        .await
+        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    let _: () = redis_conn
+        .del(&redis_key)
+        .await
+        .map_err(AppError::RedisError)?;
     Ok(())
 }
 
@@ -296,8 +328,10 @@ mod tests {
             country_code: Some("US".to_string()),
         };
 
-        let age = today.year() - req.date_of_birth.year()
-            - if (today.month(), today.day()) < (req.date_of_birth.month(), req.date_of_birth.day()) {
+        let age = today.year()
+            - req.date_of_birth.year()
+            - if (today.month(), today.day()) < (req.date_of_birth.month(), req.date_of_birth.day())
+            {
                 1
             } else {
                 0
@@ -318,8 +352,10 @@ mod tests {
             country_code: Some("US".to_string()),
         };
 
-        let age = today.year() - req.date_of_birth.year()
-            - if (today.month(), today.day()) < (req.date_of_birth.month(), req.date_of_birth.day()) {
+        let age = today.year()
+            - req.date_of_birth.year()
+            - if (today.month(), today.day()) < (req.date_of_birth.month(), req.date_of_birth.day())
+            {
                 1
             } else {
                 0
@@ -328,5 +364,3 @@ mod tests {
         assert!(age >= 18);
     }
 }
-
-

@@ -66,10 +66,7 @@ pub async fn list_works_web(
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> impl IntoResponse {
-    let current_username = session_auth
-        .user
-        .map(|u| u.username)
-        .unwrap_or_default();
+    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
 
     let works: Vec<Work> = if age_ctx.is_adult_verified {
         sqlx::query_as::<_, Work>(
@@ -132,19 +129,13 @@ pub async fn list_works_web(
     }
 }
 
-
-
-
 pub async fn get_work_web(
     State(state): State<AppState>,
     Path(slug): Path<String>,
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
-    let current_username = session_auth
-        .user
-        .map(|u| u.username)
-        .unwrap_or_default();
+    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
 
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
@@ -203,10 +194,7 @@ pub async fn read_chapter_web(
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
-    let current_username = session_auth
-        .user
-        .map(|u| u.username)
-        .unwrap_or_default();
+    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
 
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
@@ -274,7 +262,8 @@ pub async fn get_like_button_web(
         Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
     };
 
-    let token = shared::crypto::sign_ephemeral_like_token(&work.id, &state.config().edge_hmac_secret);
+    let token =
+        shared::crypto::sign_ephemeral_like_token(&work.id, &state.config().edge_hmac_secret);
 
     let template = LikeButtonTemplate {
         work_slug: work.slug,
@@ -319,8 +308,3 @@ pub async fn post_work_like_web(
         Err(e) => render_html_error(StatusCode::TOO_MANY_REQUESTS, e.to_string()),
     }
 }
-
-
-
-
-

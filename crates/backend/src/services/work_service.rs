@@ -1,7 +1,4 @@
-use crate::{
-    services::tag_service,
-    state::AppState,
-};
+use crate::{services::tag_service, state::AppState};
 use chrono::Utc;
 use shared::{
     content::{calculate_word_count, sanitize_html},
@@ -14,8 +11,6 @@ use shared::{
 use sqlx::Row;
 use uuid::Uuid;
 use validator::Validate;
-
-
 
 pub fn generate_slug_from_title(title: &str, id: Uuid) -> String {
     let base: String = title
@@ -67,20 +62,21 @@ pub struct WorkFullMetadata {
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
-pub async fn create_work(
-    state: &AppState,
-    user: &User,
-    req: CreateWorkRequest,
-) -> AppResult<Work> {
-    req.validate().map_err(|e| AppError::ValidationError(e.to_string()))?;
+pub async fn create_work(state: &AppState, user: &User, req: CreateWorkRequest) -> AppResult<Work> {
+    req.validate()
+        .map_err(|e| AppError::ValidationError(e.to_string()))?;
 
     if req.fandom_ids.is_empty() {
-        return Err(AppError::ValidationError("At least one fandom is required".to_string()));
+        return Err(AppError::ValidationError(
+            "At least one fandom is required".to_string(),
+        ));
     }
 
     if let Some(global_tags) = &req.global_tag_ids {
         if global_tags.len() > 10 {
-            return Err(AppError::ValidationError("A maximum of 10 global tags are permitted".to_string()));
+            return Err(AppError::ValidationError(
+                "A maximum of 10 global tags are permitted".to_string(),
+            ));
         }
     }
 
@@ -91,11 +87,12 @@ pub async fn create_work(
     let work_id = Uuid::new_v4();
     let mut slug = generate_slug_from_title(&req.title, work_id);
 
-    let slug_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM works WHERE slug = $1)")
-        .bind(&slug)
-        .fetch_one(state.db())
-        .await
-        .unwrap_or(false);
+    let slug_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM works WHERE slug = $1)")
+            .bind(&slug)
+            .fetch_one(state.db())
+            .await
+            .unwrap_or(false);
 
     if slug_exists {
         slug = format!("{}-{}", slug, &work_id.simple().to_string()[..6]);
@@ -125,13 +122,12 @@ pub async fn create_work(
     .await
     .map_err(AppError::DatabaseError)?;
 
-
     // 2. Insert Author (Owner)
     sqlx::query(
         r#"
         INSERT INTO work_authors (work_id, user_id, is_owner, status)
         VALUES ($1, $2, TRUE, 'accepted')
-        "#
+        "#,
     )
     .bind(work_id)
     .bind(user.id)
@@ -142,7 +138,7 @@ pub async fn create_work(
     // 3. Associate Fandoms
     for fandom_id in &req.fandom_ids {
         sqlx::query(
-            "INSERT INTO work_fandoms (work_id, fandom_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+            "INSERT INTO work_fandoms (work_id, fandom_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         )
         .bind(work_id)
         .bind(fandom_id)
@@ -211,14 +207,14 @@ pub async fn create_work(
     Ok(work)
 }
 
-
 pub async fn create_chapter(
     state: &AppState,
     user: &User,
     work_id: Uuid,
     req: CreateChapterRequest,
 ) -> AppResult<ChapterDetailsResponse> {
-    req.validate().map_err(|e| AppError::ValidationError(e.to_string()))?;
+    req.validate()
+        .map_err(|e| AppError::ValidationError(e.to_string()))?;
 
     // 1. Check ownership / collaboration permission
     let is_authorized: bool = sqlx::query_scalar(
@@ -227,7 +223,7 @@ pub async fn create_chapter(
             SELECT 1 FROM work_authors
             WHERE work_id = $1 AND user_id = $2 AND status = 'accepted'
         )
-        "#
+        "#,
     )
     .bind(work_id)
     .bind(user.id)
@@ -236,7 +232,9 @@ pub async fn create_chapter(
     .map_err(AppError::DatabaseError)?;
 
     if !is_authorized {
-        return Err(AppError::Forbidden("You do not have permission to add chapters to this work".to_string()));
+        return Err(AppError::Forbidden(
+            "You do not have permission to add chapters to this work".to_string(),
+        ));
     }
 
     // 2. Sanitize HTML content & compute word count
@@ -247,7 +245,7 @@ pub async fn create_chapter(
 
     // 3. Determine sequence number
     let next_seq: i32 = sqlx::query_scalar(
-        "SELECT COALESCE(MAX(sequence_number), 0) + 1 FROM chapters WHERE work_id = $1"
+        "SELECT COALESCE(MAX(sequence_number), 0) + 1 FROM chapters WHERE work_id = $1",
     )
     .bind(work_id)
     .fetch_one(state.db())
@@ -361,10 +359,18 @@ pub async fn get_chapter_details(
     .fetch_optional(state.db())
     .await
     .map_err(AppError::DatabaseError)?
-    .ok_or_else(|| AppError::NotFound(format!("Chapter {} not found for work {}", sequence_number, work_id)))?;
+    .ok_or_else(|| {
+        AppError::NotFound(format!(
+            "Chapter {} not found for work {}",
+            sequence_number, work_id
+        ))
+    })?;
 
     // Load HTML blob from S3 / MinIO
-    let content_html = state.storage().fetch_chapter_html(&chapter.s3_blob_path).await?;
+    let content_html = state
+        .storage()
+        .fetch_chapter_html(&chapter.s3_blob_path)
+        .await?;
 
     Ok(ChapterDetailsResponse {
         id: chapter.id,
@@ -381,10 +387,7 @@ pub async fn get_chapter_details(
     })
 }
 
-pub async fn fetch_work_by_slug(
-    state: &AppState,
-    slug: &str,
-) -> AppResult<Work> {
+pub async fn fetch_work_by_slug(state: &AppState, slug: &str) -> AppResult<Work> {
     let work = sqlx::query_as::<_, Work>(
         r#"
         SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status,
@@ -402,11 +405,7 @@ pub async fn fetch_work_by_slug(
     Ok(work)
 }
 
-
-pub async fn fetch_work_full_metadata(
-    state: &AppState,
-    work: Work,
-) -> AppResult<WorkFullMetadata> {
+pub async fn fetch_work_full_metadata(state: &AppState, work: Work) -> AppResult<WorkFullMetadata> {
     // 1. Fandoms
     let fandom_rows = sqlx::query(
         "SELECT f.name, f.slug FROM work_fandoms wf JOIN fandoms f ON wf.fandom_id = f.id WHERE wf.work_id = $1 ORDER BY f.name ASC"
@@ -418,7 +417,12 @@ pub async fn fetch_work_full_metadata(
 
     let fandoms: Vec<(String, String)> = fandom_rows
         .into_iter()
-        .map(|r| (r.try_get("name").unwrap_or_default(), r.try_get("slug").unwrap_or_default()))
+        .map(|r| {
+            (
+                r.try_get("name").unwrap_or_default(),
+                r.try_get("slug").unwrap_or_default(),
+            )
+        })
         .collect();
 
     // 2. Authors
@@ -444,7 +448,9 @@ pub async fn fetch_work_full_metadata(
     let mut flavors = Vec::new();
 
     for row in global_tags {
-        let tag_type: shared::models::GlobalTagType = row.try_get("tag_type").unwrap_or(shared::models::GlobalTagType::Category);
+        let tag_type: shared::models::GlobalTagType = row
+            .try_get("tag_type")
+            .unwrap_or(shared::models::GlobalTagType::Category);
         let name: String = row.try_get("name").unwrap_or_default();
         match tag_type {
             shared::models::GlobalTagType::Warning => warnings.push(name),
@@ -466,7 +472,9 @@ pub async fn fetch_work_full_metadata(
     let mut relationships = Vec::new();
 
     for row in scoped_tags {
-        let tag_type: shared::models::ScopedTagType = row.try_get("tag_type").unwrap_or(shared::models::ScopedTagType::Character);
+        let tag_type: shared::models::ScopedTagType = row
+            .try_get("tag_type")
+            .unwrap_or(shared::models::ScopedTagType::Character);
         let name: String = row.try_get("canonical_name").unwrap_or_default();
         match tag_type {
             shared::models::ScopedTagType::Character => characters.push(name),
@@ -499,5 +507,3 @@ pub async fn fetch_work_full_metadata(
         updated_at: work.updated_at,
     })
 }
-
-

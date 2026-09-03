@@ -52,7 +52,11 @@ impl IntoResponse for AppError {
         let (status, error_code, message) = match &self {
             AppError::NotFound(msg) => (StatusCode::NOT_FOUND, "NOT_FOUND", msg.clone()),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, "BAD_REQUEST", msg.clone()),
-            AppError::ValidationError(msg) => (StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", msg.clone()),
+            AppError::ValidationError(msg) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "VALIDATION_ERROR",
+                msg.clone(),
+            ),
             AppError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED", msg.clone()),
             AppError::Forbidden(msg) => (StatusCode::FORBIDDEN, "FORBIDDEN", msg.clone()),
             AppError::AgeVerificationRequired => (
@@ -72,19 +76,35 @@ impl IntoResponse for AppError {
             ),
             AppError::DatabaseError(e) => {
                 tracing::error!("Database Error: {:?}", e);
-                (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR", "Internal database error".to_string())
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "DATABASE_ERROR",
+                    "Internal database error".to_string(),
+                )
             }
             AppError::RedisError(e) => {
                 tracing::error!("Redis Error: {:?}", e);
-                (StatusCode::INTERNAL_SERVER_ERROR, "REDIS_ERROR", "Cache service error".to_string())
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "REDIS_ERROR",
+                    "Cache service error".to_string(),
+                )
             }
             AppError::StorageError(e) => {
                 tracing::error!("Storage Error: {:?}", e);
-                (StatusCode::INTERNAL_SERVER_ERROR, "STORAGE_ERROR", "Storage service error".to_string())
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "STORAGE_ERROR",
+                    "Storage service error".to_string(),
+                )
             }
             AppError::InternalServerError(e) => {
                 tracing::error!("Internal Error: {:?}", e);
-                (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "An unexpected error occurred".to_string())
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "INTERNAL_ERROR",
+                    "An unexpected error occurred".to_string(),
+                )
             }
         };
 
@@ -99,4 +119,3 @@ impl IntoResponse for AppError {
         (status, body).into_response()
     }
 }
-

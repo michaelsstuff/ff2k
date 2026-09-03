@@ -12,8 +12,8 @@ type HmacSha256 = Hmac<Sha256>;
 /// Normalizes strings (e.g. trimming and lowercasing emails or provider sub IDs).
 pub fn hash_identity_peppered(identifier: &str, pepper: &str) -> String {
     let normalized = identifier.trim().to_lowercase();
-    let mut mac = HmacSha256::new_from_slice(pepper.as_bytes())
-        .expect("HMAC can take key of any size");
+    let mut mac =
+        HmacSha256::new_from_slice(pepper.as_bytes()).expect("HMAC can take key of any size");
     mac.update(normalized.as_bytes());
     let result = mac.finalize();
     hex::encode(result.into_bytes())
@@ -48,8 +48,8 @@ pub fn generate_secure_token(byte_len: usize) -> String {
 /// Generates an HMAC-SHA256 signature for Age-Verification tokens on Clean URL edge caching.
 pub fn sign_age_token(user_id: &str, is_adult: bool, secret: &str) -> String {
     let payload = format!("{}:{}", user_id, if is_adult { "18+" } else { "under18" });
-    let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
-        .expect("HMAC can take key of any size");
+    let mut mac =
+        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC can take key of any size");
     mac.update(payload.as_bytes());
     let sig = hex::encode(mac.finalize().into_bytes());
     format!("{}.{}", payload, sig)
@@ -101,7 +101,10 @@ pub fn mask_ip_to_subnet(ip_str: &str) -> String {
             }
             std::net::IpAddr::V6(v6) => {
                 let segments = v6.segments();
-                format!("{:x}:{:x}:{:x}:{:x}::/64", segments[0], segments[1], segments[2], segments[3])
+                format!(
+                    "{:x}:{:x}:{:x}:{:x}::/64",
+                    segments[0], segments[1], segments[2], segments[3]
+                )
             }
         }
     } else {
@@ -114,8 +117,8 @@ pub fn sign_ephemeral_like_token(work_id: &uuid::Uuid, secret: &str) -> String {
     let timestamp = chrono::Utc::now().timestamp();
     let payload = format!("{}:{}", work_id, timestamp);
 
-    let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
-        .expect("HMAC can take key of any size");
+    let mut mac =
+        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC can take key of any size");
     mac.update(payload.as_bytes());
     let sig = hex::encode(mac.finalize().into_bytes());
 
@@ -123,7 +126,11 @@ pub fn sign_ephemeral_like_token(work_id: &uuid::Uuid, secret: &str) -> String {
 }
 
 /// Verifies a short-lived ephemeral like token (checks signature, work binding, and 10-minute expiry).
-pub fn verify_ephemeral_like_token(token: &str, expected_work_id: &uuid::Uuid, secret: &str) -> bool {
+pub fn verify_ephemeral_like_token(
+    token: &str,
+    expected_work_id: &uuid::Uuid,
+    secret: &str,
+) -> bool {
     let parts: Vec<&str> = token.split('.').collect();
     if parts.len() != 2 {
         return false;
@@ -178,7 +185,10 @@ mod tests {
     fn test_subnet_masking() {
         assert_eq!(mask_ip_to_subnet("198.51.100.42"), "198.51.100.0/24");
         assert_eq!(mask_ip_to_subnet("192.168.1.254:8080"), "192.168.1.0/24");
-        assert_eq!(mask_ip_to_subnet("2001:0db8:85a3:0000:0000:8a2e:0370:7334"), "2001:db8:85a3:0::/64");
+        assert_eq!(
+            mask_ip_to_subnet("2001:0db8:85a3:0000:0000:8a2e:0370:7334"),
+            "2001:db8:85a3:0::/64"
+        );
     }
 
     #[test]
@@ -190,9 +200,12 @@ mod tests {
         let token = sign_ephemeral_like_token(&work_id, secret);
         assert!(verify_ephemeral_like_token(&token, &work_id, secret));
         assert!(!verify_ephemeral_like_token(&token, &other_work_id, secret));
-        assert!(!verify_ephemeral_like_token(&token, &work_id, "wrong_secret"));
+        assert!(!verify_ephemeral_like_token(
+            &token,
+            &work_id,
+            "wrong_secret"
+        ));
     }
-
 
     #[test]
     fn test_peppered_ban_hashing() {

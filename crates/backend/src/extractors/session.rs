@@ -1,9 +1,5 @@
 use crate::state::AppState;
-use axum::{
-    async_trait,
-    extract::FromRequestParts,
-    http::request::Parts,
-};
+use axum::{async_trait, extract::FromRequestParts, http::request::Parts};
 use deadpool_redis::redis::AsyncCommands;
 use shared::{models::User, AppError};
 use uuid::Uuid;
@@ -16,9 +12,9 @@ pub struct SessionAuth {
 
 impl SessionAuth {
     pub fn require_user(&self) -> Result<&User, AppError> {
-        self.user
-            .as_ref()
-            .ok_or_else(|| AppError::Unauthorized("Login required to perform this action".to_string()))
+        self.user.as_ref().ok_or_else(|| {
+            AppError::Unauthorized("Login required to perform this action".to_string())
+        })
     }
 
     #[allow(dead_code)]
@@ -30,20 +26,20 @@ impl SessionAuth {
     }
 }
 
-
 #[async_trait]
 impl FromRequestParts<AppState> for SessionAuth {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
         let cookie_header = parts.headers.get(axum::http::header::COOKIE);
         let session_id = cookie_header
             .and_then(|h| h.to_str().ok())
             .and_then(|cookies| {
                 cookies.split(';').find_map(|cookie| {
-                    let mut parts = cookie.trim().splitn(2, '=');
-                    let name = parts.next()?;
-                    let value = parts.next()?;
+                    let (name, value) = cookie.trim().split_once('=')?;
                     if name == "ff2k_session" {
                         Some(value.to_string())
                     } else {
@@ -54,7 +50,12 @@ impl FromRequestParts<AppState> for SessionAuth {
 
         let session_id = match session_id {
             Some(sid) => sid,
-            None => return Ok(SessionAuth { user: None, session_id: None }),
+            None => {
+                return Ok(SessionAuth {
+                    user: None,
+                    session_id: None,
+                })
+            }
         };
 
         // Lookup session in Redis: key "session:{session_id}" -> "user_id"
@@ -62,7 +63,10 @@ impl FromRequestParts<AppState> for SessionAuth {
             Ok(conn) => conn,
             Err(e) => {
                 tracing::warn!("Redis pool error during session lookup: {:?}", e);
-                return Ok(SessionAuth { user: None, session_id: Some(session_id) });
+                return Ok(SessionAuth {
+                    user: None,
+                    session_id: Some(session_id),
+                });
             }
         };
 
@@ -71,7 +75,12 @@ impl FromRequestParts<AppState> for SessionAuth {
 
         let user_id = match user_id_str.and_then(|s| Uuid::parse_str(&s).ok()) {
             Some(uid) => uid,
-            None => return Ok(SessionAuth { user: None, session_id: Some(session_id) }),
+            None => {
+                return Ok(SessionAuth {
+                    user: None,
+                    session_id: Some(session_id),
+                })
+            }
         };
 
         // Query user from PostgreSQL
@@ -89,4 +98,3 @@ impl FromRequestParts<AppState> for SessionAuth {
         })
     }
 }
-

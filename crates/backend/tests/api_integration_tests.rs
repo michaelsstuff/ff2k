@@ -9,8 +9,6 @@ use sqlx::postgres::PgPoolOptions;
 use std::time::Duration;
 use uuid::Uuid;
 
-
-
 #[tokio::test]
 async fn test_full_auth_and_ban_lifecycle() {
     let config = match AppConfig::load_from_env() {
@@ -42,11 +40,13 @@ async fn test_full_auth_and_ban_lifecycle() {
         .await
         .expect("Insert ban hash failed");
 
-    let is_banned: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM banned_identity_hashes WHERE identity_hash = $1)")
-        .bind(&ban_hash)
-        .fetch_one(&db)
-        .await
-        .unwrap();
+    let is_banned: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM banned_identity_hashes WHERE identity_hash = $1)",
+    )
+    .bind(&ban_hash)
+    .fetch_one(&db)
+    .await
+    .unwrap();
 
     assert!(is_banned, "Ban hash should exist in banned_identity_hashes");
 }
@@ -68,9 +68,14 @@ async fn test_s3_storage_and_word_count() {
     assert_eq!(count, 9);
 
     // Test S3 Upload & Fetch
-    let upload_res = storage.upload_chapter_html(work_id, chapter_id, clean.clone()).await;
+    let upload_res = storage
+        .upload_chapter_html(work_id, chapter_id, clean.clone())
+        .await;
     if let Ok(key) = upload_res {
-        let fetched = storage.fetch_chapter_html(&key).await.expect("Fetch from S3 failed");
+        let fetched = storage
+            .fetch_chapter_html(&key)
+            .await
+            .expect("Fetch from S3 failed");
         assert_eq!(fetched, clean);
     }
 }
@@ -109,13 +114,15 @@ async fn test_work_chapter_creation_and_queue_dispatch() {
     let fandom_name = format!("Star Wars {}", Uuid::new_v4().simple());
     let fandom_slug = format!("star-wars-{}", Uuid::new_v4().simple());
 
-    sqlx::query("INSERT INTO fandoms (id, name, slug, description) VALUES ($1, $2, $3, 'Sci-fi franchise')")
-        .bind(fandom_id)
-        .bind(&fandom_name)
-        .bind(&fandom_slug)
-        .execute(&db)
-        .await
-        .expect("Create fandom failed");
+    sqlx::query(
+        "INSERT INTO fandoms (id, name, slug, description) VALUES ($1, $2, $3, 'Sci-fi franchise')",
+    )
+    .bind(fandom_id)
+    .bind(&fandom_name)
+    .bind(&fandom_slug)
+    .execute(&db)
+    .await
+    .expect("Create fandom failed");
 
     // 2. Pre-seed a canonical scoped tag and alias
     let canonical_tag_id = Uuid::new_v4();
@@ -135,14 +142,14 @@ async fn test_work_chapter_creation_and_queue_dispatch() {
         .expect("Create alias failed");
 
     // Verify alias resolution maps unique_alias to canonical_tag_id
-    let alias_match: Option<Uuid> = sqlx::query_scalar("SELECT scoped_tag_id FROM tag_aliases WHERE normalized_alias = $1")
-        .bind(&unique_alias)
-        .fetch_optional(&db)
-        .await
-        .unwrap();
+    let alias_match: Option<Uuid> =
+        sqlx::query_scalar("SELECT scoped_tag_id FROM tag_aliases WHERE normalized_alias = $1")
+            .bind(&unique_alias)
+            .fetch_optional(&db)
+            .await
+            .unwrap();
 
     assert_eq!(alias_match, Some(canonical_tag_id));
-
 
     // 3. Test Redis queue job push & pop
     let mut redis_conn = redis.get().await.expect("Get Redis connection failed");
@@ -152,7 +159,10 @@ async fn test_work_chapter_creation_and_queue_dispatch() {
         chapter_id: Uuid::new_v4(),
     };
     let serialized = serde_json::to_string(&test_job).unwrap();
-    let _: () = redis_conn.rpush(&test_queue_key, &serialized).await.unwrap();
+    let _: () = redis_conn
+        .rpush(&test_queue_key, &serialized)
+        .await
+        .unwrap();
 
     let popped: Option<String> = redis_conn.lpop(&test_queue_key, None).await.unwrap();
 
@@ -164,7 +174,6 @@ async fn test_work_chapter_creation_and_queue_dispatch() {
         .bind(fandom_id)
         .execute(&db)
         .await;
-
 }
 #[tokio::test]
 async fn test_work_liking_and_privacy_lifecycle() {
@@ -208,14 +217,12 @@ async fn test_work_liking_and_privacy_lifecycle() {
     .unwrap();
 
     // 3. Like work as user
-    let _ = sqlx::query(
-        "INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2)"
-    )
-    .bind(work_id)
-    .bind(user_id)
-    .execute(&db)
-    .await
-    .unwrap();
+    let _ = sqlx::query("INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2)")
+        .bind(work_id)
+        .bind(user_id)
+        .execute(&db)
+        .await
+        .unwrap();
 
     let _ = sqlx::query("UPDATE works SET likes_count = likes_count + 1 WHERE id = $1")
         .bind(work_id)
@@ -232,17 +239,21 @@ async fn test_work_liking_and_privacy_lifecycle() {
     assert_eq!(count, 1);
 
     // Verify liked list has this work
-    let liked_work_ids: Vec<Uuid> = sqlx::query_scalar("SELECT work_id FROM work_likes WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_all(&db)
-        .await
-        .unwrap();
+    let liked_work_ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT work_id FROM work_likes WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_all(&db)
+            .await
+            .unwrap();
     assert!(liked_work_ids.contains(&work_id));
 
     // Cleanup
-    let _ = sqlx::query("DELETE FROM works WHERE id = $1").bind(work_id).execute(&db).await;
-    let _ = sqlx::query("DELETE FROM users WHERE id = $1").bind(user_id).execute(&db).await;
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(&db)
+        .await;
 }
-
-
-

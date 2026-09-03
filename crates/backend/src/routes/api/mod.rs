@@ -3,12 +3,12 @@ pub mod v1;
 use crate::state::AppState;
 use axum::Router;
 use shared::models::{
-    AuthResponse, ChapterDetailsResponse, CreateChapterRequest, CreatePatRequest, CreateWorkRequest,
-    LoginRequest, PatCreatedResponse, PatListItem, RegisterRequest, UpdatePreferencesRequest,
+    AuthResponse, ChapterDetailsResponse, CreateChapterRequest, CreatePatRequest,
+    CreateWorkRequest, LoginRequest, PatCreatedResponse, PatListItem, RegisterRequest,
+    UpdatePreferencesRequest,
 };
 
 use utoipa::OpenApi;
-
 
 #[derive(OpenApi)]
 #[openapi(
@@ -38,8 +38,5 @@ use utoipa::OpenApi;
 pub struct ApiDoc;
 
 pub fn router() -> Router<AppState> {
-    Router::new()
-        .nest("/v1", v1::router())
+    Router::new().nest("/v1", v1::router())
 }
-
-

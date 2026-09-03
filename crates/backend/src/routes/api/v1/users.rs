@@ -85,4 +85,3 @@ pub async fn update_user_preferences(
 
     Ok(Json(UserProfileResponse::from(updated_user)))
 }
-

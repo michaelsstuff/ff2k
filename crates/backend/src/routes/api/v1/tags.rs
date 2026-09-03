@@ -57,4 +57,3 @@ pub async fn list_fandom_scoped_tags(
 
     Ok(Json(tags))
 }
-

@@ -25,7 +25,7 @@ pub async fn record_work_like(
         let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
 
         let insert_res = sqlx::query(
-            "INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+            "INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         )
         .bind(work_id)
         .bind(user.id)
@@ -50,13 +50,12 @@ pub async fn record_work_like(
             return Ok((new_count, true));
         } else {
             tx.rollback().await.map_err(AppError::DatabaseError)?;
-            let current_count: i32 = sqlx::query_scalar(
-                "SELECT likes_count FROM works WHERE id = $1"
-            )
-            .bind(work_id)
-            .fetch_one(state.db())
-            .await
-            .map_err(AppError::DatabaseError)?;
+            let current_count: i32 =
+                sqlx::query_scalar("SELECT likes_count FROM works WHERE id = $1")
+                    .bind(work_id)
+                    .fetch_one(state.db())
+                    .await
+                    .map_err(AppError::DatabaseError)?;
 
             return Ok((current_count, false));
         }
@@ -70,7 +69,8 @@ pub async fn record_work_like(
     let secret = &state.config().edge_hmac_secret;
     if !verify_ephemeral_like_token(token, &work_id, secret) {
         return Err(AppError::BadRequest(
-            "Invalid or expired reading proof token. Please scroll and finish reading to like.".to_string(),
+            "Invalid or expired reading proof token. Please scroll and finish reading to like."
+                .to_string(),
         ));
     }
 
@@ -83,13 +83,11 @@ pub async fn record_work_like(
         .unwrap_or(false);
 
     if already_liked {
-        let current_count: i32 = sqlx::query_scalar(
-            "SELECT likes_count FROM works WHERE id = $1"
-        )
-        .bind(work_id)
-        .fetch_one(state.db())
-        .await
-        .map_err(AppError::DatabaseError)?;
+        let current_count: i32 = sqlx::query_scalar("SELECT likes_count FROM works WHERE id = $1")
+            .bind(work_id)
+            .fetch_one(state.db())
+            .await
+            .map_err(AppError::DatabaseError)?;
 
         return Ok((current_count, false));
     }
@@ -97,7 +95,10 @@ pub async fn record_work_like(
     let subnet_rate_key = format!("subnet_rate:{}:24h", subnet);
     let rate_count: i64 = redis_conn.incr(&subnet_rate_key, 1).await.unwrap_or(1);
     if rate_count == 1 {
-        let _: () = redis_conn.expire(&subnet_rate_key, 86400).await.unwrap_or(());
+        let _: () = redis_conn
+            .expire(&subnet_rate_key, 86400)
+            .await
+            .unwrap_or(());
     }
 
     if rate_count > 10 {
@@ -105,20 +106,25 @@ pub async fn record_work_like(
     }
 
     let new_count: i32 = sqlx::query_scalar(
-        "UPDATE works SET likes_count = likes_count + 1 WHERE id = $1 RETURNING likes_count"
+        "UPDATE works SET likes_count = likes_count + 1 WHERE id = $1 RETURNING likes_count",
     )
     .bind(work_id)
     .fetch_one(state.db())
     .await
     .map_err(AppError::DatabaseError)?;
 
-    let _: () = redis_conn.sadd(&work_subnets_key, &subnet).await.unwrap_or(());
+    let _: () = redis_conn
+        .sadd(&work_subnets_key, &subnet)
+        .await
+        .unwrap_or(());
     let redis_likes_key = format!("work:{}:likes_count", work_id);
-    let _: () = redis_conn.set(&redis_likes_key, new_count).await.unwrap_or(());
+    let _: () = redis_conn
+        .set(&redis_likes_key, new_count)
+        .await
+        .unwrap_or(());
 
     Ok((new_count, true))
 }
-
 
 pub async fn record_api_work_like(
     state: &AppState,
@@ -128,7 +134,7 @@ pub async fn record_api_work_like(
     let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
 
     let insert_res = sqlx::query(
-        "INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+        "INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
     )
     .bind(work_id)
     .bind(user.id)
@@ -138,7 +144,7 @@ pub async fn record_api_work_like(
 
     if insert_res.rows_affected() > 0 {
         let new_count: i32 = sqlx::query_scalar(
-            "UPDATE works SET likes_count = likes_count + 1 WHERE id = $1 RETURNING likes_count"
+            "UPDATE works SET likes_count = likes_count + 1 WHERE id = $1 RETURNING likes_count",
         )
         .bind(work_id)
         .fetch_one(&mut *tx)
@@ -149,13 +155,11 @@ pub async fn record_api_work_like(
         Ok((new_count, true))
     } else {
         tx.rollback().await.map_err(AppError::DatabaseError)?;
-        let current_count: i32 = sqlx::query_scalar(
-            "SELECT likes_count FROM works WHERE id = $1"
-        )
-        .bind(work_id)
-        .fetch_one(state.db())
-        .await
-        .map_err(AppError::DatabaseError)?;
+        let current_count: i32 = sqlx::query_scalar("SELECT likes_count FROM works WHERE id = $1")
+            .bind(work_id)
+            .fetch_one(state.db())
+            .await
+            .map_err(AppError::DatabaseError)?;
         Ok((current_count, false))
     }
 }
@@ -178,4 +182,3 @@ pub async fn fetch_user_liked_works(state: &AppState, user_id: Uuid) -> AppResul
 
     Ok(works)
 }
-

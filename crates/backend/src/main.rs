@@ -4,7 +4,6 @@ mod routes;
 mod services;
 mod state;
 
-
 use deadpool_redis::{Config as RedisConfig, Runtime};
 use shared::config::AppConfig;
 use sqlx::postgres::PgPoolOptions;
@@ -20,7 +19,10 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::registry()
-        .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,backend=debug,tower_http=info".into()))
+        .with(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info,backend=debug,tower_http=info".into()),
+        )
         .with(tracing_subscriber::fmt::layer())
         .init();
 
@@ -38,7 +40,6 @@ async fn main() -> anyhow::Result<()> {
 
     let storage = shared::BlobStorageClient::new(&config).await;
     let state = AppState::new(db, redis, config.clone(), storage);
-
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -88,4 +89,3 @@ async fn shutdown_signal() {
         },
     }
 }
-

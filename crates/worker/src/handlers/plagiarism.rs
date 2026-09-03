@@ -17,12 +17,11 @@ pub async fn handle_fingerprint_work(
     tracing::info!("Fingerprinting chapter {} of work {}", chapter_id, work_id);
 
     // 1. Fetch chapter blob path
-    let s3_path: Option<String> = sqlx::query_scalar(
-        "SELECT s3_blob_path FROM chapters WHERE id = $1"
-    )
-    .bind(chapter_id)
-    .fetch_optional(db)
-    .await?;
+    let s3_path: Option<String> =
+        sqlx::query_scalar("SELECT s3_blob_path FROM chapters WHERE id = $1")
+            .bind(chapter_id)
+            .fetch_optional(db)
+            .await?;
 
     let s3_path = match s3_path {
         Some(p) => p,
@@ -50,7 +49,7 @@ pub async fn handle_fingerprint_work(
         SELECT id, minhash_signature
         FROM works
         WHERE id != $1 AND minhash_signature IS NOT NULL AND status = 'published'
-        "#
+        "#,
     )
     .bind(work_id)
     .fetch_all(db)
@@ -81,7 +80,7 @@ pub async fn handle_fingerprint_work(
                 r#"
                 INSERT INTO plagiarism_matches (work_id, matched_work_id, similarity_score, status)
                 VALUES ($1, $2, $3, 'confirmed_violation')
-                "#
+                "#,
             )
             .bind(work_id)
             .bind(other_id)
@@ -102,7 +101,7 @@ pub async fn handle_fingerprint_work(
                 r#"
                 INSERT INTO plagiarism_matches (work_id, matched_work_id, similarity_score, status)
                 VALUES ($1, $2, $3, 'pending_review')
-                "#
+                "#,
             )
             .bind(work_id)
             .bind(other_id)
@@ -127,7 +126,9 @@ mod tests {
         let sig2 = compute_minhash_signature(text2, DEFAULT_NUM_HASHES);
 
         let sim = estimate_similarity(&sig1, &sig2);
-        assert!(sim > 0.90, "Identical texts should exceed 90% plagiarism threshold");
+        assert!(
+            sim > 0.90,
+            "Identical texts should exceed 90% plagiarism threshold"
+        );
     }
 }
-

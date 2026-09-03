@@ -14,7 +14,8 @@ pub async fn create_token(
     user: &User,
     req: CreatePatRequest,
 ) -> AppResult<PatCreatedResponse> {
-    req.validate().map_err(|e| AppError::ValidationError(e.to_string()))?;
+    req.validate()
+        .map_err(|e| AppError::ValidationError(e.to_string()))?;
 
     let raw_token = format!("ff2k_pat_{}", generate_secure_token(32));
 
@@ -83,17 +84,17 @@ pub async fn list_tokens(state: &AppState, user_id: Uuid) -> AppResult<Vec<PatLi
 }
 
 pub async fn revoke_token(state: &AppState, user_id: Uuid, token_id: Uuid) -> AppResult<()> {
-    let result = sqlx::query(
-        "DELETE FROM personal_access_tokens WHERE id = $1 AND user_id = $2"
-    )
-    .bind(token_id)
-    .bind(user_id)
-    .execute(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?;
+    let result = sqlx::query("DELETE FROM personal_access_tokens WHERE id = $1 AND user_id = $2")
+        .bind(token_id)
+        .bind(user_id)
+        .execute(state.db())
+        .await
+        .map_err(AppError::DatabaseError)?;
 
     if result.rows_affected() == 0 {
-        return Err(AppError::NotFound("API token not found or already revoked".to_string()));
+        return Err(AppError::NotFound(
+            "API token not found or already revoked".to_string(),
+        ));
     }
 
     Ok(())
@@ -115,4 +116,3 @@ mod tests {
         assert_eq!(token_hash.len(), 64);
     }
 }
-

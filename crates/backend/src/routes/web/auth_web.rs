@@ -64,10 +64,7 @@ pub async fn login_submit(
     }
 }
 
-pub async fn register_page(
-    geo: EdgeGeo,
-    session_auth: SessionAuth,
-) -> impl IntoResponse {
+pub async fn register_page(geo: EdgeGeo, session_auth: SessionAuth) -> impl IntoResponse {
     let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
     RegisterTemplate {
         current_username,
@@ -107,10 +104,7 @@ pub async fn register_submit(
     }
 }
 
-pub async fn logout_page(
-    State(state): State<AppState>,
-    session_auth: SessionAuth,
-) -> Response {
+pub async fn logout_page(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
     if let Some(session_id) = &session_auth.session_id {
         let _ = auth_service::logout_user(&state, session_id).await;
     }
@@ -122,4 +116,3 @@ pub async fn logout_page(
 
     (axum::http::StatusCode::SEE_OTHER, headers).into_response()
 }
-

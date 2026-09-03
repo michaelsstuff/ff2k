@@ -1,8 +1,5 @@
 use crate::state::AppState;
-use shared::{
-    models::ScopedTagType,
-    AppError, AppResult,
-};
+use shared::{models::ScopedTagType, AppError, AppResult};
 
 use uuid::Uuid;
 
@@ -46,14 +43,13 @@ pub async fn resolve_or_create_scoped_tags(
             FROM tag_aliases ta
             JOIN scoped_tags st ON ta.scoped_tag_id = st.id
             WHERE st.fandom_id = $1 AND ta.normalized_alias = $2
-            "#
+            "#,
         )
         .bind(fandom_id)
         .bind(&normalized)
         .fetch_optional(state.db())
         .await
         .map_err(AppError::DatabaseError)?;
-
 
         if let Some(tag_id) = alias_match {
             resolved_ids.push(tag_id);
@@ -114,7 +110,7 @@ pub async fn resolve_or_create_scoped_tags(
             INSERT INTO tag_aliases (scoped_tag_id, alias_name, normalized_alias)
             VALUES ($1, $2, $3)
             ON CONFLICT (scoped_tag_id, normalized_alias) DO NOTHING
-            "#
+            "#,
         )
         .bind(new_tag_id)
         .bind(trimmed)
@@ -183,5 +179,3 @@ mod tests {
         assert_eq!(parts, vec!["Anakin Skywalker", "Padmé Amidala"]);
     }
 }
-
-
