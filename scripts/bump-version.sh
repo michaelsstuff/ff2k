@@ -22,9 +22,15 @@ get_current_version() {
 # Update version in root Cargo.toml and synchronize Cargo.lock
 set_cargo_version() {
     local new_ver="$1"
-    echo "Updating Cargo.toml version to $new_ver..."
-    # Replace version inside [workspace.package]
-    sed -i -E "s/(version[[:space:]]*=[[:space:]]*\")[^\"]+(\"/\1$new_ver\2/" "$CARGO_TOML"
+    echo "Updating Cargo.toml version to $new_ver..." >&2
+    
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -c "import re, sys; p=sys.argv[1]; v=sys.argv[2]; c=open(p).read(); c=re.sub(r'(?m)^(\s*version\s*=\s*\")[^\"]+(\")', r'\g<1>' + v + r'\2', c, count=1); open(p, 'w').write(c)" "$CARGO_TOML" "$new_ver"
+    elif command -v perl >/dev/null 2>&1; then
+        perl -i -pe 'BEGIN{$done=0} if(!$done && s/^(\s*version\s*=\s*")[^"]+(")/${1}'"$new_ver"'${2}/){$done=1}' "$CARGO_TOML"
+    else
+        sed -i -E "1,/^[[:space:]]*version[[:space:]]*=/ s/^([[:space:]]*version[[:space:]]*=[[:space:]]*\")[^\"]+(\")/\1$new_ver\2/" "$CARGO_TOML"
+    fi
     
     # Sync Cargo.lock
     (cd "$REPO_ROOT" && cargo check --quiet 2>/dev/null || true)
@@ -146,16 +152,18 @@ case "$MODE" in
         ;;
     --dev)
         NEXT_DEV=$(calculate_next_dev_version)
-        echo "Bumping to dev pre-release version: $NEXT_DEV"
         set_cargo_version "$NEXT_DEV"
-        echo "::set-output name=version::$NEXT_DEV" 2>/dev/null || true
+        if [ -n "$GITHUB_OUTPUT" ]; then
+            echo "version=$NEXT_DEV" >> "$GITHUB_OUTPUT"
+        fi
         echo "$NEXT_DEV"
         ;;
     --prod)
         NEXT_PROD=$(calculate_next_prod_version)
-        echo "Bumping to production release version: $NEXT_PROD"
         set_cargo_version "$NEXT_PROD"
-        echo "::set-output name=version::$NEXT_PROD" 2>/dev/null || true
+        if [ -n "$GITHUB_OUTPUT" ]; then
+            echo "version=$NEXT_PROD" >> "$GITHUB_OUTPUT"
+        fi
         echo "$NEXT_PROD"
         ;;
     --set)
