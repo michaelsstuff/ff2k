@@ -4,7 +4,7 @@ use shared::{
     content::{calculate_word_count, sanitize_html},
     models::{
         Chapter, ChapterDetailsResponse, ContentRating, CreateChapterRequest, CreateWorkRequest,
-        ScopedTagType, User, Work,
+        ScopedTagType, UpdateChapterRequest, UpdateWorkRequest, User, Work,
     },
     AppError, AppResult, BackgroundJob,
 };
@@ -210,6 +210,195 @@ pub async fn create_work(state: &AppState, user: &User, req: CreateWorkRequest) 
     Ok(work)
 }
 
+pub async fn check_work_authorization(state: &AppState, work_id: Uuid, user_id: Uuid, require_owner: bool) -> AppResult<()> {
+    let authorized: bool = if require_owner {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM work_authors WHERE work_id = $1 AND user_id = $2 AND is_owner = TRUE AND status = 'accepted')"
+        )
+        .bind(work_id)
+        .bind(user_id)
+        .fetch_one(state.db())
+        .await
+        .map_err(AppError::DatabaseError)?
+    } else {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM work_authors WHERE work_id = $1 AND user_id = $2 AND status = 'accepted')"
+        )
+        .bind(work_id)
+        .bind(user_id)
+        .fetch_one(state.db())
+        .await
+        .map_err(AppError::DatabaseError)?
+    };
+
+    if !authorized {
+        return Err(AppError::Forbidden("You do not have permission to manage this work".to_string()));
+    }
+    Ok(())
+}
+
+pub async fn update_work(
+    state: &AppState,
+    user: &User,
+    work_id: Uuid,
+    req: UpdateWorkRequest,
+) -> AppResult<Work> {
+    req.validate()
+        .map_err(|e| AppError::ValidationError(e.to_string()))?;
+
+    check_work_authorization(state, work_id, user.id, false).await?;
+
+    if req.fandom_ids.is_empty() {
+        return Err(AppError::ValidationError(
+            "At least one fandom is required".to_string(),
+        ));
+    }
+
+    if let Some(global_tags) = &req.global_tag_ids {
+        if global_tags.len() > 10 {
+            return Err(AppError::ValidationError(
+                "A maximum of 10 global tags are permitted".to_string(),
+            ));
+        }
+    }
+
+    let clean_summary = sanitize_html(&req.summary);
+    let clean_authors_note = req.authors_note.as_deref().map(sanitize_html);
+    let language = req.language.unwrap_or_else(|| "en".to_string());
+    let primary_fandom_id = req.fandom_ids[0];
+
+    let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
+
+    let work = sqlx::query_as::<_, Work>(
+        r#"
+        UPDATE works
+        SET title = $1,
+            summary = $2,
+            authors_note = $3,
+            rating = $4,
+            completion_status = $5,
+            status = COALESCE($6, status),
+            language = $7,
+            updated_at = NOW()
+        WHERE id = $8
+        RETURNING id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status, is_locked, cover_image_url, minhash_signature, created_at, updated_at
+        "#
+    )
+    .bind(&req.title)
+    .bind(&clean_summary)
+    .bind(&clean_authors_note)
+    .bind(req.rating)
+    .bind(req.completion_status)
+    .bind(req.status)
+    .bind(&language)
+    .bind(work_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    // Update Fandoms
+    sqlx::query("DELETE FROM work_fandoms WHERE work_id = $1")
+        .bind(work_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::DatabaseError)?;
+
+    for fandom_id in &req.fandom_ids {
+        sqlx::query(
+            "INSERT INTO work_fandoms (work_id, fandom_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+        )
+        .bind(work_id)
+        .bind(fandom_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::DatabaseError)?;
+    }
+
+    // Update Global Tags
+    sqlx::query("DELETE FROM work_global_tags WHERE work_id = $1")
+        .bind(work_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::DatabaseError)?;
+
+    if let Some(global_tags) = &req.global_tag_ids {
+        for tag_id in global_tags {
+            sqlx::query(
+                "INSERT INTO work_global_tags (work_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+            )
+            .bind(work_id)
+            .bind(tag_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(AppError::DatabaseError)?;
+        }
+    }
+
+    // Update Scoped Tags
+    sqlx::query("DELETE FROM work_scoped_tags WHERE work_id = $1")
+        .bind(work_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::DatabaseError)?;
+
+    tx.commit().await.map_err(AppError::DatabaseError)?;
+
+    if let Some(char_tags) = &req.character_tags {
+        let resolved_char_ids = tag_service::resolve_or_create_scoped_tags(
+            state,
+            primary_fandom_id,
+            ScopedTagType::Character,
+            char_tags,
+        )
+        .await?;
+
+        for tag_id in resolved_char_ids {
+            let _ = sqlx::query(
+                "INSERT INTO work_scoped_tags (work_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+            )
+            .bind(work_id)
+            .bind(tag_id)
+            .execute(state.db())
+            .await;
+        }
+    }
+
+    if let Some(rel_tags) = &req.relation_tags {
+        let resolved_rel_ids = tag_service::resolve_or_create_scoped_tags(
+            state,
+            primary_fandom_id,
+            ScopedTagType::Relation,
+            rel_tags,
+        )
+        .await?;
+
+        for tag_id in resolved_rel_ids {
+            let _ = sqlx::query(
+                "INSERT INTO work_scoped_tags (work_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+            )
+            .bind(work_id)
+            .bind(tag_id)
+            .execute(state.db())
+            .await;
+        }
+    }
+
+    Ok(work)
+}
+
+pub async fn delete_work(state: &AppState, user: &User, work_id: Uuid) -> AppResult<()> {
+    check_work_authorization(state, work_id, user.id, true).await?;
+
+    // Foreign keys cascade in DB for chapters, work_authors, work_fandoms, etc.
+    sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(state.db())
+        .await
+        .map_err(AppError::DatabaseError)?;
+
+    Ok(())
+}
+
 pub async fn create_chapter(
     state: &AppState,
     user: &User,
@@ -389,6 +578,226 @@ pub async fn get_chapter_details(
         created_at: chapter.created_at,
         updated_at: chapter.updated_at,
     })
+}
+
+pub async fn update_chapter(
+    state: &AppState,
+    user: &User,
+    work_id: Uuid,
+    sequence_number: i32,
+    req: UpdateChapterRequest,
+) -> AppResult<ChapterDetailsResponse> {
+    req.validate()
+        .map_err(|e| AppError::ValidationError(e.to_string()))?;
+
+    check_work_authorization(state, work_id, user.id, false).await?;
+
+    let existing = sqlx::query_as::<_, Chapter>(
+        r#"
+        SELECT id, work_id, sequence_number, title, s3_blob_path, word_count,
+               authors_note_before, authors_note_after, published_at, created_at, updated_at
+        FROM chapters
+        WHERE work_id = $1 AND sequence_number = $2
+        "#,
+    )
+    .bind(work_id)
+    .bind(sequence_number)
+    .fetch_optional(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?
+    .ok_or_else(|| {
+        AppError::NotFound(format!(
+            "Chapter {} not found for work {}",
+            sequence_number, work_id
+        ))
+    })?;
+
+    let clean_html = sanitize_html(&req.content);
+    let new_word_count = calculate_word_count(&clean_html);
+    let word_count_diff = new_word_count - existing.word_count;
+    let clean_note_before = req.authors_note_before.as_deref().map(sanitize_html);
+    let clean_note_after = req.authors_note_after.as_deref().map(sanitize_html);
+
+    let is_newly_published = req.publish == Some(true) && existing.published_at.is_none();
+    let published_at = match req.publish {
+        Some(true) => existing.published_at.or_else(|| Some(Utc::now())),
+        Some(false) => None,
+        None => existing.published_at,
+    };
+
+    // Re-upload HTML blob to S3
+    state
+        .storage()
+        .upload_chapter_html(work_id, existing.id, clean_html.clone())
+        .await?;
+
+    let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
+
+    let updated_chapter = sqlx::query_as::<_, Chapter>(
+        r#"
+        UPDATE chapters
+        SET title = $1,
+            word_count = $2,
+            authors_note_before = $3,
+            authors_note_after = $4,
+            published_at = $5,
+            updated_at = NOW()
+        WHERE id = $6
+        RETURNING id, work_id, sequence_number, title, s3_blob_path, word_count, authors_note_before, authors_note_after, published_at, created_at, updated_at
+        "#
+    )
+    .bind(&req.title)
+    .bind(new_word_count)
+    .bind(&clean_note_before)
+    .bind(&clean_note_after)
+    .bind(published_at)
+    .bind(existing.id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    sqlx::query(
+        r#"
+        UPDATE works
+        SET word_count = GREATEST(word_count + $1, 0),
+            updated_at = NOW()
+        WHERE id = $2
+        "#
+    )
+    .bind(word_count_diff)
+    .bind(work_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    tx.commit().await.map_err(AppError::DatabaseError)?;
+
+    let _ = state
+        .dispatcher()
+        .dispatch(BackgroundJob::FingerprintWork {
+            work_id,
+            chapter_id: existing.id,
+        })
+        .await;
+
+    if is_newly_published {
+        let _ = state
+            .dispatcher()
+            .dispatch(BackgroundJob::NotifySubscribers {
+                work_id,
+                chapter_title: req.title.clone(),
+                chapter_sequence: sequence_number,
+            })
+            .await;
+    }
+
+    Ok(ChapterDetailsResponse {
+        id: updated_chapter.id,
+        work_id: updated_chapter.work_id,
+        sequence_number: updated_chapter.sequence_number,
+        title: updated_chapter.title,
+        content_html: clean_html,
+        word_count: updated_chapter.word_count,
+        authors_note_before: updated_chapter.authors_note_before,
+        authors_note_after: updated_chapter.authors_note_after,
+        published_at: updated_chapter.published_at,
+        created_at: updated_chapter.created_at,
+        updated_at: updated_chapter.updated_at,
+    })
+}
+
+pub async fn delete_chapter(
+    state: &AppState,
+    user: &User,
+    work_id: Uuid,
+    sequence_number: i32,
+) -> AppResult<()> {
+    check_work_authorization(state, work_id, user.id, false).await?;
+
+    let existing = sqlx::query_as::<_, Chapter>(
+        "SELECT id, work_id, sequence_number, title, s3_blob_path, word_count, authors_note_before, authors_note_after, published_at, created_at, updated_at FROM chapters WHERE work_id = $1 AND sequence_number = $2"
+    )
+    .bind(work_id)
+    .bind(sequence_number)
+    .fetch_optional(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?
+    .ok_or_else(|| AppError::NotFound(format!("Chapter {} not found for work {}", sequence_number, work_id)))?;
+
+    let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
+
+    sqlx::query("DELETE FROM chapters WHERE id = $1")
+        .bind(existing.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::DatabaseError)?;
+
+    sqlx::query(
+        "UPDATE chapters SET sequence_number = sequence_number - 1 WHERE work_id = $1 AND sequence_number > $2"
+    )
+    .bind(work_id)
+    .bind(sequence_number)
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    sqlx::query(
+        r#"
+        UPDATE works
+        SET chapter_count = GREATEST(chapter_count - 1, 0),
+            word_count = GREATEST(word_count - $1, 0),
+            updated_at = NOW()
+        WHERE id = $2
+        "#
+    )
+    .bind(existing.word_count)
+    .bind(work_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    tx.commit().await.map_err(AppError::DatabaseError)?;
+
+    Ok(())
+}
+
+pub async fn fetch_work_author_chapters(
+    state: &AppState,
+    work_id: Uuid,
+) -> AppResult<Vec<Chapter>> {
+    let chapters = sqlx::query_as::<_, Chapter>(
+        r#"
+        SELECT id, work_id, sequence_number, title, s3_blob_path, word_count,
+               authors_note_before, authors_note_after, published_at, created_at, updated_at
+        FROM chapters
+        WHERE work_id = $1
+        ORDER BY sequence_number ASC
+        "#
+    )
+    .bind(work_id)
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    Ok(chapters)
+}
+
+pub async fn fetch_work_by_id(state: &AppState, work_id: Uuid) -> AppResult<Work> {
+    let work = sqlx::query_as::<_, Work>(
+        r#"
+        SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status,
+               is_locked, cover_image_url, minhash_signature, created_at, updated_at
+        FROM works
+        WHERE id = $1
+        "#
+    )
+    .bind(work_id)
+    .fetch_optional(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?
+    .ok_or_else(|| AppError::NotFound(format!("Work '{}' not found", work_id)))?;
+
+    Ok(work)
 }
 
 pub async fn fetch_work_by_slug(state: &AppState, slug: &str) -> AppResult<Work> {

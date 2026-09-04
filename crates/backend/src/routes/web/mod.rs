@@ -1,5 +1,6 @@
 pub mod age_de;
 pub mod auth_web;
+pub mod author_web;
 pub mod fandoms_web;
 pub mod home;
 pub mod legal;
@@ -30,6 +31,31 @@ pub fn router() -> Router<AppState> {
         )
         .route("/author/become-author", post(profile_web::become_author))
         .route("/author/dashboard", get(profile_web::author_dashboard))
+        .route(
+            "/author/works/new",
+            get(author_web::new_work_page).post(author_web::new_work_submit),
+        )
+        .route(
+            "/author/works/:id/edit",
+            get(author_web::edit_work_page).post(author_web::edit_work_submit),
+        )
+        .route("/author/works/:id/delete", post(author_web::delete_work_submit))
+        .route(
+            "/author/works/:id/chapters",
+            get(author_web::chapters_list_page),
+        )
+        .route(
+            "/author/works/:id/chapters/new",
+            get(author_web::new_chapter_page).post(author_web::new_chapter_submit),
+        )
+        .route(
+            "/author/works/:id/chapters/:seq/edit",
+            get(author_web::edit_chapter_page).post(author_web::edit_chapter_submit),
+        )
+        .route(
+            "/author/works/:id/chapters/:seq/delete",
+            post(author_web::delete_chapter_submit),
+        )
         .route(
             "/users/:username/likes",
             get(profile_web::public_likes_page),

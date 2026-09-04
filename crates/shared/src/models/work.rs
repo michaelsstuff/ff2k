@@ -207,7 +207,52 @@ pub struct CreateWorkRequest {
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema, validator::Validate)]
+pub struct UpdateWorkRequest {
+    #[validate(length(
+        min = 1,
+        max = 255,
+        message = "Title must be between 1 and 255 characters"
+    ))]
+    pub title: String,
+
+    #[validate(length(
+        min = 1,
+        max = 5000,
+        message = "Summary must be between 1 and 5000 characters"
+    ))]
+    pub summary: String,
+
+    pub authors_note: Option<String>,
+    pub rating: ContentRating,
+    pub completion_status: CompletionStatus,
+    pub status: Option<WorkStatus>,
+    pub language: Option<String>,
+
+    pub fandom_ids: Vec<Uuid>,
+    pub global_tag_ids: Option<Vec<Uuid>>,
+    pub character_tags: Option<Vec<String>>,
+    pub relation_tags: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema, validator::Validate)]
 pub struct CreateChapterRequest {
+    #[validate(length(
+        min = 1,
+        max = 255,
+        message = "Chapter title must be between 1 and 255 characters"
+    ))]
+    pub title: String,
+
+    #[validate(length(min = 1, message = "Chapter content cannot be empty"))]
+    pub content: String,
+
+    pub authors_note_before: Option<String>,
+    pub authors_note_after: Option<String>,
+    pub publish: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema, validator::Validate)]
+pub struct UpdateChapterRequest {
     #[validate(length(
         min = 1,
         max = 255,

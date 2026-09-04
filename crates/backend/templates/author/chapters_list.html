@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+
+{% block title %}Manage Chapters - {{ work.title }} - Author Studio - FF2K{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 1.5rem; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem;">
+        <div>
+            <p style="color: var(--text-muted); margin: 0 0 0.25rem 0; font-size: 0.85rem;">
+                <a href="/author/dashboard" style="color: var(--text-muted); text-decoration: underline;">&larr; Back to Author Studio</a>
+            </p>
+            <h2 style="margin: 0 0 0.25rem 0; color: var(--primary);">{{ work.title }}</h2>
+            <div style="font-size: 0.9rem; color: var(--text-muted); display: flex; gap: 0.75rem; align-items: center;">
+                <span>{{ work.word_count }} total words</span> &bull;
+                <span>{{ chapters.len() }} chapter(s)</span> &bull;
+                <span>Status: <strong>{{ work.completion_status.label() }}</strong></span>
+            </div>
+        </div>
+        <div style="display: flex; gap: 0.75rem; align-items: center;">
+            <a href="/author/works/{{ work.id }}/edit" class="badge" style="padding: 0.5rem 1rem; text-decoration: none; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color);">⚙️ Edit Story Details</a>
+            <a href="/author/works/{{ work.id }}/chapters/new" class="btn" style="padding: 0.5rem 1rem; text-decoration: none;">✍️ New Chapter</a>
+        </div>
+    </div>
+
+    <h3 style="margin: 1.5rem 0 1rem 0;">Chapter Index</h3>
+
+    {% if chapters.is_empty() %}
+    <div style="padding: 3rem 1rem; text-align: center; background-color: var(--bg-color); border-radius: 6px;">
+        <p style="color: var(--text-muted); margin-bottom: 1rem;">No chapters have been added to this story yet.</p>
+        <a href="/author/works/{{ work.id }}/chapters/new" class="btn">✍️ Write Your First Chapter</a>
+    </div>
+    {% else %}
+    <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+        {% for ch in chapters %}
+        <div style="padding: 1rem; background-color: var(--bg-color); border-radius: 6px; display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--border-color);">
+            <div>
+                <h4 style="margin: 0 0 0.25rem 0; font-size: 1.05rem;">
+                    <strong>Chapter {{ ch.sequence_number }}:</strong> {{ ch.title }}
+                </h4>
+                <div style="font-size: 0.85rem; color: var(--text-muted); display: flex; gap: 0.75rem; align-items: center;">
+                    <span>{{ ch.word_count }} words</span> &bull;
+                    {% if ch.published_at.is_some() %}
+                    <span class="badge" style="background-color: #064e3b; color: #6ee7b7; font-size: 0.75rem;">Published</span>
+                    {% else %}
+                    <span class="badge" style="background-color: #78350f; color: #fde68a; font-size: 0.75rem;">Draft</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div style="display: flex; gap: 0.5rem; align-items: center;">
+                {% if ch.published_at.is_some() %}
+                <a href="/works/{{ work.slug }}/chapters/{{ ch.sequence_number }}" target="_blank" class="badge" style="padding: 0.4rem 0.8rem; text-decoration: none; border: 1px solid var(--border-color);">👁️ View</a>
+                {% endif %}
+                <a href="/author/works/{{ work.id }}/chapters/{{ ch.sequence_number }}/edit" class="btn" style="padding: 0.4rem 0.8rem; font-size: 0.85rem; text-decoration: none;">✏️ Edit</a>
+                <form action="/author/works/{{ work.id }}/chapters/{{ ch.sequence_number }}/delete" method="POST" onsubmit="return confirm('Are you sure you want to delete Chapter {{ ch.sequence_number }}?');" style="margin: 0;">
+                    <button type="submit" class="btn" style="background-color: #7f1d1d; color: #fca5a5; padding: 0.4rem 0.8rem; font-size: 0.85rem;">🗑️ Delete</button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

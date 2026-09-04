@@ -359,3 +359,142 @@ async fn test_work_completion_status_and_stale_abandonment() {
         .execute(&db)
         .await;
 }
+
+#[tokio::test]
+async fn test_author_studio_crud_lifecycle() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match PgPoolOptions::new()
+        .max_connections(5)
+        .acquire_timeout(Duration::from_secs(2))
+        .connect(&config.database_url)
+        .await
+    {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+
+    let author_id = Uuid::new_v4();
+    let fandom_id = Uuid::new_v4();
+    let work_id = Uuid::new_v4();
+
+    // 1. Create author and fandom
+    sqlx::query(
+        "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code) VALUES ($1, $2, $3, 'author'::user_role, '1990-01-01', true, 'US')"
+    )
+    .bind(author_id)
+    .bind(format!("author_{}", &work_id.simple().to_string()[..6]))
+    .bind(format!("author_{}@example.com", &work_id.simple().to_string()[..6]))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO fandoms (id, name, slug, description) VALUES ($1, $2, $3, 'Test Fandom')"
+    )
+    .bind(fandom_id)
+    .bind(format!("Fandom {}", &work_id.simple().to_string()[..6]))
+    .bind(format!("fandom-{}", &work_id.simple().to_string()[..6]))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 2. Insert work with author ownership
+    sqlx::query(
+        r#"
+        INSERT INTO works (id, title, slug, summary, rating, language, likes_count, status, completion_status)
+        VALUES ($1, 'Original Title', $2, 'Initial summary', 'general'::content_rating, 'en', 0, 'draft'::work_status, 'in_progress'::completion_status)
+        "#
+    )
+    .bind(work_id)
+    .bind(format!("orig-title-{}", &work_id.simple().to_string()[..6]))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO work_authors (work_id, user_id, is_owner, status) VALUES ($1, $2, TRUE, 'accepted'::collaboration_status)"
+    )
+    .bind(work_id)
+    .bind(author_id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 3. Update work metadata
+    sqlx::query(
+        r#"
+        UPDATE works
+        SET title = 'Updated Title',
+            summary = 'Updated summary text',
+            rating = 'teen'::content_rating,
+            completion_status = 'complete'::completion_status,
+            status = 'published'::work_status,
+            updated_at = NOW()
+        WHERE id = $1
+        "#
+    )
+    .bind(work_id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let updated_title: String = sqlx::query_scalar("SELECT title FROM works WHERE id = $1")
+        .bind(work_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(updated_title, "Updated Title");
+
+    // 4. Create two chapters
+    let ch1_id = Uuid::new_v4();
+    let ch2_id = Uuid::new_v4();
+
+    sqlx::query(
+        r#"
+        INSERT INTO chapters (id, work_id, sequence_number, title, s3_blob_path, word_count, published_at)
+        VALUES ($1, $2, 1, 'Chapter One', 'test/path/1.html', 500, NOW()),
+               ($3, $2, 2, 'Chapter Two', 'test/path/2.html', 700, NOW())
+        "#
+    )
+    .bind(ch1_id)
+    .bind(work_id)
+    .bind(ch2_id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query("UPDATE works SET chapter_count = 2, word_count = 1200 WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    // 5. Delete Chapter 1 and test sequence renumbering
+    sqlx::query("DELETE FROM chapters WHERE id = $1")
+        .bind(ch1_id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    sqlx::query("UPDATE chapters SET sequence_number = sequence_number - 1 WHERE work_id = $1 AND sequence_number > 1")
+        .bind(work_id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let remaining_seq: i32 = sqlx::query_scalar("SELECT sequence_number FROM chapters WHERE id = $1")
+        .bind(ch2_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(remaining_seq, 1, "Chapter Two should now be sequence number 1");
+
+    // Cleanup
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1").bind(work_id).execute(&db).await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1").bind(author_id).execute(&db).await;
+    let _ = sqlx::query("DELETE FROM fandoms WHERE id = $1").bind(fandom_id).execute(&db).await;
+}

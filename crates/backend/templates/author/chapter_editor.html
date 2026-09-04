@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+
+{% block title %}{% if is_editing %}Edit Chapter: {{ title }}{% else %}New Chapter{% endif %} - {{ work_title }} - Author Studio - FF2K{% endblock %}
+
+{% block head_extra %}
+<style>
+    .tiptap-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        padding: 0.5rem;
+        background-color: var(--surface-color);
+        border: 1px solid var(--border-color);
+        border-top-left-radius: 6px;
+        border-top-right-radius: 6px;
+        border-bottom: 0;
+        align-items: center;
+    }
+    .tiptap-btn {
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        color: var(--text-color);
+        padding: 0.35rem 0.6rem;
+        cursor: pointer;
+        font-size: 0.85rem;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .tiptap-btn:hover {
+        background-color: var(--bg-color);
+        border-color: var(--border-color);
+    }
+    .tiptap-btn.active {
+        background-color: var(--primary);
+        color: white;
+    }
+    .tiptap-divider {
+        width: 1px;
+        height: 18px;
+        background-color: var(--border-color);
+        margin: 0 0.25rem;
+    }
+    .ProseMirror {
+        min-height: 380px;
+        padding: 1.25rem;
+        background-color: var(--bg-color);
+        border: 1px solid var(--border-color);
+        border-bottom-left-radius: 6px;
+        border-bottom-right-radius: 6px;
+        outline: none;
+        font-size: 1.15rem;
+        line-height: 1.8;
+        color: var(--text-color);
+    }
+    .ProseMirror p.is-editor-empty:first-child::before {
+        content: attr(data-placeholder);
+        float: left;
+        color: var(--text-muted);
+        pointer-events: none;
+        height: 0;
+    }
+    .ProseMirror blockquote {
+        border-left: 3px solid var(--primary);
+        margin: 1.5rem 0;
+        padding-left: 1rem;
+        font-style: italic;
+        color: var(--text-muted);
+    }
+    .ProseMirror hr {
+        border: 0;
+        border-top: 1px solid var(--border-color);
+        margin: 2rem auto;
+        width: 60%;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 900px; margin: 0 auto;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem;">
+        <div>
+            <p style="color: var(--text-muted); margin: 0 0 0.25rem 0; font-size: 0.85rem;">
+                <a href="/author/works/{{ work_id }}/chapters" style="color: var(--text-muted); text-decoration: underline;">&larr; {{ work_title }} Chapter Index</a>
+            </p>
+            <h2 style="margin: 0; color: var(--primary);">
+                {% if is_editing %}Edit Chapter {{ sequence_number.unwrap_or(1) }}{% else %}New Chapter{% endif %}
+            </h2>
+        </div>
+        <div>
+            {% if is_published %}
+            <span class="badge" style="background-color: #064e3b; color: #6ee7b7;">Published</span>
+            {% else %}
+            <span class="badge" style="background-color: #78350f; color: #fde68a;">Draft</span>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if let Some(err) = error_message %}
+    <div style="padding: 1rem; background-color: rgba(220, 38, 38, 0.15); border: 1px solid var(--danger); border-radius: 6px; color: #fca5a5; margin-bottom: 1.5rem;">
+        <strong>Error:</strong> {{ err }}
+    </div>
+    {% endif %}
+
+    <form method="POST" style="display: flex; flex-direction: column; gap: 1.25rem;">
+        <div>
+            <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Chapter Title *</label>
+            <input type="text" name="title" required value="{{ title }}" placeholder="e.g. Chapter {{ sequence_number.unwrap_or(1) }}: The Awakening" style="width: 100%; padding: 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color); font-size: 1.05rem;">
+        </div>
+
+        <details style="padding: 0.75rem; background-color: var(--bg-color); border: 1px solid var(--border-color); border-radius: 6px;" {% if !authors_note_before.is_empty() %}open{% endif %}>
+            <summary style="font-weight: 600; cursor: pointer; color: var(--text-muted); font-size: 0.9rem;">Author's Note (Beginning of Chapter)</summary>
+            <textarea name="authors_note_before" rows="2" placeholder="Notes or warnings for this specific chapter..." style="width: 100%; margin-top: 0.5rem; padding: 0.5rem; border-radius: 4px; border: 1px solid var(--border-color); background-color: var(--surface-color); color: var(--text-color); font-family: inherit; font-size: 0.9rem;">{{ authors_note_before }}</textarea>
+        </details>
+
+        <!-- TipTap Editor Component -->
+        <div x-data="{
+            wordCount: 0,
+            charCount: 0,
+            activeTick: 0,
+            getEditor() {
+                return this.$refs.editorElement ? this.$refs.editorElement._tiptapInstance : null;
+            },
+            exec(cmd, opts) {
+                const ed = this.getEditor();
+                if (!ed) return;
+                ed.chain().focus()[cmd](opts).run();
+                this.updateStats();
+            },
+            align(alignment) {
+                const ed = this.getEditor();
+                if (!ed) return;
+                ed.chain().focus().setTextAlign(alignment).run();
+                this.updateStats();
+            },
+            isActive(type, opts = {}) {
+                const ed = this.getEditor();
+                return ed ? ed.isActive(type, opts) : false;
+            },
+            updateStats() {
+                const ed = this.getEditor();
+                if (!ed) return;
+                this.$refs.hiddenInput.value = ed.getHTML();
+                if (ed.storage && ed.storage.characterCount) {
+                    this.charCount = ed.storage.characterCount.characters();
+                    this.wordCount = ed.storage.characterCount.words();
+                }
+                this.activeTick++;
+            }
+        }"
+        x-init="
+            (async () => {
+                const { Editor } = await import('https://esm.sh/@tiptap/core@2.11.5');
+                const { default: StarterKit } = await import('https://esm.sh/@tiptap/starter-kit@2.11.5');
+                const { default: Underline } = await import('https://esm.sh/@tiptap/extension-underline@2.11.5');
+                const { default: TextAlign } = await import('https://esm.sh/@tiptap/extension-text-align@2.11.5');
+                const { default: Placeholder } = await import('https://esm.sh/@tiptap/extension-placeholder@2.11.5');
+                const { default: CharacterCount } = await import('https://esm.sh/@tiptap/extension-character-count@2.11.5');
+
+                const initial = $refs.initialHolder ? $refs.initialHolder.value : '';
+                const instance = new Editor({
+                    element: $refs.editorElement,
+                    extensions: [
+                        StarterKit.configure({
+                            heading: { levels: [2, 3] },
+                        }),
+                        Underline,
+                        TextAlign.configure({
+                            types: ['heading', 'paragraph'],
+                        }),
+                        Placeholder.configure({
+                            placeholder: 'Begin writing your story here... You can paste text or use markdown shortcuts (*italic*, **bold**, > blockquote, --- scene breaks)...',
+                        }),
+                        CharacterCount,
+                    ],
+                    content: initial,
+                    onUpdate: () => {
+                        updateStats();
+                    },
+                    onSelectionUpdate: () => {
+                        activeTick++;
+                    },
+                    onTransaction: () => {
+                        activeTick++;
+                    }
+                });
+                $refs.editorElement._tiptapInstance = instance;
+                updateStats();
+            })();
+        "
+        style="display: flex; flex-direction: column;">
+            <textarea x-ref="initialHolder" style="display: none;">{{ content_html }}</textarea>
+            <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Chapter Content *</label>
+
+            <!-- TipTap Toolbar -->
+            <div class="tiptap-toolbar">
+                <button type="button" class="tiptap-btn" @click.prevent="exec('toggleBold')" :class="{ 'active': activeTick >= 0 && isActive('bold') }" title="Bold (Ctrl+B)"><strong>B</strong></button>
+                <button type="button" class="tiptap-btn" @click.prevent="exec('toggleItalic')" :class="{ 'active': activeTick >= 0 && isActive('italic') }" title="Italic (Ctrl+I)"><em>I</em></button>
+                <button type="button" class="tiptap-btn" @click.prevent="exec('toggleUnderline')" :class="{ 'active': activeTick >= 0 && isActive('underline') }" title="Underline (Ctrl+U)"><u>U</u></button>
+                <button type="button" class="tiptap-btn" @click.prevent="exec('toggleStrike')" :class="{ 'active': activeTick >= 0 && isActive('strike') }" title="Strikethrough"><s>S</s></button>
+
+                <div class="tiptap-divider"></div>
+
+                <button type="button" class="tiptap-btn" @click.prevent="exec('toggleHeading', { level: 2 })" :class="{ 'active': activeTick >= 0 && isActive('heading', { level: 2 }) }" title="Heading 2">H2</button>
+                <button type="button" class="tiptap-btn" @click.prevent="exec('toggleHeading', { level: 3 })" :class="{ 'active': activeTick >= 0 && isActive('heading', { level: 3 }) }" title="Heading 3">H3</button>
+                <button type="button" class="tiptap-btn" @click.prevent="exec('toggleBlockquote')" :class="{ 'active': activeTick >= 0 && isActive('blockquote') }" title="Blockquote">&ldquo;&rdquo;</button>
+                <button type="button" class="tiptap-btn" @click.prevent="exec('setHorizontalRule')" title="Scene Divider / Horizontal Rule">&mdash;</button>
+
+                <div class="tiptap-divider"></div>
+
+                <button type="button" class="tiptap-btn" @click.prevent="align('left')" :class="{ 'active': activeTick >= 0 && isActive({ textAlign: 'left' }) }" title="Align Left">&#9664;</button>
+                <button type="button" class="tiptap-btn" @click.prevent="align('center')" :class="{ 'active': activeTick >= 0 && isActive({ textAlign: 'center' }) }" title="Align Center">&#9650;</button>
+                <button type="button" class="tiptap-btn" @click.prevent="align('right')" :class="{ 'active': activeTick >= 0 && isActive({ textAlign: 'right' }) }" title="Align Right">&#9654;</button>
+
+                <div class="tiptap-divider"></div>
+
+                <button type="button" class="tiptap-btn" @click.prevent="exec('toggleBulletList')" :class="{ 'active': activeTick >= 0 && isActive('bulletList') }" title="Bullet List">&bull; List</button>
+                <button type="button" class="tiptap-btn" @click.prevent="exec('toggleOrderedList')" :class="{ 'active': activeTick >= 0 && isActive('orderedList') }" title="Numbered List">1. List</button>
+
+                <div class="tiptap-divider"></div>
+
+                <button type="button" class="tiptap-btn" @click.prevent="exec('undo')" title="Undo (Ctrl+Z)">&larr;</button>
+                <button type="button" class="tiptap-btn" @click.prevent="exec('redo')" title="Redo (Ctrl+Y)">&rarr;</button>
+            </div>
+
+            <!-- Editor Element Mounting Container -->
+            <div x-ref="editorElement"></div>
+
+            <!-- Hidden Input for Form Submission -->
+            <input type="hidden" name="content" x-ref="hiddenInput" required>
+
+            <!-- Live Status Counter -->
+            <div style="display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--text-muted); padding: 0.5rem 0.75rem; background-color: var(--surface-color); border: 1px solid var(--border-color); border-top: 0; border-bottom-left-radius: 6px; border-bottom-right-radius: 6px;">
+                <div>
+                    <span><strong x-text="wordCount"></strong> words</span> &bull;
+                    <span><strong x-text="charCount"></strong> characters</span>
+                </div>
+                <div>
+                    <span>~<span x-text="Math.ceil(wordCount / 220)"></span> min reading time</span>
+                </div>
+            </div>
+        </div>
+
+        <details style="padding: 0.75rem; background-color: var(--bg-color); border: 1px solid var(--border-color); border-radius: 6px;" {% if !authors_note_after.is_empty() %}open{% endif %}>
+            <summary style="font-weight: 600; cursor: pointer; color: var(--text-muted); font-size: 0.9rem;">Author's End Note (After Chapter)</summary>
+            <textarea name="authors_note_after" rows="2" placeholder="Notes, questions, or previews at the end of the chapter..." style="width: 100%; margin-top: 0.5rem; padding: 0.5rem; border-radius: 4px; border: 1px solid var(--border-color); background-color: var(--surface-color); color: var(--text-color); font-family: inherit; font-size: 0.9rem;">{{ authors_note_after }}</textarea>
+        </details>
+
+        <div style="display: flex; gap: 1rem; margin-top: 1rem; align-items: center;">
+            <button type="submit" name="action" value="publish" class="btn" style="padding: 0.75rem 1.75rem; font-size: 1rem;">
+                🚀 {% if is_editing %}{% if is_published %}Save &amp; Update Published Chapter{% else %}Publish Chapter{% endif %}{% else %}Publish Chapter{% endif %}
+            </button>
+            <button type="submit" name="action" value="draft" class="btn" style="background-color: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-color); padding: 0.75rem 1.5rem; font-size: 1rem;">
+                💾 Save as Draft
+            </button>
+            <a href="/author/works/{{ work_id }}/chapters" style="color: var(--text-muted); text-decoration: underline; margin-left: auto;">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+

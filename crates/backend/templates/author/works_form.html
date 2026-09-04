@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block title %}{% if is_editing %}Edit {{ title }}{% else %}New Story{% endif %} - Author Studio - FF2K{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 800px; margin: 0 auto;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem;">
+        <div>
+            <h2 style="margin: 0; color: var(--primary);">{% if is_editing %}Edit Story Details{% else %}Create New Story{% endif %}</h2>
+            <p style="color: var(--text-muted); margin: 0.25rem 0 0 0; font-size: 0.9rem;">Configure metadata, content rating, fandoms, and structured tags</p>
+        </div>
+        <div>
+            <a href="/author/dashboard" class="badge" style="padding: 0.5rem 1rem; text-decoration: none;">&larr; Back to Dashboard</a>
+        </div>
+    </div>
+
+    {% if let Some(err) = error_message %}
+    <div style="padding: 1rem; background-color: rgba(220, 38, 38, 0.15); border: 1px solid var(--danger); border-radius: 6px; color: #fca5a5; margin-bottom: 1.5rem;">
+        <strong>Error:</strong> {{ err }}
+    </div>
+    {% endif %}
+
+    <form method="POST" style="display: flex; flex-direction: column; gap: 1.25rem;">
+        <div>
+            <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Story Title *</label>
+            <input type="text" name="title" required value="{{ title }}" placeholder="e.g. Echoes of the Force" style="width: 100%; padding: 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color); font-size: 1rem;">
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem;">
+            <div>
+                <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Content Rating *</label>
+                <select name="rating" style="width: 100%; padding: 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color);">
+                    <option value="general" {% if rating == "general" %}selected{% endif %}>🟢 General Audiences (All ages)</option>
+                    <option value="teen" {% if rating == "teen" %}selected{% endif %}>🔵 Teen And Up (13+)</option>
+                    <option value="mature" {% if rating == "mature" %}selected{% endif %}>🟠 Mature (18+ / Sensitive themes)</option>
+                    <option value="explicit" {% if rating == "explicit" %}selected{% endif %}>🔴 Explicit (18+ / Adult themes)</option>
+                </select>
+            </div>
+
+            <div>
+                <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Completion Status *</label>
+                <select name="completion_status" style="width: 100%; padding: 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color);">
+                    <option value="in_progress" {% if completion_status == "in_progress" %}selected{% endif %}>In Progress</option>
+                    <option value="complete" {% if completion_status == "complete" %}selected{% endif %}>Complete</option>
+                    <option value="abandoned" {% if completion_status == "abandoned" %}selected{% endif %}>Abandoned</option>
+                </select>
+            </div>
+
+            {% if is_editing %}
+            <div>
+                <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Publication Status</label>
+                <select name="status" style="width: 100%; padding: 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color);">
+                    <option value="draft" {% if status == "draft" %}selected{% endif %}>Draft</option>
+                    <option value="published" {% if status == "published" %}selected{% endif %}>Published</option>
+                    <option value="archived" {% if status == "archived" %}selected{% endif %}>Archived</option>
+                </select>
+            </div>
+            {% endif %}
+
+            <div>
+                <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Language</label>
+                <input type="text" name="language" value="{{ language }}" placeholder="en" style="width: 100%; padding: 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color);">
+            </div>
+        </div>
+
+        <div>
+            <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Fandoms * (Select at least one)</label>
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.5rem; max-height: 160px; overflow-y: auto; padding: 0.75rem; background-color: var(--bg-color); border: 1px solid var(--border-color); border-radius: 6px;">
+                {% for f in fandoms %}
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; cursor: pointer;">
+                    <input type="checkbox" name="fandom_ids" value="{{ f.id }}" {% if f.selected %}checked{% endif %}>
+                    <span>{{ f.name }}</span>
+                </label>
+                {% endfor %}
+            </div>
+        </div>
+
+
+        <div>
+            <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Global Tags &amp; Warnings (Max 10)</label>
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.5rem; max-height: 180px; overflow-y: auto; padding: 0.75rem; background-color: var(--bg-color); border: 1px solid var(--border-color); border-radius: 6px;">
+                {% for t in global_tags %}
+                <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; cursor: pointer;">
+                    <input type="checkbox" name="global_tag_ids" value="{{ t.id }}" {% if t.selected %}checked{% endif %}>
+                    <span><strong style="color: var(--text-muted); font-size: 0.75rem;">[{{ t.tag_type }}]</strong> {{ t.name }}</span>
+                </label>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem;">
+            <div>
+                <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Characters (Comma separated)</label>
+                <input type="text" name="character_tags" value="{{ character_tags }}" placeholder="e.g. Luke Skywalker, Leia Organa" style="width: 100%; padding: 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color);">
+            </div>
+            <div>
+                <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Relationships (Comma separated)</label>
+                <input type="text" name="relation_tags" value="{{ relation_tags }}" placeholder="e.g. Han Solo / Leia Organa" style="width: 100%; padding: 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color);">
+            </div>
+        </div>
+
+        <div>
+            <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Story Summary *</label>
+            <textarea name="summary" required rows="4" placeholder="Brief premise and summary for readers..." style="width: 100%; padding: 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color); font-family: inherit; font-size: 0.95rem;">{{ summary }}</textarea>
+        </div>
+
+        <div>
+            <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Author's Note (Optional)</label>
+            <textarea name="authors_note" rows="2" placeholder="Notes, inspirations, or disclaimers for the entire work..." style="width: 100%; padding: 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color); font-family: inherit; font-size: 0.95rem;">{{ authors_note }}</textarea>
+        </div>
+
+        <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+            <button type="submit" class="btn" style="padding: 0.75rem 1.5rem; font-size: 1rem;">
+                {% if is_editing %}Save Changes{% else %}Create Story &amp; Add Chapter &rarr;{% endif %}
+            </button>
+            <a href="/author/dashboard" class="btn" style="background-color: transparent; border: 1px solid var(--border-color); color: var(--text-color); padding: 0.75rem 1.5rem; text-decoration: none;">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
