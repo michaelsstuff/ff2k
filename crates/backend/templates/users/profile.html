@@ -102,9 +102,9 @@
         {% if liked_works.is_empty() %}
         <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0;">You haven't liked any stories yet. As you read chapters and stories, click the Like button to build your library.</p>
         {% else %}
-        <div class="works-list">
+        <div class="works-grid">
             {% for work in liked_works %}
-            <div class="work-card" style="margin-bottom: 1rem; padding: 1rem;">
+            <div class="work-card" style="padding: 1rem;">
                 <div class="work-header">
                     <div>
                         <h4 style="margin: 0 0 0.25rem 0; font-size: 1.15rem;">
@@ -117,7 +117,7 @@
                             {% endfor %}
                         </div>
                     </div>
-                    <div style="display: flex; gap: 0.5rem; align-items: center;">
+                    <div style="display: flex; gap: 0.35rem; align-items: center; flex-shrink: 0;">
                         <span class="badge {{ work.completion_status_class }}">{{ work.completion_status_label }}</span>
                         <span class="badge badge-rating badge-{{ work.rating_class }}">{{ work.rating }}</span>
                     </div>
@@ -135,7 +135,11 @@
                     {% endfor %}
                 </div>
 
-                <div class="work-meta" style="font-size: 0.8rem; margin-top: 0.5rem;">
+                <div class="work-summary" style="font-size: 0.9rem;">
+                    {{ work.summary }}
+                </div>
+
+                <div class="work-footer" style="font-size: 0.8rem; margin-top: auto;">
                     <span class="meta-item"><strong>Words:</strong> {{ work.word_count }}</span>
                     <span class="meta-item"><strong>Chapters:</strong> {{ work.chapter_count }}</span>
                     <span class="meta-item"><strong>Status:</strong> {{ work.completion_status_label }}</span>
@@ -156,7 +160,6 @@
         </p>
         <div style="display: flex; gap: 1rem; margin-top: 1.5rem;">
             <a href="/author/dashboard" class="btn">Open Author Dashboard</a>
-            <a href="/docs" class="badge" style="padding: 0.7rem 1.2rem; text-decoration: none; font-size: 1rem; border: 1px solid var(--border-color);">Developer API</a>
         </div>
         {% else %}
         <p style="color: var(--text-muted);">

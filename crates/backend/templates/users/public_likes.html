@@ -15,29 +15,29 @@
         <a href="/works" class="btn">Explore All Stories</a>
     </div>
     {% else %}
-    <div class="works-list">
+    <div class="works-grid">
         {% for work in liked_works %}
         <div class="work-card">
             <div class="work-header">
                 <div>
-                    <h2 class="work-title">
-                        <a href="/works/{{ work.slug }}">{{ work.title }}</a>
+                    <h2 class="work-title" style="font-size: 1.2rem; margin: 0 0 0.25rem 0;">
+                        <a href="/works/{{ work.slug }}" style="color: var(--text-color); text-decoration: none;">{{ work.title }}</a>
                     </h2>
-                    <div class="work-author">
+                    <div class="work-author" style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.5rem;">
                         by
                         {% for author in work.authors %}
                             <span class="author-name">{{ author }}</span>{% if !loop.last %}, {% endif %}
                         {% endfor %}
                     </div>
                 </div>
-                <div style="display: flex; gap: 0.5rem; align-items: center;">
+                <div style="display: flex; gap: 0.35rem; align-items: center; flex-shrink: 0;">
                     <span class="badge {{ work.completion_status_class }}">{{ work.completion_status_label }}</span>
                     <span class="badge badge-rating badge-{{ work.rating_class }}">{{ work.rating }}</span>
                 </div>
             </div>
 
             <!-- Tags Row -->
-            <div class="tags-container" style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.85rem; align-items: center;">
+            <div class="tags-container" style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.75rem; align-items: center; font-size: 0.85rem;">
                 {% for fandom in work.fandoms %}
                     <a href="/fandoms/{{ fandom.1 }}" class="badge" style="background-color: #312e81; color: #e0e7ff; font-weight: 600; text-decoration: none;">{{ fandom.0 }}</a>
                 {% endfor %}
@@ -67,7 +67,7 @@
                 {{ work.summary }}
             </div>
 
-            <div class="work-meta">
+            <div class="work-footer">
                 <span class="meta-item"><strong>Language:</strong> {{ work.language }}</span>
                 <span class="meta-item"><strong>Words:</strong> {{ work.word_count }}</span>
                 <span class="meta-item"><strong>Chapters:</strong> {{ work.chapter_count }}</span>

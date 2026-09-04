@@ -58,9 +58,70 @@
             color: var(--text-color);
         }
         main {
-            max-width: 1100px;
+            max-width: 1400px;
             margin: 2rem auto;
             padding: 0 1.5rem;
+        }
+        @media (max-width: 640px) {
+            main {
+                padding: 0 1rem;
+                margin: 1rem auto;
+            }
+        }
+        .reading-container {
+            max-width: 860px;
+            margin: 0 auto;
+        }
+        .works-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+            gap: 1.5rem;
+            align-items: stretch;
+        }
+        @media (max-width: 640px) {
+            .works-grid {
+                grid-template-columns: 1fr;
+                gap: 1rem;
+            }
+        }
+        .work-card {
+            display: flex;
+            flex-direction: column;
+            box-sizing: border-box;
+            background-color: var(--surface-color);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 1.25rem;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .work-card:hover {
+            border-color: rgba(99, 102, 241, 0.4);
+        }
+        .work-card .work-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 0.75rem;
+            margin-bottom: 0.5rem;
+        }
+        .work-card .work-summary {
+            flex: 1 1 auto;
+            margin: 0.75rem 0;
+            font-size: 0.95rem;
+            line-height: 1.55;
+            color: var(--text-muted);
+            word-break: break-word;
+        }
+        .work-card .work-footer {
+            margin-top: auto;
+            border-top: 1px solid var(--border-color);
+            padding-top: 0.75rem;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            align-items: center;
         }
         .card {
             background-color: var(--surface-color);
@@ -193,7 +254,6 @@
             <a href="/login">Login</a>
             <a href="/register" class="btn" style="padding: 0.35rem 0.85rem; font-size: 0.9rem;">Register</a>
             {% endif %}
-            <a href="/docs" style="font-size: 0.9rem;">API Docs</a>
         </div>
 
 
@@ -204,10 +264,11 @@
     </main>
 
     <footer>
-        <p>&copy; 2026 FF2K Fanfiction Platform. High-Performance SSR & Open API.</p>
+        <p>&copy; 2026 FF2K Fanfiction Platform. High-Performance SSR &amp; Open API.</p>
         <p>
             <a href="/legal/privacy">Privacy Policy</a> | 
             <a href="/legal/tos">Terms of Service</a> | 
+            <a href="/docs">API Documentation</a> | 
             <a href="/age-de.xml">Age Classification (age-de.xml)</a>
         </p>
     </footer>

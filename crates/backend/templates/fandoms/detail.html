@@ -22,7 +22,7 @@
     {% endif %}
 </div>
 
-<h2 style="margin-bottom: 1rem;">Stories in {{ fandom.name }} ({{ works.len() }})</h2>
+<h2 style="margin-bottom: 1.25rem;">Stories in {{ fandom.name }} ({{ works.len() }})</h2>
 
 {% if works.is_empty() %}
 <div class="card" style="text-align: center; padding: 3rem 1.5rem;">
@@ -30,28 +30,29 @@
     <p style="color: var(--text-muted); font-size: 0.9rem;">Be the first author to publish a story in this universe!</p>
 </div>
 {% else %}
+<div class="works-grid">
 {% for work in works %}
-<div class="card">
-    <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 0.5rem;">
+<div class="work-card">
+    <div class="work-header">
         <div>
-            <h3 style="margin: 0 0 0.25rem 0;">
+            <h3 style="margin: 0 0 0.25rem 0; font-size: 1.2rem;">
                 <a href="/works/{{ work.slug }}" style="color: var(--text-color); text-decoration: none;">{{ work.title }}</a>
             </h3>
-            <div style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+            <div style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.5rem;">
                 by 
                 {% for author in work.authors %}
                 <strong style="color: var(--text-color);">{{ author }}</strong>{% if !loop.last %}, {% endif %}
                 {% endfor %}
             </div>
         </div>
-        <div style="display: flex; gap: 0.5rem; align-items: center;">
+        <div style="display: flex; gap: 0.35rem; align-items: center; flex-shrink: 0;">
             <span class="badge {{ work.completion_status_class }}">{{ work.completion_status_label }}</span>
             <span class="badge {{ work.rating_class }}">{{ work.rating }}</span>
         </div>
     </div>
 
     <!-- Tags Row -->
-    <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 1rem; font-size: 0.85rem;">
+    <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.75rem; font-size: 0.85rem;">
         {% for w in work.warnings %}
         <span class="badge" style="background-color: #7f1d1d; color: #fca5a5;">{{ w }}</span>
         {% endfor %}
@@ -69,9 +70,9 @@
         {% endfor %}
     </div>
 
-    <p style="color: var(--text-muted); margin: 0 0 1rem 0; font-size: 0.95rem;">{{ work.summary }}</p>
+    <div class="work-summary">{{ work.summary }}</div>
 
-    <div style="font-size: 0.85rem; color: var(--text-muted); display: flex; gap: 1rem; border-top: 1px solid var(--border-color); padding-top: 0.75rem;">
+    <div class="work-footer">
         <span><strong>{{ work.word_count }}</strong> words</span>
         <span><strong>{{ work.chapter_count }}</strong> chapter(s)</span>
         <span>Status: <strong>{{ work.completion_status_label }}</strong></span>
@@ -79,6 +80,7 @@
     </div>
 </div>
 {% endfor %}
+</div>
 {% endif %}
 {% endblock %}
 
