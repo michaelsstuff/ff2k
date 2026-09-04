@@ -48,6 +48,7 @@ pub struct ChapterReadTemplate {
     pub work_slug: String,
     pub work_title: String,
     pub work_rating: ContentRating,
+    pub total_chapters: i32,
     pub chapter: ChapterReadItem,
 }
 
@@ -219,6 +220,7 @@ pub async fn read_chapter_web(
         work_slug: work.slug,
         work_title: work.title,
         work_rating: work.rating,
+        total_chapters: work.chapter_count,
         chapter: ChapterReadItem {
             sequence_number: chapter.sequence_number,
             title: chapter.title,

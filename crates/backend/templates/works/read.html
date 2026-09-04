@@ -113,7 +113,9 @@
             <a href="/works/{{ work_slug }}" class="badge" style="padding: 0.5rem 1rem; text-decoration: none;">Work Index</a>
         </div>
         <div>
+            {% if chapter.sequence_number < total_chapters %}
             <a href="/works/{{ work_slug }}/chapters/{{ chapter.sequence_number + 1 }}" class="badge" style="padding: 0.5rem 1rem; text-decoration: none;">Next Chapter &rarr;</a>
+            {% endif %}
         </div>
     </div>
 </div>
