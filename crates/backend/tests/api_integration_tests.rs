@@ -257,3 +257,105 @@ async fn test_work_liking_and_privacy_lifecycle() {
         .execute(&db)
         .await;
 }
+
+#[tokio::test]
+async fn test_work_completion_status_and_stale_abandonment() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match PgPoolOptions::new()
+        .max_connections(5)
+        .acquire_timeout(Duration::from_secs(2))
+        .connect(&config.database_url)
+        .await
+    {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+
+    // Ensure completion_status column exists in test db
+    let _ = sqlx::query("CREATE TYPE completion_status AS ENUM ('in_progress', 'complete', 'abandoned')")
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("ALTER TABLE works ADD COLUMN IF NOT EXISTS completion_status completion_status NOT NULL DEFAULT 'in_progress'")
+        .execute(&db)
+        .await;
+
+    let work_id = Uuid::new_v4();
+    let slug = format!("stale-test-work-{}", &work_id.simple().to_string()[..6]);
+
+    // 1. Insert a work in_progress updated 7 months ago
+    sqlx::query(
+        r#"
+        INSERT INTO works (id, title, slug, summary, rating, language, likes_count, status, completion_status, updated_at)
+        VALUES ($1, 'Stale Work Test', $2, 'Test summary', 'general'::content_rating, 'en', 0, 'published'::work_status, 'in_progress'::completion_status, NOW() - INTERVAL '7 months')
+        "#
+    )
+    .bind(work_id)
+    .bind(&slug)
+    .execute(&db)
+    .await
+    .expect("Insert stale work failed");
+
+    // 2. Query abandonment update (simulating worker job)
+    let affected = sqlx::query(
+        r#"
+        UPDATE works
+        SET completion_status = 'abandoned'::completion_status,
+            updated_at = NOW()
+        WHERE id = $1
+          AND completion_status = 'in_progress'::completion_status
+          AND status = 'published'::work_status
+          AND updated_at < NOW() - INTERVAL '6 months'
+        "#
+    )
+    .bind(work_id)
+    .execute(&db)
+    .await
+    .unwrap()
+    .rows_affected();
+
+    assert_eq!(affected, 1, "Stale work should be updated to abandoned");
+
+    // Verify completion_status is abandoned
+    let status: shared::models::CompletionStatus = sqlx::query_scalar(
+        "SELECT completion_status FROM works WHERE id = $1"
+    )
+    .bind(work_id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    assert_eq!(status, shared::models::CompletionStatus::Abandoned);
+
+    // 3. Test revival upon new chapter publish
+    sqlx::query(
+        r#"
+        UPDATE works
+        SET completion_status = CASE WHEN completion_status = 'abandoned' THEN 'in_progress'::completion_status ELSE completion_status END
+        WHERE id = $1
+        "#
+    )
+    .bind(work_id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let revived_status: shared::models::CompletionStatus = sqlx::query_scalar(
+        "SELECT completion_status FROM works WHERE id = $1"
+    )
+    .bind(work_id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    assert_eq!(revived_status, shared::models::CompletionStatus::InProgress);
+
+    // Cleanup
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+}

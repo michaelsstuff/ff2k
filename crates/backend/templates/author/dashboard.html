@@ -58,10 +58,12 @@
                 <div style="font-size: 0.85rem; color: var(--text-muted);">
                     <span>{{ w.word_count }} words</span> &bull; 
                     <span>{{ w.chapter_count }} chapter(s)</span> &bull; 
-                    <span>Status: <strong style="text-transform: capitalize;">{{ w.status }}</strong></span>
+                    <span>Pub Status: <strong style="text-transform: capitalize;">{{ w.status }}</strong></span> &bull; 
+                    <span>Completion: <strong>{{ w.completion_status_label }}</strong></span>
                 </div>
             </div>
-            <div>
+            <div style="display: flex; gap: 0.5rem; align-items: center;">
+                <span class="badge {{ w.completion_status_class }}">{{ w.completion_status_label }}</span>
                 <span class="badge {{ w.rating_class }}">{{ w.rating }}</span>
             </div>
         </div>

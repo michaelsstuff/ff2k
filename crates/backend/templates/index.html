@@ -34,7 +34,8 @@
                 {% endfor %}
             </div>
         </div>
-        <div>
+        <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <span class="badge {{ work.completion_status_class }}">{{ work.completion_status_label }}</span>
             <span class="badge {{ work.rating_class }}">{{ work.rating }}</span>
         </div>
     </div>
@@ -67,6 +68,7 @@
     <div style="font-size: 0.85rem; color: var(--text-muted); display: flex; gap: 1rem; border-top: 1px solid var(--border-color); padding-top: 0.75rem;">
         <span><strong>{{ work.word_count }}</strong> words</span>
         <span><strong>{{ work.chapter_count }}</strong> chapter(s)</span>
+        <span>Status: <strong>{{ work.completion_status_label }}</strong></span>
         <span>Language: {{ work.language }}</span>
     </div>
 </div>

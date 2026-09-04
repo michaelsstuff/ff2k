@@ -72,7 +72,7 @@ pub async fn list_works_web(
     let works: Vec<Work> = if age_ctx.is_adult_verified {
         sqlx::query_as::<_, Work>(
             r#"
-            SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status,
+            SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status,
                    is_locked, cover_image_url, minhash_signature, created_at, updated_at
             FROM works
             WHERE status = 'published'
@@ -86,7 +86,7 @@ pub async fn list_works_web(
     } else {
         sqlx::query_as::<_, Work>(
             r#"
-            SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status,
+            SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status,
                    is_locked, cover_image_url, minhash_signature, created_at, updated_at
             FROM works
             WHERE status = 'published' AND rating != 'explicit'
@@ -109,6 +109,8 @@ pub async fn list_works_web(
                 summary: meta.summary,
                 rating: meta.rating.display_name().to_string(),
                 rating_class: meta.rating.css_class().to_string(),
+                completion_status_label: meta.completion_status.label().to_string(),
+                completion_status_class: meta.completion_status.badge_class().to_string(),
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,

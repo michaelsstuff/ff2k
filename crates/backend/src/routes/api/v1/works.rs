@@ -11,7 +11,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use shared::{
-    models::{ContentRating, CreateChapterRequest, CreateWorkRequest, Work, WorkStatus},
+    models::{CompletionStatus, ContentRating, CreateChapterRequest, CreateWorkRequest, Work, WorkStatus},
     AppError, AppResult,
 };
 
@@ -35,6 +35,7 @@ pub struct WorkResponse {
     pub word_count: i32,
     pub chapter_count: i32,
     pub status: WorkStatus,
+    pub completion_status: CompletionStatus,
     pub is_locked: bool,
     pub cover_image_url: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -53,6 +54,7 @@ impl From<Work> for WorkResponse {
             word_count: w.word_count,
             chapter_count: w.chapter_count,
             status: w.status,
+            completion_status: w.completion_status,
             is_locked: w.is_locked,
             cover_image_url: w.cover_image_url,
             created_at: w.created_at,
@@ -75,7 +77,7 @@ pub async fn list_works(
             sqlx::query_as::<_, Work>(
                 r#"
                 SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating,
-                       w.language, w.word_count, w.chapter_count, w.likes_count, w.status,
+                       w.language, w.word_count, w.chapter_count, w.likes_count, w.status, w.completion_status,
                        w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
                 FROM works w
                 JOIN work_fandoms wf ON w.id = wf.work_id
@@ -95,7 +97,7 @@ pub async fn list_works(
             sqlx::query_as::<_, Work>(
                 r#"
                 SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating,
-                       w.language, w.word_count, w.chapter_count, w.likes_count, w.status,
+                       w.language, w.word_count, w.chapter_count, w.likes_count, w.status, w.completion_status,
                        w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
                 FROM works w
                 JOIN work_fandoms wf ON w.id = wf.work_id
@@ -115,7 +117,7 @@ pub async fn list_works(
             sqlx::query_as::<_, Work>(
                 r#"
                 SELECT id, title, slug, summary, authors_note, rating,
-                       language, word_count, chapter_count, likes_count, status,
+                       language, word_count, chapter_count, likes_count, status, completion_status,
                        is_locked, cover_image_url, minhash_signature, created_at, updated_at
                 FROM works
                 WHERE status = 'published'
@@ -133,7 +135,7 @@ pub async fn list_works(
             sqlx::query_as::<_, Work>(
                 r#"
                 SELECT id, title, slug, summary, authors_note, rating,
-                       language, word_count, chapter_count, likes_count, status,
+                       language, word_count, chapter_count, likes_count, status, completion_status,
                        is_locked, cover_image_url, minhash_signature, created_at, updated_at
                 FROM works
                 WHERE status = 'published' AND rating != 'explicit'
@@ -161,7 +163,7 @@ pub async fn get_work(
     let work: Work = sqlx::query_as::<_, Work>(
         r#"
         SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, status,
+               language, word_count, chapter_count, likes_count, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works
         WHERE id = $1
@@ -211,7 +213,7 @@ pub async fn get_chapter(
     let work: Work = sqlx::query_as::<_, Work>(
         r#"
         SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, status,
+               language, word_count, chapter_count, likes_count, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works
         WHERE id = $1

@@ -1,7 +1,7 @@
 use shared::{
     config::AppConfig,
     db::DatabaseContext,
-    models::{ContentRating, UserRole},
+    models::{CompletionStatus, ContentRating, UserRole},
     BlobStorageClient,
 };
 use sqlx::PgPool;
@@ -16,6 +16,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ctx = DatabaseContext::new(&config).await?;
     let pool = ctx.db;
     let storage = BlobStorageClient::new(&config).await;
+
+    // Ensure completion_status enum and column exist
+    let _ = sqlx::query(
+        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'completion_status') THEN CREATE TYPE completion_status AS ENUM ('in_progress', 'complete', 'abandoned'); END IF; END $$;"
+    ).execute(&pool).await;
+    let _ = sqlx::query(
+        "ALTER TABLE works ADD COLUMN IF NOT EXISTS completion_status completion_status NOT NULL DEFAULT 'in_progress'"
+    ).execute(&pool).await;
 
     // 1. Clean previous data
     println!("🧹 Cleaning old test data...");
@@ -389,7 +397,7 @@ async fn seed_work_1(
     insert_work(pool, wid, "Echoes of the Force", "echoes-of-the-force", 
         "Following the victory at Endor, Luke journeys to the remote world of Ossus searching for remnants of the ancient Jedi temple.",
         Some("Written with love for classic expanded universe lore. Enjoy the journey into the deep mystery of the Force!"),
-        ContentRating::General, 3850, 3, 14).await?;
+        ContentRating::General, CompletionStatus::Complete, 3850, 3, 14).await?;
 
     link_author(pool, wid, author_id, true).await?;
     link_fandom(pool, wid, fid).await?;
@@ -424,7 +432,7 @@ async fn seed_work_2(
     insert_work(pool, wid, "The Coruscant Conspiracy", "the-coruscant-conspiracy",
         "In the shadow of the Senate rotunda, Senator Amidala uncovers a clandestine plot that reaches deep into the Republic military.",
         Some("Co-authored by Padme and Anakin. Exploring the delicate balance of politics and Jedi duty."),
-        ContentRating::Teen, 4200, 2, 28).await?;
+        ContentRating::Teen, CompletionStatus::InProgress, 4200, 2, 28).await?;
 
     link_author(pool, wid, padme_id, true).await?;
     link_author(pool, wid, anakin_id, false).await?;
@@ -469,7 +477,7 @@ async fn seed_work_3(
     insert_work(pool, wid, "The Secret of the Restricted Section", "secret-of-the-restricted-section",
         "During her fifth year, Hermione stumbles upon a sealed chamber hidden behind the Arithmancy section of the Hogwarts library.",
         Some("Part 1 of The Hogwarts Grimoires series."),
-        ContentRating::Teen, 2900, 2, 19).await?;
+        ContentRating::Teen, CompletionStatus::Complete, 2900, 2, 19).await?;
 
     link_author(pool, wid, hermione_id, true).await?;
     link_fandom(pool, wid, fid).await?;
@@ -513,7 +521,7 @@ async fn seed_work_4(
     insert_work(pool, wid, "Alchemy and Ancient Runes", "alchemy-and-ancient-runes",
         "Hermione deciphering Nicolas Flamel's early journal entries on alchemical transfiguration.",
         Some("Part 2 of The Hogwarts Grimoires series."),
-        ContentRating::Teen, 1650, 1, 11).await?;
+        ContentRating::Teen, CompletionStatus::InProgress, 1650, 1, 11).await?;
 
     link_author(pool, wid, hermione_id, true).await?;
     link_fandom(pool, wid, fid).await?;
@@ -540,7 +548,7 @@ async fn seed_work_5(
     insert_work(pool, wid, "Quantum Resonance", "quantum-resonance",
         "An accidental laboratory paradox shifts Tony and Peter into an adjacent timeline where the Battle of New York had a very different outcome.",
         Some("Co-written by Tony and Peter! Heavy science banter and intense multiverse action."),
-        ContentRating::Mature, 5600, 3, 34).await?;
+        ContentRating::Mature, CompletionStatus::Abandoned, 5600, 3, 34).await?;
 
     link_author(pool, wid, tony_id, true).await?;
     link_author(pool, wid, peter_id, false).await?;
@@ -593,7 +601,7 @@ async fn seed_work_6(
     insert_work(pool, wid, "The White Ships of the Grey Havens", "the-white-ships-of-the-grey-havens",
         "Reflections from the high bow of the elven ship as the shores of Lindon fade into evening mist.",
         Some("Part of Tales of the Undying Lands."),
-        ContentRating::General, 1800, 1, 16).await?;
+        ContentRating::General, CompletionStatus::Complete, 1800, 1, 16).await?;
 
     link_author(pool, wid, frodo_id, true).await?;
     link_fandom(pool, wid, fid).await?;
@@ -624,6 +632,7 @@ async fn seed_work_7(
         "A quiet, secluded evening under the moonlight at the Lake Country retreat.",
         Some("Romance and warmth during peaceful days on Naboo."),
         ContentRating::Explicit,
+        CompletionStatus::Complete,
         2100,
         1,
         23,
@@ -661,16 +670,17 @@ async fn insert_work(
     summary: &str,
     authors_note: Option<&str>,
     rating: ContentRating,
+    completion_status: CompletionStatus,
     word_count: i32,
     chapter_count: i32,
     likes_count: i32,
 ) -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query(
-        "INSERT INTO works (id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status)
-         VALUES ($1, $2, $3, $4, $5, $6, 'en', $7, $8, $9, 'published'::work_status)
-         ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, likes_count = EXCLUDED.likes_count, word_count = EXCLUDED.word_count, chapter_count = EXCLUDED.chapter_count"
+        "INSERT INTO works (id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status)
+         VALUES ($1, $2, $3, $4, $5, $6, 'en', $7, $8, $9, 'published'::work_status, $10)
+         ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, likes_count = EXCLUDED.likes_count, word_count = EXCLUDED.word_count, chapter_count = EXCLUDED.chapter_count, completion_status = EXCLUDED.completion_status"
     )
-    .bind(id).bind(title).bind(slug).bind(summary).bind(authors_note).bind(rating).bind(word_count).bind(chapter_count).bind(likes_count)
+    .bind(id).bind(title).bind(slug).bind(summary).bind(authors_note).bind(rating).bind(word_count).bind(chapter_count).bind(likes_count).bind(completion_status)
     .execute(pool).await?;
     Ok(())
 }

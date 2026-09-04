@@ -20,6 +20,7 @@ pub enum BackgroundJob {
     CompileEpub {
         work_id: Uuid,
     },
+    CheckAbandonedWorks,
 }
 
 #[derive(Clone)]

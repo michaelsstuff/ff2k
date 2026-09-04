@@ -49,10 +49,12 @@
             <div style="color: var(--text-muted); font-size: 0.9rem;">
                 <span>Language: {{ work.language }}</span> &bull;
                 <span>{{ work.word_count }} words</span> &bull;
-                <span>{{ work.chapter_count }} chapter(s)</span>
+                <span>{{ work.chapter_count }} chapter(s)</span> &bull;
+                <span>Status: <strong>{{ work.completion_status.label() }}</strong></span>
             </div>
         </div>
-        <div>
+        <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <span class="badge {{ work.completion_status.badge_class() }}">{{ work.completion_status.label() }}</span>
             <span class="badge {{ rating_class }}">{{ rating_str }}</span>
         </div>
     </div>

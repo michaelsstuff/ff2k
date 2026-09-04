@@ -168,7 +168,7 @@ pub async fn fetch_user_liked_works(state: &AppState, user_id: Uuid) -> AppResul
     let works: Vec<Work> = sqlx::query_as::<_, Work>(
         r#"
         SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
-               w.likes_count, w.status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
+               w.likes_count, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
         FROM works w
         JOIN work_likes wl ON w.id = wl.work_id
         WHERE wl.user_id = $1 AND w.status = 'published'

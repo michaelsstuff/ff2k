@@ -75,6 +75,8 @@ pub struct AuthorWorkViewItem {
     pub word_count: i32,
     pub chapter_count: i32,
     pub status: String,
+    pub completion_status_label: String,
+    pub completion_status_class: String,
 }
 
 #[derive(Template)]
@@ -125,6 +127,8 @@ pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAu
                 summary: meta.summary,
                 rating: meta.rating.display_name().to_string(),
                 rating_class: meta.rating.css_class().to_string(),
+                completion_status_label: meta.completion_status.label().to_string(),
+                completion_status_class: meta.completion_status.badge_class().to_string(),
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,
@@ -307,6 +311,8 @@ pub async fn profile_submit(
                 summary: meta.summary,
                 rating: meta.rating.display_name().to_string(),
                 rating_class: meta.rating.css_class().to_string(),
+                completion_status_label: meta.completion_status.label().to_string(),
+                completion_status_class: meta.completion_status.badge_class().to_string(),
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,
@@ -371,7 +377,7 @@ pub async fn author_dashboard(
     let works: Vec<Work> = sqlx::query_as::<_, Work>(
         r#"
         SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
-               w.likes_count, w.status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
+               w.likes_count, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
         FROM works w
         JOIN work_authors wa ON w.id = wa.work_id
         WHERE wa.user_id = $1
@@ -412,6 +418,8 @@ pub async fn author_dashboard(
                 word_count: w.word_count,
                 chapter_count: w.chapter_count,
                 status: status_str.to_string(),
+                completion_status_label: w.completion_status.label().to_string(),
+                completion_status_class: w.completion_status.badge_class().to_string(),
             }
         })
         .collect();
@@ -469,6 +477,8 @@ pub async fn public_likes_page(
                 summary: meta.summary,
                 rating: meta.rating.display_name().to_string(),
                 rating_class: meta.rating.css_class().to_string(),
+                completion_status_label: meta.completion_status.label().to_string(),
+                completion_status_class: meta.completion_status.badge_class().to_string(),
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,

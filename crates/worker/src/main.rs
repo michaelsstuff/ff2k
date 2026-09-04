@@ -39,12 +39,18 @@ async fn main() -> anyhow::Result<()> {
     );
 
     let mut shutdown_signal = tokio::spawn(wait_for_shutdown());
+    let mut stale_check_interval = tokio::time::interval(Duration::from_secs(3600));
 
     loop {
         tokio::select! {
             _ = &mut shutdown_signal => {
                 tracing::info!("Received shutdown signal, worker loop terminating...");
                 break;
+            }
+            _ = stale_check_interval.tick() => {
+                if let Err(e) = handlers::abandonment::handle_check_abandoned_works(&db).await {
+                    tracing::error!("Periodic stale works abandonment check failed: {:?}", e);
+                }
             }
             res = poll_and_execute_job(&db, &redis_pool, &storage) => {
                 if let Err(e) = res {
@@ -120,6 +126,9 @@ async fn poll_and_execute_job(
         }
         BackgroundJob::CompileEpub { work_id } => {
             handlers::export::handle_compile_epub(db, storage, work_id).await?;
+        }
+        BackgroundJob::CheckAbandonedWorks => {
+            handlers::abandonment::handle_check_abandoned_works(db).await?;
         }
     }
 

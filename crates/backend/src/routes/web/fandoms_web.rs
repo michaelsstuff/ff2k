@@ -100,7 +100,7 @@ pub async fn get_fandom_web(
         sqlx::query_as::<_, Work>(
             r#"
             SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
-                   w.likes_count, w.status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
+                   w.likes_count, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
             FROM works w
             JOIN work_fandoms wf ON w.id = wf.work_id
             WHERE wf.fandom_id = $1 AND w.status = 'published'
@@ -116,7 +116,7 @@ pub async fn get_fandom_web(
         sqlx::query_as::<_, Work>(
             r#"
             SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
-                   w.likes_count, w.status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
+                   w.likes_count, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
             FROM works w
             JOIN work_fandoms wf ON w.id = wf.work_id
             WHERE wf.fandom_id = $1 AND w.status = 'published' AND w.rating != 'explicit'
@@ -140,6 +140,8 @@ pub async fn get_fandom_web(
                 summary: meta.summary,
                 rating: meta.rating.display_name().to_string(),
                 rating_class: meta.rating.css_class().to_string(),
+                completion_status_label: meta.completion_status.label().to_string(),
+                completion_status_class: meta.completion_status.badge_class().to_string(),
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,
