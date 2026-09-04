@@ -39,7 +39,10 @@ pub fn router() -> Router<AppState> {
             "/author/works/:id/edit",
             get(author_web::edit_work_page).post(author_web::edit_work_submit),
         )
-        .route("/author/works/:id/delete", post(author_web::delete_work_submit))
+        .route(
+            "/author/works/:id/delete",
+            post(author_web::delete_work_submit),
+        )
         .route(
             "/author/works/:id/chapters",
             get(author_web::chapters_list_page),

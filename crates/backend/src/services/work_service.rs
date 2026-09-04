@@ -210,7 +210,12 @@ pub async fn create_work(state: &AppState, user: &User, req: CreateWorkRequest) 
     Ok(work)
 }
 
-pub async fn check_work_authorization(state: &AppState, work_id: Uuid, user_id: Uuid, require_owner: bool) -> AppResult<()> {
+pub async fn check_work_authorization(
+    state: &AppState,
+    work_id: Uuid,
+    user_id: Uuid,
+    require_owner: bool,
+) -> AppResult<()> {
     let authorized: bool = if require_owner {
         sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM work_authors WHERE work_id = $1 AND user_id = $2 AND is_owner = TRUE AND status = 'accepted')"
@@ -232,7 +237,9 @@ pub async fn check_work_authorization(state: &AppState, work_id: Uuid, user_id: 
     };
 
     if !authorized {
-        return Err(AppError::Forbidden("You do not have permission to manage this work".to_string()));
+        return Err(AppError::Forbidden(
+            "You do not have permission to manage this work".to_string(),
+        ));
     }
     Ok(())
 }
@@ -305,7 +312,7 @@ pub async fn update_work(
 
     for fandom_id in &req.fandom_ids {
         sqlx::query(
-            "INSERT INTO work_fandoms (work_id, fandom_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+            "INSERT INTO work_fandoms (work_id, fandom_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         )
         .bind(work_id)
         .bind(fandom_id)
@@ -662,7 +669,7 @@ pub async fn update_chapter(
         SET word_count = GREATEST(word_count + $1, 0),
             updated_at = NOW()
         WHERE id = $2
-        "#
+        "#,
     )
     .bind(word_count_diff)
     .bind(work_id)
@@ -748,7 +755,7 @@ pub async fn delete_chapter(
             word_count = GREATEST(word_count - $1, 0),
             updated_at = NOW()
         WHERE id = $2
-        "#
+        "#,
     )
     .bind(existing.word_count)
     .bind(work_id)
@@ -772,7 +779,7 @@ pub async fn fetch_work_author_chapters(
         FROM chapters
         WHERE work_id = $1
         ORDER BY sequence_number ASC
-        "#
+        "#,
     )
     .bind(work_id)
     .fetch_all(state.db())

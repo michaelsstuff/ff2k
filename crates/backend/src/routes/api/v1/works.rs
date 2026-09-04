@@ -11,7 +11,9 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use shared::{
-    models::{CompletionStatus, ContentRating, CreateChapterRequest, CreateWorkRequest, Work, WorkStatus},
+    models::{
+        CompletionStatus, ContentRating, CreateChapterRequest, CreateWorkRequest, Work, WorkStatus,
+    },
     AppError, AppResult,
 };
 

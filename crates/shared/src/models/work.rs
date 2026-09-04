@@ -65,7 +65,9 @@ pub enum WorkStatus {
     Archived,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, utoipa::ToSchema, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, utoipa::ToSchema, Default,
+)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "completion_status", rename_all = "snake_case")]
 pub enum CompletionStatus {

@@ -276,9 +276,11 @@ async fn test_work_completion_status_and_stale_abandonment() {
     };
 
     // Ensure completion_status column exists in test db
-    let _ = sqlx::query("CREATE TYPE completion_status AS ENUM ('in_progress', 'complete', 'abandoned')")
-        .execute(&db)
-        .await;
+    let _ = sqlx::query(
+        "CREATE TYPE completion_status AS ENUM ('in_progress', 'complete', 'abandoned')",
+    )
+    .execute(&db)
+    .await;
     let _ = sqlx::query("ALTER TABLE works ADD COLUMN IF NOT EXISTS completion_status completion_status NOT NULL DEFAULT 'in_progress'")
         .execute(&db)
         .await;
@@ -309,7 +311,7 @@ async fn test_work_completion_status_and_stale_abandonment() {
           AND completion_status = 'in_progress'::completion_status
           AND status = 'published'::work_status
           AND updated_at < NOW() - INTERVAL '6 months'
-        "#
+        "#,
     )
     .bind(work_id)
     .execute(&db)
@@ -320,13 +322,12 @@ async fn test_work_completion_status_and_stale_abandonment() {
     assert_eq!(affected, 1, "Stale work should be updated to abandoned");
 
     // Verify completion_status is abandoned
-    let status: shared::models::CompletionStatus = sqlx::query_scalar(
-        "SELECT completion_status FROM works WHERE id = $1"
-    )
-    .bind(work_id)
-    .fetch_one(&db)
-    .await
-    .unwrap();
+    let status: shared::models::CompletionStatus =
+        sqlx::query_scalar("SELECT completion_status FROM works WHERE id = $1")
+            .bind(work_id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
 
     assert_eq!(status, shared::models::CompletionStatus::Abandoned);
 
@@ -343,13 +344,12 @@ async fn test_work_completion_status_and_stale_abandonment() {
     .await
     .unwrap();
 
-    let revived_status: shared::models::CompletionStatus = sqlx::query_scalar(
-        "SELECT completion_status FROM works WHERE id = $1"
-    )
-    .bind(work_id)
-    .fetch_one(&db)
-    .await
-    .unwrap();
+    let revived_status: shared::models::CompletionStatus =
+        sqlx::query_scalar("SELECT completion_status FROM works WHERE id = $1")
+            .bind(work_id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
 
     assert_eq!(revived_status, shared::models::CompletionStatus::InProgress);
 
@@ -393,7 +393,7 @@ async fn test_author_studio_crud_lifecycle() {
     .unwrap();
 
     sqlx::query(
-        "INSERT INTO fandoms (id, name, slug, description) VALUES ($1, $2, $3, 'Test Fandom')"
+        "INSERT INTO fandoms (id, name, slug, description) VALUES ($1, $2, $3, 'Test Fandom')",
     )
     .bind(fandom_id)
     .bind(format!("Fandom {}", &work_id.simple().to_string()[..6]))
@@ -435,7 +435,7 @@ async fn test_author_studio_crud_lifecycle() {
             status = 'published'::work_status,
             updated_at = NOW()
         WHERE id = $1
-        "#
+        "#,
     )
     .bind(work_id)
     .execute(&db)
@@ -486,15 +486,28 @@ async fn test_author_studio_crud_lifecycle() {
         .await
         .unwrap();
 
-    let remaining_seq: i32 = sqlx::query_scalar("SELECT sequence_number FROM chapters WHERE id = $1")
-        .bind(ch2_id)
-        .fetch_one(&db)
-        .await
-        .unwrap();
-    assert_eq!(remaining_seq, 1, "Chapter Two should now be sequence number 1");
+    let remaining_seq: i32 =
+        sqlx::query_scalar("SELECT sequence_number FROM chapters WHERE id = $1")
+            .bind(ch2_id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        remaining_seq, 1,
+        "Chapter Two should now be sequence number 1"
+    );
 
     // Cleanup
-    let _ = sqlx::query("DELETE FROM works WHERE id = $1").bind(work_id).execute(&db).await;
-    let _ = sqlx::query("DELETE FROM users WHERE id = $1").bind(author_id).execute(&db).await;
-    let _ = sqlx::query("DELETE FROM fandoms WHERE id = $1").bind(fandom_id).execute(&db).await;
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(author_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM fandoms WHERE id = $1")
+        .bind(fandom_id)
+        .execute(&db)
+        .await;
 }

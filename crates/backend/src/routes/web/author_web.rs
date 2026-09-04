@@ -8,8 +8,8 @@ use askama::Template;
 use askama_axum::IntoResponse;
 use axum::{
     extract::{Path, State},
-    response::{Redirect, Response},
     http::StatusCode,
+    response::{Redirect, Response},
 };
 use serde::Deserialize;
 use shared::models::{
@@ -127,10 +127,11 @@ pub struct ChapterFormPayload {
 
 // Helpers
 async fn load_fandom_options(state: &AppState, selected_ids: &[Uuid]) -> Vec<FandomOption> {
-    let rows: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, name FROM fandoms ORDER BY name ASC")
-        .fetch_all(state.db())
-        .await
-        .unwrap_or_default();
+    let rows: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, name FROM fandoms ORDER BY name ASC")
+            .fetch_all(state.db())
+            .await
+            .unwrap_or_default();
 
     rows.into_iter()
         .map(|(id, name)| FandomOption {
@@ -142,12 +143,11 @@ async fn load_fandom_options(state: &AppState, selected_ids: &[Uuid]) -> Vec<Fan
 }
 
 async fn load_global_tag_options(state: &AppState, selected_ids: &[Uuid]) -> Vec<GlobalTagOption> {
-    let rows: Vec<(Uuid, String, shared::models::GlobalTagType)> = sqlx::query_as(
-        "SELECT id, name, tag_type FROM global_tags ORDER BY tag_type, name ASC"
-    )
-    .fetch_all(state.db())
-    .await
-    .unwrap_or_default();
+    let rows: Vec<(Uuid, String, shared::models::GlobalTagType)> =
+        sqlx::query_as("SELECT id, name, tag_type FROM global_tags ORDER BY tag_type, name ASC")
+            .fetch_all(state.db())
+            .await
+            .unwrap_or_default();
 
     rows.into_iter()
         .map(|(id, name, tt)| GlobalTagOption {
@@ -189,10 +189,7 @@ fn parse_tags_string(s: Option<&str>) -> Vec<String> {
 }
 
 // Work Routes
-pub async fn new_work_page(
-    State(state): State<AppState>,
-    session_auth: SessionAuth,
-) -> Response {
+pub async fn new_work_page(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -248,16 +245,29 @@ pub async fn new_work_submit(
         summary: form.summary.clone(),
         authors_note: form.authors_note.clone(),
         rating: parse_rating(&form.rating),
-        completion_status: form.completion_status.as_deref().map(parse_completion_status),
+        completion_status: form
+            .completion_status
+            .as_deref()
+            .map(parse_completion_status),
         language: form.language.clone(),
         fandom_ids: form.fandom_ids.clone(),
         global_tag_ids: Some(form.global_tag_ids.clone()),
-        character_tags: if character_tags.is_empty() { None } else { Some(character_tags) },
-        relation_tags: if relation_tags.is_empty() { None } else { Some(relation_tags) },
+        character_tags: if character_tags.is_empty() {
+            None
+        } else {
+            Some(character_tags)
+        },
+        relation_tags: if relation_tags.is_empty() {
+            None
+        } else {
+            Some(relation_tags)
+        },
     };
 
     match work_service::create_work(&state, &user, req).await {
-        Ok(work) => Redirect::to(&format!("/author/works/{}/chapters/new", work.id)).into_response(),
+        Ok(work) => {
+            Redirect::to(&format!("/author/works/{}/chapters/new", work.id)).into_response()
+        }
         Err(e) => {
             let fandoms = load_fandom_options(&state, &form.fandom_ids).await;
             let global_tags = load_global_tag_options(&state, &form.global_tag_ids).await;
@@ -269,7 +279,9 @@ pub async fn new_work_submit(
                 summary: form.summary,
                 authors_note: form.authors_note.unwrap_or_default(),
                 rating: form.rating,
-                completion_status: form.completion_status.unwrap_or_else(|| "in_progress".to_string()),
+                completion_status: form
+                    .completion_status
+                    .unwrap_or_else(|| "in_progress".to_string()),
                 status: form.status.unwrap_or_else(|| "draft".to_string()),
                 language: form.language.unwrap_or_else(|| "en".to_string()),
                 fandoms,
@@ -307,17 +319,19 @@ pub async fn edit_work_page(
         Err(e) => return render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
 
-    let selected_fandom_ids: Vec<Uuid> = sqlx::query_scalar("SELECT fandom_id FROM work_fandoms WHERE work_id = $1")
-        .bind(work_id)
-        .fetch_all(state.db())
-        .await
-        .unwrap_or_default();
+    let selected_fandom_ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT fandom_id FROM work_fandoms WHERE work_id = $1")
+            .bind(work_id)
+            .fetch_all(state.db())
+            .await
+            .unwrap_or_default();
 
-    let selected_global_tag_ids: Vec<Uuid> = sqlx::query_scalar("SELECT tag_id FROM work_global_tags WHERE work_id = $1")
-        .bind(work_id)
-        .fetch_all(state.db())
-        .await
-        .unwrap_or_default();
+    let selected_global_tag_ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT tag_id FROM work_global_tags WHERE work_id = $1")
+            .bind(work_id)
+            .fetch_all(state.db())
+            .await
+            .unwrap_or_default();
 
     let fandoms = load_fandom_options(&state, &selected_fandom_ids).await;
     let global_tags = load_global_tag_options(&state, &selected_global_tag_ids).await;
@@ -371,7 +385,9 @@ pub async fn edit_work_submit(
         summary: form.summary.clone(),
         authors_note: form.authors_note.clone(),
         rating: parse_rating(&form.rating),
-        completion_status: parse_completion_status(form.completion_status.as_deref().unwrap_or("in_progress")),
+        completion_status: parse_completion_status(
+            form.completion_status.as_deref().unwrap_or("in_progress"),
+        ),
         status: form.status.as_deref().map(|s| match s {
             "published" => WorkStatus::Published,
             "archived" => WorkStatus::Archived,
@@ -381,8 +397,16 @@ pub async fn edit_work_submit(
         language: form.language.clone(),
         fandom_ids: form.fandom_ids.clone(),
         global_tag_ids: Some(form.global_tag_ids.clone()),
-        character_tags: if character_tags.is_empty() { None } else { Some(character_tags) },
-        relation_tags: if relation_tags.is_empty() { None } else { Some(relation_tags) },
+        character_tags: if character_tags.is_empty() {
+            None
+        } else {
+            Some(character_tags)
+        },
+        relation_tags: if relation_tags.is_empty() {
+            None
+        } else {
+            Some(relation_tags)
+        },
     };
 
     match work_service::update_work(&state, &user, work_id, req).await {
@@ -398,7 +422,9 @@ pub async fn edit_work_submit(
                 summary: form.summary,
                 authors_note: form.authors_note.unwrap_or_default(),
                 rating: form.rating,
-                completion_status: form.completion_status.unwrap_or_else(|| "in_progress".to_string()),
+                completion_status: form
+                    .completion_status
+                    .unwrap_or_else(|| "in_progress".to_string()),
                 status: form.status.unwrap_or_else(|| "draft".to_string()),
                 language: form.language.unwrap_or_else(|| "en".to_string()),
                 fandoms,
@@ -528,7 +554,9 @@ pub async fn new_chapter_submit(
     match work_service::create_chapter(&state, &user, work_id, req).await {
         Ok(_) => Redirect::to(&format!("/author/works/{}/chapters", work_id)).into_response(),
         Err(e) => {
-            let work = work_service::fetch_work_by_id(&state, work_id).await.unwrap();
+            let work = work_service::fetch_work_by_id(&state, work_id)
+                .await
+                .unwrap();
             let template = ChapterEditorTemplate {
                 current_username: user.username,
                 is_editing: false,
@@ -616,7 +644,9 @@ pub async fn edit_chapter_submit(
     match work_service::update_chapter(&state, &user, work_id, seq, req).await {
         Ok(_) => Redirect::to(&format!("/author/works/{}/chapters", work_id)).into_response(),
         Err(e) => {
-            let work = work_service::fetch_work_by_id(&state, work_id).await.unwrap();
+            let work = work_service::fetch_work_by_id(&state, work_id)
+                .await
+                .unwrap();
             let template = ChapterEditorTemplate {
                 current_username: user.username,
                 is_editing: true,
@@ -699,4 +729,3 @@ mod tests {
         assert_eq!(empty_parsed.global_tag_ids.len(), 0);
     }
 }
-
