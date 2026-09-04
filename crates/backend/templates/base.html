@@ -20,11 +20,13 @@
             --text-color: #f8fafc;
             --text-muted: #94a3b8;
             --primary: #6366f1;
+            --primary-light: #818cf8;
             --primary-hover: #4f46e5;
             --border-color: #334155;
             --tag-bg: #334155;
             --tag-text: #e2e8f0;
             --danger: #ef4444;
+            --danger-text: #fca5a5;
         }
         body {
             margin: 0;
@@ -242,14 +244,14 @@
 <body>
     <header>
         <div>
-            <a href="/" style="font-size: 1.25rem; color: var(--primary);">FF2K</a>
+            <a href="/" style="font-size: 1.25rem; color: var(--primary-light);">FF2K</a>
         </div>
         <div class="nav-links">
             <a href="/works">Works</a>
             <a href="/fandoms">Fandoms</a>
             {% if !current_username.is_empty() %}
             <a href="/profile" style="color: var(--text-color); font-weight: 600; font-size: 0.95rem; text-decoration: none;">👤 {{ current_username }}</a>
-            <a href="/logout" style="color: var(--danger); font-size: 0.9rem; text-decoration: underline;">Logout</a>
+            <a href="/logout" style="color: var(--danger-text); font-size: 0.9rem; text-decoration: underline;">Logout</a>
             {% else %}
 
             <a href="/login">Login</a>

@@ -93,7 +93,7 @@
         <!-- State B: Pending reading engagement -->
         <template x-if="!liked">
             <div @load-like-btn.window="$dispatch('trigger-htmx')">
-                <button class="btn" style="opacity: 0.7; cursor: default;" title="Finish reading to like this story">
+                <button class="btn" style="background-color: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-color); cursor: default;" title="Finish reading to like this story">
                     🤍 Like Story
                 </button>
                 <div hx-get="/works/{{ work_slug }}/like-button"
