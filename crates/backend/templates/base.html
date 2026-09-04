@@ -5,9 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}FF2K - Fanfiction Platform{% endblock %}</title>
     <meta name="description" content="{% block meta_description %}FF2K is a next-generation fanfiction archive and publishing platform featuring high-performance SSR, rich authoring tools, and cryptographic age verification.{% endblock %}">
-    <!-- HTMX 4.0.0 for dynamic server-rendered fragments -->
-    <script src="https://unpkg.com/htmx.org@4.0.0"></script>
-    <!-- Alpine.js for lightweight UI state -->
+    
+    <!-- Preconnect to CDN origin for early DNS & TLS handshake -->
+    <link rel="preconnect" href="https://unpkg.com" crossorigin>
+    <link rel="dns-prefetch" href="https://unpkg.com">
+
+    <!-- Deferred UI scripts to eliminate render blocking -->
+    <script defer src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
     <script defer src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js"></script>
 
     {% block head_extra %}{% endblock %}
