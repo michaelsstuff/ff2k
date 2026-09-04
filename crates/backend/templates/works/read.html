@@ -2,6 +2,8 @@
 
 {% block title %}Chapter {{ chapter.sequence_number }}: {{ chapter.title }} - {{ work_title }} - FF2K{% endblock %}
 
+{% block meta_description %}Read Chapter {{ chapter.sequence_number }}: {{ chapter.title }} of {{ work_title }} on FF2K.{% endblock %}
+
 {% block head_extra %}
     {% if work_rating.is_adult() %}
     <meta name="rating" content="RTA-5042-1996-1400-1579-RTA">

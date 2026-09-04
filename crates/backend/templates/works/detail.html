@@ -2,6 +2,8 @@
 
 {% block title %}{{ work.title }} - FF2K{% endblock %}
 
+{% block meta_description %}{{ work.title }} - {{ work.summary }}{% endblock %}
+
 {% block head_extra %}
     {% if work.rating.is_adult() %}
     <meta name="rating" content="RTA-5042-1996-1400-1579-RTA">
