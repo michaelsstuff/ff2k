@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Git Pre-Commit Hook: Rust Formatting & Quality Check
+# ==============================================================================
+
+set -e
+
+# Terminal colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BOLD='\033[1m'
+NC='\033[0m' # No Color
+
+echo -e "${BOLD}Running pre-commit checks: cargo fmt --all -- --check...${NC}"
+
+if ! cargo fmt --all -- --check; then
+    echo -e "\n${RED}${BOLD}❌ Rust formatting check failed!${NC}"
+    echo -e "${YELLOW}To fix automatically, please run:${NC}"
+    echo -e "  ${BOLD}cargo fmt --all${NC}"
+    echo -e "${YELLOW}Then stage the changes and re-commit.${NC}\n"
+    exit 1
+fi
+
+echo -e "${GREEN}✅ Code formatting is clean!${NC}\n"
+exit 0
