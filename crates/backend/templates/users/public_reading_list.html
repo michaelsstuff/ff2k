@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block title %}Reading List by {{ profile_username }} - FF2K{% endblock %}
+
+{% block meta_description %}Reading list and bookmarked fanfiction stories by {{ profile_username }} on FF2K.{% endblock %}
+
+{% block content %}
+<div style="max-width: 900px; margin: 0 auto;" x-data="{ tab: 'all' }">
+    <div style="margin-bottom: 2rem; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem;">
+        <div>
+            <h1 style="font-size: 2rem; font-weight: 800; color: var(--primary); margin: 0 0 0.25rem 0;">Reading List: {{ profile_username }}</h1>
+            <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0;">Public curated shelf and reading bookmarks.</p>
+        </div>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <button @click="tab = 'all'" :class="tab === 'all' ? 'btn' : 'badge'" style="cursor: pointer; border: none; padding: 0.4rem 0.8rem; font-size: 0.85rem;">All ({{ reading_items.len() }})</button>
+            <button @click="tab = 'reading'" :class="tab === 'reading' ? 'btn' : 'badge'" style="cursor: pointer; border: none; padding: 0.4rem 0.8rem; font-size: 0.85rem;">Currently Reading</button>
+            <button @click="tab = 'caught_up'" :class="tab === 'caught_up' ? 'btn' : 'badge'" style="cursor: pointer; border: none; padding: 0.4rem 0.8rem; font-size: 0.85rem;">Caught Up (Ongoing)</button>
+            <button @click="tab = 'completed'" :class="tab === 'completed' ? 'btn' : 'badge'" style="cursor: pointer; border: none; padding: 0.4rem 0.8rem; font-size: 0.85rem;">Completed</button>
+        </div>
+    </div>
+
+    {% if reading_items.is_empty() %}
+    <div class="card" style="text-align: center; padding: 3rem 1.5rem;">
+        <p style="color: var(--text-muted); font-size: 1.1rem; margin-bottom: 1rem;">No stories in this reading list yet.</p>
+        <a href="/works" class="btn">Explore All Stories</a>
+    </div>
+    {% else %}
+    <div class="works-grid">
+        {% for item in reading_items %}
+        <div class="work-card" 
+             x-show="tab === 'all' || 
+                     (tab === 'reading' && '{{ item.reading_state }}' === 'reading') || 
+                     (tab === 'caught_up' && '{{ item.reading_state }}' === 'caught_up_in_progress') || 
+                     (tab === 'completed' && '{{ item.reading_state }}' === 'completed')">
+            <div class="work-header">
+                <div>
+                    <h2 class="work-title" style="font-size: 1.2rem; margin: 0 0 0.25rem 0;">
+                        <a href="/works/{{ item.slug }}" style="color: var(--text-color); text-decoration: none;">{{ item.title }}</a>
+                    </h2>
+                    <div class="work-author" style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.5rem;">
+                        by
+                        {% for author in item.authors %}
+                            <span class="author-name">{{ author }}</span>{% if !loop.last %}, {% endif %}
+                        {% endfor %}
+                    </div>
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.35rem; flex-shrink: 0;">
+                    <span class="badge {{ item.reading_state_badge_class }}">{{ item.reading_state_label }}</span>
+                    <span class="badge badge-rating badge-{{ item.rating_class }}">{{ item.rating }}</span>
+                </div>
+            </div>
+
+            <!-- Reading Progress Bar -->
+            <div style="margin: 0.5rem 0; background-color: var(--bg-color); border-radius: 4px; overflow: hidden; height: 8px; border: 1px solid var(--border-color);">
+                <div style="background-color: var(--primary); height: 100%; width: {{ item.work_progress_percent }}%;"></div>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">
+                <span>Ch. {{ item.last_read_chapter_sequence }} of {{ item.total_chapters }} ({{ item.progress_percent_int() }}%)</span>
+                <span>⏱️ {{ item.formatted_remaining }}</span>
+            </div>
+
+            <!-- Tags Row -->
+            <div class="tags-container" style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.75rem; align-items: center; font-size: 0.85rem;">
+                {% for fandom in item.fandoms %}
+                    <a href="/fandoms/{{ fandom.1 }}" class="badge" style="background-color: #312e81; color: #e0e7ff; font-weight: 600; text-decoration: none;">{{ fandom.0 }}</a>
+                {% endfor %}
+            </div>
+
+            <div class="work-summary">
+                {{ item.summary }}
+            </div>
+
+            <div class="work-footer" style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="meta-item"><strong>Status:</strong> {{ item.completion_status_label }}</span>
+                <a href="/works/{{ item.slug }}/chapters/{{ item.last_read_chapter_sequence }}" class="btn" style="padding: 0.3rem 0.75rem; font-size: 0.85rem;">Read Ch. {{ item.last_read_chapter_sequence }}</a>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

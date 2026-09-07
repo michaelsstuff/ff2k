@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod health;
+pub mod reading_progress;
 pub mod tags;
 pub mod tokens;
 pub mod users;
@@ -7,7 +8,7 @@ pub mod works;
 
 use crate::state::AppState;
 use axum::{
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Router,
 };
 
@@ -35,14 +36,31 @@ pub fn router() -> Router<AppState> {
         .route("/works/:work_id/like", post(works::like_work_api))
         .route("/works/:work_id/chapters", post(works::create_chapter))
         .route("/works/:work_id/chapters/:seq", get(works::get_chapter))
+        .route(
+            "/works/:work_id/progress",
+            get(reading_progress::get_work_progress).delete(reading_progress::delete_work_progress),
+        )
+        .route(
+            "/works/:work_id/chapters/:seq/progress",
+            put(reading_progress::update_chapter_progress_session),
+        )
         .route("/tags/taxonomy", get(tags::list_taxonomy))
         .route(
             "/tags/fandoms/:fandom_id/scoped",
             get(tags::list_fandom_scoped_tags),
         )
-        // User preferences
+        // User preferences & Reading History
         .route(
             "/users/me",
             get(users::get_current_user).patch(users::update_user_preferences),
+        )
+        .route(
+            "/users/me/reading-history",
+            get(reading_progress::get_my_reading_history)
+                .delete(reading_progress::clear_reading_history),
+        )
+        .route(
+            "/users/:username/reading-list",
+            get(reading_progress::get_public_reading_list),
         )
 }

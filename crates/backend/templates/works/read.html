@@ -27,15 +27,95 @@
 {% endblock %}
 
 {% block content %}
-<div class="card reading-container">
+<div class="card reading-container"
+     x-data="{
+         trackingEnabled: {{ reading_progress_enabled }},
+         workId: '{{ work_id }}',
+         chapterSeq: {{ chapter.sequence_number }},
+         dwellSeconds: 0,
+         maxScrollPercent: {{ initial_progress_percent }},
+         lastSyncedPercent: {{ initial_progress_percent }},
+         hasResumed: false,
+         timer: null,
+         syncProgress(isCompleted = false) {
+             if (!this.trackingEnabled) return;
+             let pct = Math.max(this.maxScrollPercent, isCompleted ? 100.0 : 0.0);
+             if (pct < 5.0 && this.dwellSeconds < 15 && !isCompleted) return;
+             if (Math.abs(pct - this.lastSyncedPercent) < 2.0 && !isCompleted) return;
+             this.lastSyncedPercent = pct;
+             fetch(`/api/v1/works/${this.workId}/chapters/${this.chapterSeq}/progress`, {
+                 method: 'PUT',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify({
+                     progress_percent: pct,
+                     is_completed: isCompleted,
+                     time_spent_seconds: this.dwellSeconds
+                 }),
+                 keepalive: true
+             }).catch(() => {});
+         },
+         resumeScroll() {
+             let docHeight = document.documentElement.scrollHeight - window.innerHeight;
+             if (docHeight > 0 && this.maxScrollPercent > 0) {
+                 window.scrollTo({
+                     top: (this.maxScrollPercent / 100.0) * docHeight,
+                     behavior: 'smooth'
+                 });
+                 this.hasResumed = true;
+             }
+         }
+     }"
+     x-init="
+         if (trackingEnabled) {
+             timer = setInterval(() => {
+                 dwellSeconds++;
+                 if (dwellSeconds % 30 === 0) {
+                     syncProgress(false);
+                 }
+             }, 1000);
+
+             window.addEventListener('scroll', () => {
+                 let scrollY = window.scrollY || window.pageYOffset;
+                 let docHeight = document.documentElement.scrollHeight - window.innerHeight;
+                 if (docHeight > 0) {
+                     let pct = Math.min(100.0, Math.max(0.0, (scrollY / docHeight) * 100.0));
+                     if (pct > maxScrollPercent) {
+                         maxScrollPercent = pct;
+                         if (maxScrollPercent >= 95.0) {
+                             syncProgress(true);
+                         }
+                     }
+                 }
+             }, { passive: true });
+
+             window.addEventListener('visibilitychange', () => {
+                 if (document.visibilityState === 'hidden') {
+                     syncProgress(maxScrollPercent >= 95.0);
+                 }
+             });
+
+             window.addEventListener('beforeunload', () => {
+                 syncProgress(maxScrollPercent >= 95.0);
+             });
+         }
+     ">
     <div style="margin-bottom: 1.5rem; text-align: center;">
         <p style="color: var(--text-muted); margin-bottom: 0.25rem;">
             <a href="/works/{{ work_slug }}" style="color: var(--text-muted); text-decoration: underline;">&larr; Back to {{ work_title }}</a>
         </p>
         <h1 style="margin: 0 0 0.5rem 0; color: var(--primary);">Chapter {{ chapter.sequence_number }}: {{ chapter.title }}</h1>
-        <div style="font-size: 0.85rem; color: var(--text-muted);">
-            <span>{{ chapter.word_count }} words</span>
+        <div style="font-size: 0.85rem; color: var(--text-muted); display: flex; justify-content: center; gap: 1rem; align-items: center;">
+            <span>{{ chapter.word_count }} words</span> &bull;
+            <span>⏱️ {{ chapter_reading_time }}</span>
         </div>
+
+        {% if initial_progress_percent > 10.0 && initial_progress_percent < 90.0 %}
+        <div x-show="!hasResumed" style="margin-top: 0.75rem;">
+            <button @click="resumeScroll()" class="badge" style="background-color: #312e81; color: #e0e7ff; border: none; cursor: pointer; padding: 0.35rem 0.75rem;">
+                📍 Resume from {{ self.initial_progress_percent_int() }}%
+            </button>
+        </div>
+        {% endif %}
     </div>
 
     {% if !chapter.authors_note_before.is_empty() %}
@@ -104,8 +184,7 @@
         </template>
     </div>
 
-    <div style="display: flex; justify-content: space-between; margin-top: 2rem;">
-
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 2rem; flex-wrap: wrap; gap: 0.5rem;">
         <div>
             {% if chapter.sequence_number > 1 %}
             <a href="/works/{{ work_slug }}/chapters/{{ chapter.sequence_number - 1 }}" class="badge" style="padding: 0.5rem 1rem; text-decoration: none;">&larr; Previous Chapter</a>
@@ -116,7 +195,9 @@
         </div>
         <div>
             {% if chapter.sequence_number < total_chapters %}
-            <a href="/works/{{ work_slug }}/chapters/{{ chapter.sequence_number + 1 }}" class="badge" style="padding: 0.5rem 1rem; text-decoration: none;">Next Chapter &rarr;</a>
+            <a href="/works/{{ work_slug }}/chapters/{{ chapter.sequence_number + 1 }}" @click="syncProgress(true)" class="badge" style="padding: 0.5rem 1rem; text-decoration: none; background-color: var(--primary); color: white;">Next Chapter &rarr;</a>
+            {% else %}
+            <button @click="syncProgress(true)" class="btn" style="padding: 0.4rem 0.9rem; font-size: 0.85rem;">✓ Completed Story</button>
             {% endif %}
         </div>
     </div>

@@ -51,11 +51,15 @@
             <div style="color: var(--text-muted); font-size: 0.9rem;">
                 <span>Language: {{ work.language }}</span> &bull;
                 <span>{{ work.word_count }} words</span> &bull;
+                <span>⏱️ {{ total_reading_time_formatted }}</span> &bull;
                 <span>{{ work.chapter_count }} chapter(s)</span> &bull;
                 <span>Status: <strong>{{ work.completion_status.label() }}</strong></span>
             </div>
         </div>
-        <div style="display: flex; gap: 0.5rem; align-items: center;">
+        <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+            {% if let Some(prog) = reading_progress %}
+            <span class="badge" style="background-color: #312e81; color: #e0e7ff;">{{ prog.reading_state_label }}</span>
+            {% endif %}
             <span class="badge {{ work.completion_status.badge_class() }}">{{ work.completion_status.label() }}</span>
             <span class="badge {{ rating_class }}">{{ rating_str }}</span>
         </div>
@@ -137,6 +141,26 @@
     </div>
     {% endif %}
 
+    <!-- Continue Reading Callout -->
+    {% if let Some(prog) = reading_progress %}
+    <div style="margin: 1.5rem 0; padding: 1.25rem; background-color: var(--bg-color); border-radius: 8px; border: 1px solid var(--primary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+        <div>
+            <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.25rem;">
+                <span>Reading Status: <strong style="color: var(--primary);">{{ prog.reading_state_label }}</strong></span> &bull;
+                <span>⏱️ {{ prog.work_estimate.formatted_remaining }}</span>
+            </div>
+            <div style="font-weight: 600; font-size: 1.05rem;">
+                Resume Chapter {{ prog.last_read_chapter_sequence }} ({{ prog.work_progress_percent_int() }}% read)
+            </div>
+        </div>
+        <div>
+            <a href="/works/{{ work.slug }}/chapters/{{ prog.last_read_chapter_sequence }}" class="btn" style="padding: 0.5rem 1.25rem; text-decoration: none;">
+                📖 Continue Reading &rarr;
+            </a>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- Chapter Index -->
     <h3 style="margin-top: 2rem; margin-bottom: 1rem;">Chapters</h3>
     {% if chapters.is_empty() %}
@@ -148,9 +172,13 @@
             <div>
                 <strong>Chapter {{ ch.sequence_number }}:</strong> 
                 <a href="/works/{{ work.slug }}/chapters/{{ ch.sequence_number }}" style="color: var(--primary); font-weight: 500; margin-left: 0.5rem;">{{ ch.title }}</a>
+                {% if ch.is_completed %}
+                <span class="badge" style="background-color: #064e3b; color: #d1fae5; margin-left: 0.5rem; font-size: 0.75rem;">✓ Read</span>
+                {% endif %}
             </div>
-            <div style="color: var(--text-muted); font-size: 0.85rem;">
-                {{ ch.word_count }} words
+            <div style="color: var(--text-muted); font-size: 0.85rem; display: flex; gap: 0.75rem;">
+                <span>{{ ch.word_count }} words</span>
+                <span>⏱️ {{ ch.reading_time_formatted }}</span>
             </div>
         </div>
         {% endfor %}

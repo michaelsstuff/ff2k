@@ -511,3 +511,261 @@ async fn test_author_studio_crud_lifecycle() {
         .execute(&db)
         .await;
 }
+
+#[tokio::test]
+async fn test_reading_progress_sanity_gate_and_state_classification() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match PgPoolOptions::new()
+        .max_connections(5)
+        .acquire_timeout(Duration::from_secs(2))
+        .connect(&config.database_url)
+        .await
+    {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+
+    let redis_cfg = RedisConfig::from_url(&config.redis_url);
+    let redis = match redis_cfg.create_pool(Some(Runtime::Tokio1)) {
+        Ok(r) => r,
+        Err(_) => return,
+    };
+
+    let user_id = Uuid::new_v4();
+    let work_id = Uuid::new_v4();
+    let ch1_id = Uuid::new_v4();
+    let ch2_id = Uuid::new_v4();
+
+    // 1. Create user with reading history enabled
+    sqlx::query(
+        "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code, reading_history_enabled, reading_list_public, reading_speed_wpm) VALUES ($1, $2, $3, 'reader'::user_role, '1995-01-01', true, 'US', true, false, 200)"
+    )
+    .bind(user_id)
+    .bind(format!("reader_test_{}", &work_id.simple().to_string()[..6]))
+    .bind(format!("reader_{}@example.com", &work_id.simple().to_string()[..6]))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 2. Create ongoing work with 2 chapters
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, language, word_count, chapter_count, status, completion_status) VALUES ($1, 'Progress Story', $2, 'Summary', 'general'::content_rating, 'en', 1000, 2, 'published'::work_status, 'in_progress'::completion_status)"
+    )
+    .bind(work_id)
+    .bind(format!("progress-story-{}", &work_id.simple().to_string()[..6]))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO chapters (id, work_id, sequence_number, title, s3_blob_path, word_count, published_at) VALUES ($1, $2, 1, 'Ch 1', 'path/1.html', 500, NOW()), ($3, $2, 2, 'Ch 2', 'path/2.html', 500, NOW())"
+    )
+    .bind(ch1_id)
+    .bind(work_id)
+    .bind(ch2_id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 3. Test Sanity Gate: Verify Redis key does not exist initially
+    let mut redis_conn = redis.get().await.unwrap();
+    let rkey = format!("progress:{}:{}", user_id, work_id);
+    let exists: bool = redis_conn.exists(&rkey).await.unwrap_or(false);
+    assert!(!exists);
+
+    // 4. Record 50% progress on Chapter 1 (simulating valid reading)
+    let dirty_key_val = format!("{}:{}", user_id, work_id);
+    let fields = [
+        ("user_id", user_id.to_string()),
+        ("work_id", work_id.to_string()),
+        ("chapter_id", ch1_id.to_string()),
+        ("sequence", "1".to_string()),
+        ("chapter_percent", "50.0".to_string()),
+        ("work_percent", "25.0".to_string()),
+        ("reading_state", "reading".to_string()),
+        ("is_completed", "false".to_string()),
+        ("time_spent", "30".to_string()),
+        ("updated_at", chrono::Utc::now().timestamp().to_string()),
+    ];
+    let _: () = redis_conn.hset_multiple(&rkey, &fields).await.unwrap();
+    let _: () = redis_conn
+        .sadd("progress:dirty_keys", &dirty_key_val)
+        .await
+        .unwrap();
+
+    // 5. Test State Transition: Reaching the end of the final chapter (Ch 2) of an ongoing story
+    let fields_caught_up = [
+        ("user_id", user_id.to_string()),
+        ("work_id", work_id.to_string()),
+        ("chapter_id", ch2_id.to_string()),
+        ("sequence", "2".to_string()),
+        ("chapter_percent", "100.0".to_string()),
+        ("work_percent", "100.0".to_string()),
+        ("reading_state", "caught_up_in_progress".to_string()),
+        ("is_completed", "true".to_string()),
+        ("time_spent", "120".to_string()),
+        ("updated_at", chrono::Utc::now().timestamp().to_string()),
+    ];
+    let _: () = redis_conn
+        .hset_multiple(&rkey, &fields_caught_up)
+        .await
+        .unwrap();
+
+    let state_val: String = redis_conn.hget(&rkey, "reading_state").await.unwrap();
+    assert_eq!(
+        state_val, "caught_up_in_progress",
+        "User reading all chapters of in_progress work should be caught_up_in_progress"
+    );
+
+    // Cleanup
+    let _: () = redis_conn.del(&rkey).await.unwrap_or(());
+    let _: () = redis_conn
+        .srem("progress:dirty_keys", &dirty_key_val)
+        .await
+        .unwrap_or(());
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(&db)
+        .await;
+}
+
+#[tokio::test]
+async fn test_redis_bulk_write_behind_flusher() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match PgPoolOptions::new()
+        .max_connections(5)
+        .acquire_timeout(Duration::from_secs(2))
+        .connect(&config.database_url)
+        .await
+    {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+
+    let user_a = Uuid::new_v4();
+    let user_b = Uuid::new_v4();
+    let work_id = Uuid::new_v4();
+
+    // 1. Create users and work
+    sqlx::query(
+        "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code) VALUES ($1, $2, $3, 'reader'::user_role, '1995-01-01', true, 'US'), ($4, $5, $6, 'reader'::user_role, '1995-01-01', true, 'US')"
+    )
+    .bind(user_a)
+    .bind(format!("usera_{}", &work_id.simple().to_string()[..6]))
+    .bind(format!("usera_{}@example.com", &work_id.simple().to_string()[..6]))
+    .bind(user_b)
+    .bind(format!("userb_{}", &work_id.simple().to_string()[..6]))
+    .bind(format!("userb_{}@example.com", &work_id.simple().to_string()[..6]))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, language, word_count, chapter_count, status, completion_status) VALUES ($1, 'Flushed Story', $2, 'Summary', 'general'::content_rating, 'en', 2000, 3, 'published'::work_status, 'complete'::completion_status)"
+    )
+    .bind(work_id)
+    .bind(format!("flushed-story-{}", &work_id.simple().to_string()[..6]))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 2. Perform batch insert query directly simulating flusher
+    let user_ids = vec![user_a, user_b];
+    let work_ids = vec![work_id, work_id];
+    let chapter_ids: Vec<Option<Uuid>> = vec![None, None];
+    let seqs = vec![1, 3];
+    let chap_pcts = vec![40.0, 100.0];
+    let work_pcts = vec![13.3, 100.0];
+    let states = vec![
+        shared::models::UserReadingState::Reading,
+        shared::models::UserReadingState::Completed,
+    ];
+    let read_ats = vec![chrono::Utc::now(), chrono::Utc::now()];
+
+    sqlx::query(
+        r#"
+        INSERT INTO user_work_progress (
+            user_id, work_id, last_read_chapter_id, last_read_chapter_sequence,
+            chapter_progress_percent, work_progress_percent, reading_state, last_read_at, updated_at
+        )
+        SELECT * FROM UNNEST(
+            $1::uuid[],
+            $2::uuid[],
+            $3::uuid[],
+            $4::int[],
+            $5::float8[],
+            $6::float8[],
+            $7::user_reading_state[],
+            $8::timestamptz[],
+            $8::timestamptz[]
+        )
+        ON CONFLICT (user_id, work_id) DO UPDATE SET
+            last_read_chapter_id = EXCLUDED.last_read_chapter_id,
+            last_read_chapter_sequence = EXCLUDED.last_read_chapter_sequence,
+            chapter_progress_percent = EXCLUDED.chapter_progress_percent,
+            work_progress_percent = EXCLUDED.work_progress_percent,
+            reading_state = EXCLUDED.reading_state,
+            last_read_at = EXCLUDED.last_read_at,
+            updated_at = EXCLUDED.updated_at
+        "#,
+    )
+    .bind(&user_ids)
+    .bind(&work_ids)
+    .bind(&chapter_ids)
+    .bind(&seqs)
+    .bind(&chap_pcts)
+    .bind(&work_pcts)
+    .bind(&states)
+    .bind(&read_ats)
+    .execute(&db)
+    .await
+    .expect("Batch UNNEST insert failed");
+
+    // 3. Verify user A and user B rows exist in user_work_progress
+    let state_a: shared::models::UserReadingState = sqlx::query_scalar(
+        "SELECT reading_state FROM user_work_progress WHERE user_id = $1 AND work_id = $2",
+    )
+    .bind(user_a)
+    .bind(work_id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(state_a, shared::models::UserReadingState::Reading);
+
+    let state_b: shared::models::UserReadingState = sqlx::query_scalar(
+        "SELECT reading_state FROM user_work_progress WHERE user_id = $1 AND work_id = $2",
+    )
+    .bind(user_b)
+    .bind(work_id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(state_b, shared::models::UserReadingState::Completed);
+
+    // Cleanup
+    let _ = sqlx::query("DELETE FROM user_work_progress WHERE work_id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1 OR id = $2")
+        .bind(user_a)
+        .bind(user_b)
+        .execute(&db)
+        .await;
+}

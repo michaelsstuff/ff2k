@@ -68,7 +68,8 @@ impl FromRequestParts<AppState> for ApiAuth {
             SELECT pat.id, pat.user_id, pat.scopes, pat.expires_at,
                    u.id as u_id, u.username, u.email, u.role,
                    u.date_of_birth, u.is_age_verified, u.adult_content_enabled,
-                   u.country_code, u.status, u.bio, u.avatar_url,
+                   u.country_code, u.status, u.bio, u.avatar_url, u.likes_list_public,
+                   u.reading_history_enabled, u.reading_list_public, u.reading_speed_wpm,
                    u.created_at as u_created_at, u.updated_at as u_updated_at
             FROM personal_access_tokens pat
             JOIN users u ON pat.user_id = u.id
@@ -136,6 +137,9 @@ impl FromRequestParts<AppState> for ApiAuth {
             bio: row.try_get("bio").ok(),
             avatar_url: row.try_get("avatar_url").ok(),
             likes_list_public: row.try_get("likes_list_public").unwrap_or(false),
+            reading_history_enabled: row.try_get("reading_history_enabled").unwrap_or(true),
+            reading_list_public: row.try_get("reading_list_public").unwrap_or(false),
+            reading_speed_wpm: row.try_get("reading_speed_wpm").unwrap_or(200),
             created_at: row
                 .try_get("u_created_at")
                 .map_err(|e| AppError::InternalServerError(e.to_string()))?,
@@ -171,6 +175,9 @@ mod tests {
             bio: None,
             avatar_url: None,
             likes_list_public: false,
+            reading_history_enabled: true,
+            reading_list_public: false,
+            reading_speed_wpm: 200,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };

@@ -4,8 +4,9 @@ use crate::state::AppState;
 use axum::Router;
 use shared::models::{
     AuthResponse, ChapterDetailsResponse, CreateChapterRequest, CreatePatRequest,
-    CreateWorkRequest, LoginRequest, PatCreatedResponse, PatListItem, RegisterRequest,
-    UpdatePreferencesRequest,
+    CreateWorkRequest, LoginRequest, PatCreatedResponse, PatListItem, ReadingHistoryItem,
+    ReadingTimeEstimate, RegisterRequest, UpdatePreferencesRequest, UpdateReadingProgressRequest,
+    UserReadingState, WorkProgressResponse,
 };
 
 use utoipa::OpenApi;
@@ -23,7 +24,12 @@ use utoipa::OpenApi;
         UpdatePreferencesRequest,
         CreateWorkRequest,
         CreateChapterRequest,
-        ChapterDetailsResponse
+        ChapterDetailsResponse,
+        UserReadingState,
+        ReadingTimeEstimate,
+        WorkProgressResponse,
+        ReadingHistoryItem,
+        UpdateReadingProgressRequest
     )),
 
     tags(

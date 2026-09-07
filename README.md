@@ -155,8 +155,10 @@ Confidential reports should be sent to:
 | `GET` / `POST` | `/login` | User login form & session generation | Public |
 | `GET` / `POST` | `/register` | User registration form (with Edge Country) | Public |
 | `GET` | `/logout` | Clears active session & cookie | Authenticated |
-| `GET` / `POST` | `/profile` | User profile, bio, email, password, likes library, and adult toggle | Authenticated |
+| `GET` / `POST` | `/profile` | User profile, bio, email, password, reading shelf, likes library, and preferences | Authenticated |
 | `GET` | `/users/:username/likes` | Public curated favorites collection (if enabled) | Public (if `likes_list_public`) |
+| `GET` | `/users/:username/reading-list` | Public reading shelf & progress list (if enabled) | Public (if `reading_list_public`) |
+| `POST` | `/profile/clear-reading-history` | Clears user's entire reading history | Authenticated |
 | `POST` | `/author/become-author` | Promotes reader account to author privileges | Authenticated |
 | `GET` | `/author/dashboard` | Author Studio dashboard with stats & works | Author / Admin |
 | `GET` | `/legal/privacy` | Privacy Policy (GDPR / Ban List disclosure) | Public |
@@ -180,12 +182,16 @@ Confidential reports should be sent to:
 | `POST` | `/api/v1/works/:id/like` | Submit authenticated work like (**Anonymous disabled**) | **Bearer Token (`write:likes`)** |
 | `POST` | `/api/v1/works/:id/chapters` | Add chapter & upload HTML to MinIO | Author / Owner |
 | `GET` | `/api/v1/works/:id/chapters/:seq` | Fetch chapter metadata & S3 HTML body | Age Gate on adult works |
+| `GET` / `DELETE` | `/api/v1/works/:id/progress` | Get or delete reading progress & time estimates for work | Authenticated |
+| `PUT` | `/api/v1/works/:id/chapters/:seq/progress` | Update chapter reading progress (Redis buffered) | Authenticated |
 | `GET` | `/api/v1/tags/taxonomy` | List global tags & fandoms | Public |
 | `GET` | `/api/v1/tags/fandoms/:id/scoped` | List canonical scoped tags for fandom | Public |
 | `GET` | `/api/v1/tokens` | List user Personal Access Tokens (PATs) | Session Auth |
 | `POST` | `/api/v1/tokens` | Create Personal Access Token with scopes | Session Auth |
 | `DELETE` | `/api/v1/tokens/:id` | Revoke Personal Access Token | Session Auth |
 | `GET` / `PATCH` | `/api/v1/users/me` | Get or update profile & preferences | Bearer Token / Session |
+| `GET` / `DELETE` | `/api/v1/users/me/reading-history` | Fetch categorized reading shelf or clear history | Bearer Token / Session |
+| `GET` | `/api/v1/users/:username/reading-list` | Fetch public reading shelf for user | Public (if `reading_list_public`) |
 
 
 

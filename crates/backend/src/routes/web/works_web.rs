@@ -2,7 +2,10 @@ use crate::{
     error::render_html_error,
     extractors::{AgeGateContext, EdgeGeo, SessionAuth},
     routes::web::home::WorkViewItem,
-    services::work_service::{self, WorkFullMetadata},
+    services::{
+        reading_progress_service,
+        work_service::{self, WorkFullMetadata},
+    },
     state::AppState,
 };
 use askama::Template;
@@ -12,7 +15,10 @@ use axum::{
     http::StatusCode,
     response::Response,
 };
-use shared::models::{Chapter, ContentRating, Work};
+use shared::models::{
+    calculate_reading_time_minutes, format_reading_time, Chapter, ContentRating, Work,
+    WorkProgressResponse,
+};
 use uuid::Uuid;
 
 #[derive(Template)]
@@ -31,12 +37,16 @@ pub struct WorkDetailTemplate {
     pub rating_str: String,
     pub rating_class: String,
     pub chapters: Vec<ChapterItem>,
+    pub reading_progress: Option<WorkProgressResponse>,
+    pub total_reading_time_formatted: String,
 }
 
 pub struct ChapterItem {
     pub sequence_number: i32,
     pub title: String,
     pub word_count: i32,
+    pub reading_time_formatted: String,
+    pub is_completed: bool,
 }
 
 #[derive(Template)]
@@ -50,6 +60,15 @@ pub struct ChapterReadTemplate {
     pub work_rating: ContentRating,
     pub total_chapters: i32,
     pub chapter: ChapterReadItem,
+    pub reading_progress_enabled: bool,
+    pub chapter_reading_time: String,
+    pub initial_progress_percent: f64,
+}
+
+impl ChapterReadTemplate {
+    pub fn initial_progress_percent_int(&self) -> i64 {
+        self.initial_progress_percent as i64
+    }
 }
 
 pub struct ChapterReadItem {
@@ -138,7 +157,16 @@ pub async fn get_work_web(
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
-    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
+    let current_username = session_auth
+        .user
+        .as_ref()
+        .map(|u| u.username.clone())
+        .unwrap_or_default();
+    let wpm = session_auth
+        .user
+        .as_ref()
+        .map(|u| u.reading_speed_wpm)
+        .unwrap_or(200);
 
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
@@ -171,14 +199,51 @@ pub async fn get_work_web(
     .await
     .unwrap_or_default();
 
+    // Query user's completed chapters if logged in
+    let completed_sequences: Vec<i32> = if let Some(ref user) = session_auth.user {
+        sqlx::query_scalar(
+            "SELECT sequence_number FROM user_chapter_progress WHERE user_id = $1 AND work_id = $2 AND is_completed = TRUE"
+        )
+        .bind(user.id)
+        .bind(work.id)
+        .fetch_all(state.db())
+        .await
+        .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
     let chapter_items = chapters
         .into_iter()
-        .map(|c| ChapterItem {
-            sequence_number: c.sequence_number,
-            title: c.title,
-            word_count: c.word_count,
+        .map(|c| {
+            let reading_time =
+                format_reading_time(calculate_reading_time_minutes(c.word_count, wpm));
+            let is_completed = completed_sequences.contains(&c.sequence_number);
+            ChapterItem {
+                sequence_number: c.sequence_number,
+                title: c.title,
+                word_count: c.word_count,
+                reading_time_formatted: reading_time,
+                is_completed,
+            }
         })
         .collect();
+
+    let reading_progress = if session_auth.user.is_some() {
+        reading_progress_service::get_work_reading_progress(
+            &state,
+            session_auth.user.as_ref(),
+            work.id,
+            1,
+        )
+        .await
+        .ok()
+    } else {
+        None
+    };
+
+    let total_reading_time_formatted =
+        format_reading_time(calculate_reading_time_minutes(work.word_count, wpm));
 
     let template = WorkDetailTemplate {
         current_username,
@@ -186,6 +251,8 @@ pub async fn get_work_web(
         rating_str: work.rating.display_name().to_string(),
         rating_class: work.rating.css_class().to_string(),
         chapters: chapter_items,
+        reading_progress,
+        total_reading_time_formatted,
     };
 
     template.into_response()
@@ -197,7 +264,16 @@ pub async fn read_chapter_web(
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
-    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
+    let current_username = session_auth
+        .user
+        .as_ref()
+        .map(|u| u.username.clone())
+        .unwrap_or_default();
+    let wpm = session_auth
+        .user
+        .as_ref()
+        .map(|u| u.reading_speed_wpm)
+        .unwrap_or(200);
 
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
@@ -216,6 +292,33 @@ pub async fn read_chapter_web(
         Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
     };
 
+    let reading_progress_enabled = session_auth
+        .user
+        .as_ref()
+        .map(|u| u.reading_history_enabled)
+        .unwrap_or(false);
+
+    let reading_progress = if reading_progress_enabled {
+        reading_progress_service::get_work_reading_progress(
+            &state,
+            session_auth.user.as_ref(),
+            work.id,
+            seq,
+        )
+        .await
+        .ok()
+    } else {
+        None
+    };
+
+    let initial_progress_percent = reading_progress
+        .as_ref()
+        .map(|p| p.chapter_progress_percent)
+        .unwrap_or(0.0);
+
+    let chapter_reading_time =
+        format_reading_time(calculate_reading_time_minutes(chapter.word_count, wpm));
+
     let template = ChapterReadTemplate {
         current_username,
         work_id: work.id,
@@ -231,6 +334,9 @@ pub async fn read_chapter_web(
             authors_note_before: chapter.authors_note_before.unwrap_or_default(),
             authors_note_after: chapter.authors_note_after.unwrap_or_default(),
         },
+        reading_progress_enabled,
+        chapter_reading_time,
+        initial_progress_percent,
     };
 
     template.into_response()

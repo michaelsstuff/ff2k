@@ -1,7 +1,7 @@
 use crate::{
     extractors::SessionAuth,
     routes::web::home::WorkViewItem,
-    services::{likes_service, work_service},
+    services::{likes_service, reading_progress_service, work_service},
     state::AppState,
 };
 use askama::Template;
@@ -14,7 +14,7 @@ use axum::{
 use serde::Deserialize;
 use shared::{
     crypto::{hash_identity_peppered, hash_password},
-    models::{User, UserRole, Work},
+    models::{ReadingHistoryItem, User, UserRole, Work},
 };
 use uuid::Uuid;
 
@@ -24,6 +24,7 @@ pub struct ProfileTemplate {
     pub current_username: String,
     pub profile: ProfileViewItem,
     pub liked_works: Vec<WorkViewItem>,
+    pub reading_history: Vec<ReadingHistoryItem>,
     pub success_message: String,
     pub error_message: String,
 }
@@ -38,6 +39,9 @@ pub struct ProfileViewItem {
     pub is_age_verified: bool,
     pub adult_content_enabled: bool,
     pub likes_list_public: bool,
+    pub reading_history_enabled: bool,
+    pub reading_list_public: bool,
+    pub reading_speed_wpm: i32,
     pub is_author: bool,
     pub bio: String,
     pub created_at: String,
@@ -50,6 +54,9 @@ pub struct UpdateProfileForm {
     pub bio: Option<String>,
     pub adult_content_enabled: Option<String>,
     pub likes_list_public: Option<String>,
+    pub reading_history_enabled: Option<String>,
+    pub reading_list_public: Option<String>,
+    pub reading_speed_wpm: Option<i32>,
 }
 
 #[derive(Template)]
@@ -87,6 +94,14 @@ pub struct PublicLikesTemplate {
     pub liked_works: Vec<WorkViewItem>,
 }
 
+#[derive(Template)]
+#[template(path = "users/public_reading_list.html")]
+pub struct PublicReadingListTemplate {
+    pub current_username: String,
+    pub profile_username: String,
+    pub reading_items: Vec<ReadingHistoryItem>,
+}
+
 pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
     let user = match session_auth.user {
         Some(u) => u,
@@ -94,7 +109,7 @@ pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAu
     };
 
     let user_db: User = match sqlx::query_as::<_, User>(
-        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, created_at, updated_at FROM users WHERE id = $1"
+        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE id = $1"
     )
     .bind(user.id)
     .fetch_one(state.db())
@@ -143,6 +158,10 @@ pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAu
         }
     }
 
+    let reading_items = reading_progress_service::get_user_reading_history(&state, &user_db, None)
+        .await
+        .unwrap_or_default();
+
     let template = ProfileTemplate {
         current_username: user_db.username.clone(),
         profile: ProfileViewItem {
@@ -154,11 +173,15 @@ pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAu
             is_age_verified: user_db.is_age_verified,
             adult_content_enabled: user_db.adult_content_enabled,
             likes_list_public: user_db.likes_list_public,
+            reading_history_enabled: user_db.reading_history_enabled,
+            reading_list_public: user_db.reading_list_public,
+            reading_speed_wpm: user_db.reading_speed_wpm,
             is_author,
             bio: user_db.bio.unwrap_or_default(),
             created_at: user_db.created_at.format("%B %d, %Y").to_string(),
         },
         liked_works: liked_items,
+        reading_history: reading_items,
         success_message: String::new(),
         error_message: String::new(),
     };
@@ -184,6 +207,11 @@ pub async fn profile_submit(
         || form.adult_content_enabled.as_deref() == Some("on");
     let new_likes_public = form.likes_list_public.as_deref() == Some("true")
         || form.likes_list_public.as_deref() == Some("on");
+    let new_reading_history_enabled = form.reading_history_enabled.as_deref() == Some("true")
+        || form.reading_history_enabled.as_deref() == Some("on");
+    let new_reading_list_public = form.reading_list_public.as_deref() == Some("true")
+        || form.reading_list_public.as_deref() == Some("on");
+    let new_reading_speed = form.reading_speed_wpm.unwrap_or(200).clamp(50, 1000);
     let new_bio = form.bio.map(|b| b.trim().to_string()).unwrap_or_default();
 
     // 1. If adult content requested, verify age
@@ -247,12 +275,15 @@ pub async fn profile_submit(
         };
 
         let update_res = sqlx::query(
-            "UPDATE users SET email = $1, bio = $2, adult_content_enabled = $3, likes_list_public = $4, updated_at = NOW() WHERE id = $5"
+            "UPDATE users SET email = $1, bio = $2, adult_content_enabled = $3, likes_list_public = $4, reading_history_enabled = $5, reading_list_public = $6, reading_speed_wpm = $7, updated_at = NOW() WHERE id = $8"
         )
         .bind(&new_email)
         .bind(&new_bio)
         .bind(new_adult_enabled)
         .bind(new_likes_public)
+        .bind(new_reading_history_enabled)
+        .bind(new_reading_list_public)
+        .bind(new_reading_speed)
         .bind(user.id)
         .execute(&mut *tx)
         .await;
@@ -280,7 +311,7 @@ pub async fn profile_submit(
 
     // Load fresh user data
     let user_db: User = sqlx::query_as::<_, User>(
-        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, created_at, updated_at FROM users WHERE id = $1"
+        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE id = $1"
     )
     .bind(user.id)
     .fetch_one(state.db())
@@ -327,6 +358,10 @@ pub async fn profile_submit(
         }
     }
 
+    let reading_items = reading_progress_service::get_user_reading_history(&state, &user_db, None)
+        .await
+        .unwrap_or_default();
+
     let template = ProfileTemplate {
         current_username: user_db.username.clone(),
         profile: ProfileViewItem {
@@ -338,11 +373,15 @@ pub async fn profile_submit(
             is_age_verified: user_db.is_age_verified,
             adult_content_enabled: user_db.adult_content_enabled,
             likes_list_public: user_db.likes_list_public,
+            reading_history_enabled: user_db.reading_history_enabled,
+            reading_list_public: user_db.reading_list_public,
+            reading_speed_wpm: user_db.reading_speed_wpm,
             is_author,
             bio: user_db.bio.unwrap_or_default(),
             created_at: user_db.created_at.format("%B %d, %Y").to_string(),
         },
         liked_works: liked_items,
+        reading_history: reading_items,
         success_message: success_msg,
         error_message: error_msg,
     };
@@ -500,4 +539,57 @@ pub async fn public_likes_page(
     };
 
     template.into_response()
+}
+
+pub async fn public_reading_list_page(
+    State(state): State<AppState>,
+    session_auth: SessionAuth,
+    Path(username): Path<String>,
+) -> Response {
+    let current_username = session_auth
+        .user
+        .as_ref()
+        .map(|u| u.username.clone())
+        .unwrap_or_default();
+
+    let target_user: User = match sqlx::query_as::<_, User>(
+        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE LOWER(username) = LOWER($1)"
+    )
+    .bind(&username)
+    .fetch_optional(state.db())
+    .await {
+        Ok(Some(u)) => u,
+        _ => return Redirect::to("/works").into_response(),
+    };
+
+    let is_owner = session_auth.user.as_ref().map(|u| u.id) == Some(target_user.id);
+    if !target_user.reading_list_public && !is_owner {
+        return Redirect::to("/works").into_response();
+    }
+
+    let reading_items =
+        reading_progress_service::get_user_reading_history(&state, &target_user, None)
+            .await
+            .unwrap_or_default();
+
+    let template = PublicReadingListTemplate {
+        current_username,
+        profile_username: target_user.username,
+        reading_items,
+    };
+
+    template.into_response()
+}
+
+pub async fn clear_reading_history_web(
+    State(state): State<AppState>,
+    session_auth: SessionAuth,
+) -> Response {
+    let user = match session_auth.user {
+        Some(u) => u,
+        None => return Redirect::to("/login").into_response(),
+    };
+
+    let _ = reading_progress_service::clear_user_reading_history(&state, user.id).await;
+    Redirect::to("/profile").into_response()
 }

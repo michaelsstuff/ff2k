@@ -46,10 +46,25 @@ async fn main() -> anyhow::Result<()> {
         .allow_methods(Any)
         .allow_headers(Any);
 
-    let app = routes::create_router(state)
+    let app = routes::create_router(state.clone())
         .layer(TraceLayer::new_for_http())
         .layer(CompressionLayer::new())
         .layer(cors);
+
+    // Spawn background task for bulk-flushing dirty reading progress from Redis to PostgreSQL
+    let flush_state = state.clone();
+    let flusher_handle = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(5));
+        loop {
+            interval.tick().await;
+            if let Err(e) =
+                services::reading_progress_service::flush_dirty_progress_batch(&flush_state, 500)
+                    .await
+            {
+                tracing::warn!("Periodic progress flush error: {:?}", e);
+            }
+        }
+    });
 
     let bind_addr = format!("{}:{}", config.server_host, config.server_port);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
@@ -58,6 +73,10 @@ async fn main() -> anyhow::Result<()> {
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
+
+    flusher_handle.abort();
+    let _ = services::reading_progress_service::flush_dirty_progress_batch(&state, 5000).await;
+    tracing::info!("Final reading progress flush completed.");
 
     Ok(())
 }

@@ -46,6 +46,9 @@ pub struct User {
     pub bio: Option<String>,
     pub avatar_url: Option<String>,
     pub likes_list_public: bool,
+    pub reading_history_enabled: bool,
+    pub reading_list_public: bool,
+    pub reading_speed_wpm: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

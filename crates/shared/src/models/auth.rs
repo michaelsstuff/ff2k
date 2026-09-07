@@ -78,4 +78,7 @@ pub struct UpdatePreferencesRequest {
     pub adult_content_enabled: Option<bool>,
     pub bio: Option<String>,
     pub avatar_url: Option<String>,
+    pub reading_history_enabled: Option<bool>,
+    pub reading_list_public: Option<bool>,
+    pub reading_speed_wpm: Option<i32>,
 }
