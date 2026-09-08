@@ -73,6 +73,31 @@ We use a modified Git Flow tailored for alpha/pre-production and automated SemVe
    cargo run --bin worker
    ```
 
+### 2.3 Test Accounts & Seed Credentials
+
+When developing or testing locally, you can populate or reset the database with comprehensive mock data (including realistic community users, multi-chapter works across fandoms, tags, reading history, and bookmarks):
+
+```bash
+cargo run --bin seed
+```
+
+> **Note**: All seeded test accounts share the universal local development password: **`Password123!`**. This data is strictly for local development and testing.
+
+#### Quick-Access QA Accounts:
+| Username | Role | Email | 18+ Age Verified | Purpose & Capabilities |
+| :--- | :--- | :--- | :--- | :--- |
+| **`admin1`** | **Admin** | `admin1@example.com` | **Yes (18+)** | System administration, `/admin/dashboard`, `/moderator/dashboard`, Author Studio. |
+| **`mod1`** | **Moderator** | `mod1@example.com` | **Yes (18+)** | Content moderation, reports triage `/moderator/dashboard`, Author Studio. |
+| **`author1`** | **Author** | `author1@example.com` | **Yes (18+)** | Author Studio (`/author/dashboard`), multi-chapter publishing, drafts. |
+| **`reader1`** | **Reader** | `reader1@example.com` | **Yes (18+)** | Adult reader (full access to Mature & Explicit content), reading shelf, favorites. |
+| **`reader2`** | **Reader** | `reader2@example.com` | **No (<18)** | Teen reader (General/Teen works only; 18+ adult content locked by age gate). |
+
+#### Community Dataset Accounts:
+The seed dataset also includes realistic internet accounts:
+- **Staff**: `cyber_warden` (Admin), `starlight_mod` (Moderator), `astral_watcher` (Moderator)
+- **Authors**: `cosmic_scribe`, `velvet_chronicles`, `shadow_weaver`, `pixel_quill`, `quantum_spark`, `midnight_ink`
+- **Readers**: `nebula_drifter`, `caffeine_and_fics`, `paper_lanterns`, `crypto_reader`, `velvet_skies`, `silent_archivist` (18+ verified) alongside `aurora_voyager`, `retro_glitch`, `lunar_echo`, `solar_flare99` (under-18 accounts).
+
 ---
 
 ## 3. Commit Message Standards (Conventional Commits 1.0.0)
