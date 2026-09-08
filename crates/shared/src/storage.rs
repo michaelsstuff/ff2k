@@ -99,4 +99,65 @@ impl BlobStorageClient {
         String::from_utf8(bytes.to_vec())
             .map_err(|e| AppError::StorageError(format!("Invalid UTF-8 payload: {}", e)))
     }
+
+    pub async fn upload_export(
+        &self,
+        key: &str,
+        content_type: &str,
+        data: Vec<u8>,
+    ) -> AppResult<String> {
+        self.client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .body(ByteStream::from(data))
+            .content_type(content_type)
+            .send()
+            .await
+            .map_err(|e| AppError::StorageError(e.to_string()))?;
+
+        Ok(key.to_string())
+    }
+
+    pub async fn fetch_export(&self, key: &str) -> AppResult<Vec<u8>> {
+        let response = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+            .map_err(|e| AppError::StorageError(e.to_string()))?;
+
+        let bytes = response
+            .body
+            .collect()
+            .await
+            .map_err(|e| AppError::StorageError(e.to_string()))?
+            .into_bytes();
+
+        Ok(bytes.to_vec())
+    }
+
+    pub async fn export_exists(&self, key: &str) -> AppResult<bool> {
+        match self
+            .client
+            .head_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+        {
+            Ok(_) => Ok(true),
+            Err(e) => {
+                let service_err = e.into_service_error();
+                if service_err.is_not_found() {
+                    Ok(false)
+                } else {
+                    // MinIO/S3 sometimes returns generic error on 404
+                    Ok(false)
+                }
+            }
+        }
+    }
 }

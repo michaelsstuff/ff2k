@@ -3,6 +3,7 @@ pub mod content;
 pub mod crypto;
 pub mod db;
 pub mod errors;
+pub mod export;
 pub mod fingerprint;
 pub mod models;
 pub mod queue;

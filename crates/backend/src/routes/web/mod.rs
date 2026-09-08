@@ -74,6 +74,19 @@ pub fn router() -> Router<AppState> {
         .route("/works", get(works_web::list_works_web))
         .route("/works/:slug", get(works_web::get_work_web))
         .route(
+            "/works/:slug/export/epub",
+            get(works_web::download_epub_web),
+        )
+        .route("/works/:slug/export/pdf", get(works_web::download_pdf_web))
+        .route(
+            "/works/:slug/export/:format/generate",
+            post(works_web::generate_export_web),
+        )
+        .route(
+            "/works/:slug/export-status",
+            get(works_web::get_export_status_web),
+        )
+        .route(
             "/works/:slug/like-button",
             get(works_web::get_like_button_web),
         )

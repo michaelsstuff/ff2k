@@ -28,5 +28,6 @@ validator = { workspace = true }
 ammonia = { workspace = true }
 aws-sdk-s3 = { workspace = true }
 aws-config = { workspace = true }
+zip = { workspace = true }
 
 

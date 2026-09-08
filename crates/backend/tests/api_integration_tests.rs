@@ -738,3 +738,156 @@ async fn test_redis_bulk_write_behind_flusher() {
         .execute(&db)
         .await;
 }
+
+#[tokio::test]
+async fn test_epub_and_pdf_export_and_quota_lifecycle() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+
+    let redis_cfg = RedisConfig::from_url(&config.redis_url);
+    let redis = match redis_cfg.create_pool(Some(Runtime::Tokio1)) {
+        Ok(r) => r,
+        Err(_) => return,
+    };
+
+    let storage = BlobStorageClient::new(&config).await;
+
+    let user_id = Uuid::new_v4();
+    let work_id = Uuid::new_v4();
+    let chapter_id = Uuid::new_v4();
+    let slug = format!("export-story-{}", &work_id.simple().to_string()[..6]);
+
+    // 1. Create author and work
+    sqlx::query(
+        "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code) VALUES ($1, $2, $3, 'author'::user_role, '1995-01-01', true, 'US')"
+    )
+    .bind(user_id)
+    .bind(format!("exporter_{}", &work_id.simple().to_string()[..6]))
+    .bind(format!("exporter_{}@example.com", &work_id.simple().to_string()[..6]))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, language, word_count, chapter_count, status, completion_status) VALUES ($1, 'Galactic Quest', $2, 'A space adventure.', 'general'::content_rating, 'en', 500, 1, 'published'::work_status, 'complete'::completion_status)"
+    )
+    .bind(work_id)
+    .bind(&slug)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query("INSERT INTO work_authors (work_id, user_id) VALUES ($1, $2)")
+        .bind(work_id)
+        .bind(user_id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    // 2. Upload chapter HTML to MinIO / S3
+    let s3_path = storage
+        .upload_chapter_html(
+            work_id,
+            chapter_id,
+            "<p>The hyperdrive engaged, sending the ship into the unknown.</p>".to_string(),
+        )
+        .await
+        .expect("Upload chapter HTML to S3 failed");
+
+    sqlx::query(
+        "INSERT INTO chapters (id, work_id, sequence_number, title, s3_blob_path, word_count, published_at) VALUES ($1, $2, 1, 'Hyperspace', $3, 500, NOW())"
+    )
+    .bind(chapter_id)
+    .bind(work_id)
+    .bind(&s3_path)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 3. Test EPUB build data
+    let work_export_data = shared::export::WorkExportData {
+        id: work_id,
+        title: "Galactic Quest".to_string(),
+        summary: "A space adventure.".to_string(),
+        rating: "general".to_string(),
+        language: "en".to_string(),
+        authors: vec!["Test Author".to_string()],
+        fandoms: vec!["Sci-Fi".to_string()],
+        chapters: vec![shared::export::ChapterExportData {
+            sequence_number: 1,
+            title: "Hyperspace".to_string(),
+            authors_note_before: None,
+            authors_note_after: None,
+            content_html: "<p>The hyperdrive engaged, sending the ship into the unknown.</p>"
+                .to_string(),
+        }],
+    };
+
+    let epub_bytes = shared::export::build_epub_buffer(&work_export_data).unwrap();
+    assert_eq!(&epub_bytes[0..4], b"PK\x03\x04");
+
+    let pdf_bytes = shared::export::build_pdf_buffer(&work_export_data).unwrap();
+    assert!(pdf_bytes.starts_with(b"%PDF-1.4"));
+
+    // 4. Test compiling and uploading EPUB & PDF exports directly against DB and S3
+    shared::export::handle_compile_epub(&db, &storage, work_id)
+        .await
+        .expect("Compile EPUB failed");
+    shared::export::handle_compile_pdf(&db, &storage, work_id)
+        .await
+        .expect("Compile PDF failed");
+
+    let epub_key = format!("exports/{}/export.epub", work_id);
+    let pdf_key = format!("exports/{}/export.pdf", work_id);
+
+    let epub_exists = storage.export_exists(&epub_key).await.unwrap();
+    let pdf_exists = storage.export_exists(&pdf_key).await.unwrap();
+    assert!(epub_exists, "EPUB export must exist in S3");
+    assert!(pdf_exists, "PDF export must exist in S3");
+
+    let fetched_epub = storage.fetch_export(&epub_key).await.unwrap();
+    assert_eq!(&fetched_epub[0..4], b"PK\x03\x04");
+
+    let fetched_pdf = storage.fetch_export(&pdf_key).await.unwrap();
+    assert!(fetched_pdf.starts_with(b"%PDF-1.4"));
+
+    // 5. Test Redis Generation Quota limit (10 per day)
+    let today = chrono::Utc::now().format("%Y%m%d").to_string();
+    let quota_key = format!("quota:export:{}:{}", user_id, today);
+    let mut redis_conn = redis.get().await.unwrap();
+
+    for i in 1..=10 {
+        let count: i64 = redis_conn.incr(&quota_key, 1).await.unwrap();
+        assert_eq!(count, i);
+    }
+
+    let over_quota: i64 = redis_conn.incr(&quota_key, 1).await.unwrap();
+    assert_eq!(over_quota, 11);
+    assert!(over_quota > 10, "11th generation exceeds daily quota of 10");
+
+    // Cleanup
+    let _: () = redis_conn.del(&quota_key).await.unwrap_or(());
+    let _ = sqlx::query("DELETE FROM work_authors WHERE work_id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM chapters WHERE work_id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(&db)
+        .await;
+}

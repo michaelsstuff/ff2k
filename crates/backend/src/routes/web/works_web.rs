@@ -11,15 +11,25 @@ use crate::{
 use askama::Template;
 use askama_axum::IntoResponse;
 use axum::{
-    extract::{Path, State},
-    http::StatusCode,
-    response::Response,
+    body::Body,
+    extract::{Path, Query, State},
+    http::{header, StatusCode},
+    response::{Redirect, Response},
 };
-use shared::models::{
-    calculate_reading_time_minutes, format_reading_time, Chapter, ContentRating, Work,
-    WorkProgressResponse,
+use serde::Deserialize;
+use shared::{
+    models::{
+        calculate_reading_time_minutes, format_reading_time, Chapter, ContentRating, Work,
+        WorkProgressResponse,
+    },
+    queue::BackgroundJob,
 };
 use uuid::Uuid;
+
+#[derive(Debug, Deserialize)]
+pub struct WorkDetailQuery {
+    pub export_queued: Option<String>,
+}
 
 #[derive(Template)]
 #[template(path = "works/list.html")]
@@ -33,12 +43,26 @@ pub struct WorksListTemplate {
 #[template(path = "works/detail.html")]
 pub struct WorkDetailTemplate {
     pub current_username: String,
+    pub is_logged_in: bool,
     pub work: WorkFullMetadata,
     pub rating_str: String,
     pub rating_class: String,
     pub chapters: Vec<ChapterItem>,
     pub reading_progress: Option<WorkProgressResponse>,
     pub total_reading_time_formatted: String,
+    pub epub_available: bool,
+    pub pdf_available: bool,
+    pub export_message: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "works/export_buttons.html")]
+pub struct ExportButtonsTemplate {
+    pub is_logged_in: bool,
+    pub work_slug: String,
+    pub epub_available: bool,
+    pub pdf_available: bool,
+    pub message: Option<String>,
 }
 
 pub struct ChapterItem {
@@ -155,6 +179,7 @@ pub async fn list_works_web(
 pub async fn get_work_web(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    Query(query): Query<WorkDetailQuery>,
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
@@ -246,14 +271,323 @@ pub async fn get_work_web(
     let total_reading_time_formatted =
         format_reading_time(calculate_reading_time_minutes(work.word_count, wpm));
 
+    let is_logged_in = session_auth.user.is_some();
+    let epub_key = format!("exports/{}/export.epub", work.id);
+    let pdf_key = format!("exports/{}/export.pdf", work.id);
+
+    let epub_available = if is_logged_in {
+        state
+            .storage()
+            .export_exists(&epub_key)
+            .await
+            .unwrap_or(false)
+    } else {
+        false
+    };
+
+    let pdf_available = if is_logged_in {
+        state
+            .storage()
+            .export_exists(&pdf_key)
+            .await
+            .unwrap_or(false)
+    } else {
+        false
+    };
+
+    let export_message = match query.export_queued.as_deref() {
+        Some("epub") => {
+            Some("⏳ EPUB generation started! Refresh in a moment to download.".to_string())
+        }
+        Some("pdf") => {
+            Some("⏳ PDF generation started! Refresh in a moment to download.".to_string())
+        }
+        _ => None,
+    };
+
     let template = WorkDetailTemplate {
         current_username,
+        is_logged_in,
         work: meta,
         rating_str: work.rating.display_name().to_string(),
         rating_class: work.rating.css_class().to_string(),
         chapters: chapter_items,
         reading_progress,
         total_reading_time_formatted,
+        epub_available,
+        pdf_available,
+        export_message,
+    };
+
+    template.into_response()
+}
+
+const DAILY_EXPORT_GENERATION_QUOTA: i64 = 10;
+
+async fn check_and_increment_export_quota(state: &AppState, user_id: Uuid) -> Result<(), String> {
+    let today = chrono::Utc::now().format("%Y%m%d").to_string();
+    let redis_key = format!("quota:export:{}:{}", user_id, today);
+
+    let mut conn = state
+        .redis()
+        .get()
+        .await
+        .map_err(|e| format!("Redis connection error: {}", e))?;
+
+    let count: i64 = deadpool_redis::redis::cmd("INCR")
+        .arg(&redis_key)
+        .query_async(&mut conn)
+        .await
+        .map_err(|e| format!("Redis error: {}", e))?;
+
+    if count == 1 {
+        let _: () = deadpool_redis::redis::cmd("EXPIRE")
+            .arg(&redis_key)
+            .arg(86400)
+            .query_async(&mut conn)
+            .await
+            .unwrap_or(());
+    }
+
+    if count > DAILY_EXPORT_GENERATION_QUOTA {
+        return Err(format!(
+            "Daily export generation quota limit reached ({}/day). Please try again tomorrow.",
+            DAILY_EXPORT_GENERATION_QUOTA
+        ));
+    }
+
+    Ok(())
+}
+
+pub async fn download_epub_web(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    session_auth: SessionAuth,
+    age_ctx: AgeGateContext,
+) -> Response {
+    let user = match session_auth.user {
+        Some(u) => u,
+        None => return Redirect::to("/login").into_response(),
+    };
+
+    let work = match work_service::fetch_work_by_slug(&state, &slug).await {
+        Ok(w) => w,
+        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+    };
+
+    if work.rating.is_adult() && !age_ctx.is_adult_verified {
+        return render_html_error(
+            StatusCode::FORBIDDEN,
+            "Age verification is required to download this adult content.".to_string(),
+        );
+    }
+
+    let key = format!("exports/{}/export.epub", work.id);
+    let exists = state.storage().export_exists(&key).await.unwrap_or(false);
+
+    if exists {
+        match state.storage().fetch_export(&key).await {
+            Ok(bytes) => (
+                [
+                    (header::CONTENT_TYPE, "application/epub+zip"),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        &format!("attachment; filename=\"{}.epub\"", work.slug),
+                    ),
+                    (header::CACHE_CONTROL, "private, no-cache"),
+                ],
+                Body::from(bytes),
+            )
+                .into_response(),
+            Err(e) => render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        }
+    } else {
+        if let Err(quota_err) = check_and_increment_export_quota(&state, user.id).await {
+            return render_html_error(StatusCode::TOO_MANY_REQUESTS, quota_err);
+        }
+
+        let _ = state
+            .dispatcher()
+            .dispatch(BackgroundJob::CompileEpub { work_id: work.id })
+            .await;
+
+        Redirect::to(&format!("/works/{}?export_queued=epub", work.slug)).into_response()
+    }
+}
+
+pub async fn download_pdf_web(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    session_auth: SessionAuth,
+    age_ctx: AgeGateContext,
+) -> Response {
+    let user = match session_auth.user {
+        Some(u) => u,
+        None => return Redirect::to("/login").into_response(),
+    };
+
+    let work = match work_service::fetch_work_by_slug(&state, &slug).await {
+        Ok(w) => w,
+        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+    };
+
+    if work.rating.is_adult() && !age_ctx.is_adult_verified {
+        return render_html_error(
+            StatusCode::FORBIDDEN,
+            "Age verification is required to download this adult content.".to_string(),
+        );
+    }
+
+    let key = format!("exports/{}/export.pdf", work.id);
+    let exists = state.storage().export_exists(&key).await.unwrap_or(false);
+
+    if exists {
+        match state.storage().fetch_export(&key).await {
+            Ok(bytes) => (
+                [
+                    (header::CONTENT_TYPE, "application/pdf"),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        &format!("attachment; filename=\"{}.pdf\"", work.slug),
+                    ),
+                    (header::CACHE_CONTROL, "private, no-cache"),
+                ],
+                Body::from(bytes),
+            )
+                .into_response(),
+            Err(e) => render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        }
+    } else {
+        if let Err(quota_err) = check_and_increment_export_quota(&state, user.id).await {
+            return render_html_error(StatusCode::TOO_MANY_REQUESTS, quota_err);
+        }
+
+        let _ = state
+            .dispatcher()
+            .dispatch(BackgroundJob::CompilePdf { work_id: work.id })
+            .await;
+
+        Redirect::to(&format!("/works/{}?export_queued=pdf", work.slug)).into_response()
+    }
+}
+
+pub async fn generate_export_web(
+    State(state): State<AppState>,
+    Path((slug, format_type)): Path<(String, String)>,
+    session_auth: SessionAuth,
+    age_ctx: AgeGateContext,
+) -> Response {
+    let user = match session_auth.user {
+        Some(u) => u,
+        None => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                "Please log in to generate e-books.",
+            )
+                .into_response()
+        }
+    };
+
+    let work = match work_service::fetch_work_by_slug(&state, &slug).await {
+        Ok(w) => w,
+        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+    };
+
+    if work.rating.is_adult() && !age_ctx.is_adult_verified {
+        return render_html_error(
+            StatusCode::FORBIDDEN,
+            "Age verification is required to generate exports for adult content.".to_string(),
+        );
+    }
+
+    let is_epub = format_type.to_lowercase() == "epub";
+    let is_pdf = format_type.to_lowercase() == "pdf";
+
+    if !is_epub && !is_pdf {
+        return (StatusCode::BAD_REQUEST, "Unsupported export format").into_response();
+    }
+
+    if let Err(quota_err) = check_and_increment_export_quota(&state, user.id).await {
+        return render_html_error(StatusCode::TOO_MANY_REQUESTS, quota_err);
+    }
+
+    if is_epub {
+        let _ = state
+            .dispatcher()
+            .dispatch(BackgroundJob::CompileEpub { work_id: work.id })
+            .await;
+    } else {
+        let _ = state
+            .dispatcher()
+            .dispatch(BackgroundJob::CompilePdf { work_id: work.id })
+            .await;
+    }
+
+    let epub_key = format!("exports/{}/export.epub", work.id);
+    let pdf_key = format!("exports/{}/export.pdf", work.id);
+    let epub_available = state
+        .storage()
+        .export_exists(&epub_key)
+        .await
+        .unwrap_or(false);
+    let pdf_available = state
+        .storage()
+        .export_exists(&pdf_key)
+        .await
+        .unwrap_or(false);
+
+    let template = ExportButtonsTemplate {
+        is_logged_in: true,
+        work_slug: work.slug,
+        epub_available,
+        pdf_available,
+        message: Some(format!(
+            "⏳ {} generation started! Check back or refresh in a few seconds to download.",
+            format_type.to_uppercase()
+        )),
+    };
+
+    template.into_response()
+}
+
+pub async fn get_export_status_web(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    session_auth: SessionAuth,
+) -> Response {
+    let is_logged_in = session_auth.user.is_some();
+    let work = match work_service::fetch_work_by_slug(&state, &slug).await {
+        Ok(w) => w,
+        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+    };
+
+    let epub_key = format!("exports/{}/export.epub", work.id);
+    let pdf_key = format!("exports/{}/export.pdf", work.id);
+    let epub_available = if is_logged_in {
+        state
+            .storage()
+            .export_exists(&epub_key)
+            .await
+            .unwrap_or(false)
+    } else {
+        false
+    };
+    let pdf_available = if is_logged_in {
+        state
+            .storage()
+            .export_exists(&pdf_key)
+            .await
+            .unwrap_or(false)
+    } else {
+        false
+    };
+
+    let template = ExportButtonsTemplate {
+        is_logged_in,
+        work_slug: work.slug,
+        epub_available,
+        pdf_available,
+        message: None,
     };
 
     template.into_response()

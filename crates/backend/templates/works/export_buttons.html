@@ -1,0 +1,31 @@
+<div id="export-container" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+    {% if !is_logged_in %}
+    <div style="background-color: var(--bg-color); border: 1px dashed var(--border-color); border-radius: 6px; padding: 0.75rem 1rem; font-size: 0.9rem; color: var(--text-muted); width: 100%;">
+        📖 <strong>Want to read offline?</strong> <a href="/login" style="color: var(--primary-light); text-decoration: underline;">Log in</a> or <a href="/register" style="color: var(--primary-light); text-decoration: underline;">create a free account</a> to download EPUB &amp; PDF e-books.
+    </div>
+    {% else %}
+        {% if epub_available %}
+        <a href="/works/{{ work_slug }}/export/epub" class="badge" style="background-color: #065f46; color: #a7f3d0; padding: 0.5rem 1rem; text-decoration: none; font-weight: 500;">
+            📥 Download EPUB
+        </a>
+        {% else %}
+        <button hx-post="/works/{{ work_slug }}/export/epub/generate" hx-target="#export-container" hx-swap="outerHTML" class="badge" style="background-color: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-color); padding: 0.5rem 1rem; cursor: pointer; font-weight: 500;">
+            ⚡ Generate EPUB
+        </button>
+        {% endif %}
+
+        {% if pdf_available %}
+        <a href="/works/{{ work_slug }}/export/pdf" class="badge" style="background-color: #1e3a8a; color: #bfdbfe; padding: 0.5rem 1rem; text-decoration: none; font-weight: 500;">
+            📥 Download PDF
+        </a>
+        {% else %}
+        <button hx-post="/works/{{ work_slug }}/export/pdf/generate" hx-target="#export-container" hx-swap="outerHTML" class="badge" style="background-color: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-color); padding: 0.5rem 1rem; cursor: pointer; font-weight: 500;">
+            ⚡ Generate PDF
+        </button>
+        {% endif %}
+
+        {% if let Some(msg) = message %}
+        <span style="font-size: 0.85rem; color: #38bdf8;">{{ msg }}</span>
+        {% endif %}
+    {% endif %}
+</div>

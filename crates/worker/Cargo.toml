@@ -21,3 +21,4 @@ dotenvy = { workspace = true }
 aws-sdk-s3 = { workspace = true }
 aws-config = { workspace = true }
 reqwest = { workspace = true }
+zip = { workspace = true }

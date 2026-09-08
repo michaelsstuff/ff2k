@@ -127,6 +127,9 @@ async fn poll_and_execute_job(
         BackgroundJob::CompileEpub { work_id } => {
             handlers::export::handle_compile_epub(db, storage, work_id).await?;
         }
+        BackgroundJob::CompilePdf { work_id } => {
+            handlers::export::handle_compile_pdf(db, storage, work_id).await?;
+        }
         BackgroundJob::CheckAbandonedWorks => {
             handlers::abandonment::handle_check_abandoned_works(db).await?;
         }

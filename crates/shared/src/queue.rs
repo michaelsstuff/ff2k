@@ -20,6 +20,9 @@ pub enum BackgroundJob {
     CompileEpub {
         work_id: Uuid,
     },
+    CompilePdf {
+        work_id: Uuid,
+    },
     CheckAbandonedWorks,
 }
 
