@@ -52,25 +52,24 @@ We use a modified Git Flow tailored for alpha/pre-production and automated SemVe
    cp .env.example .env
    ```
 
-4. **Start infrastructure services (PostgreSQL, Redis, MinIO):**
+4. **Start all services with a single command (Full Stack in Docker):**
    ```bash
-   docker-compose up -d
+   docker compose up --build
    ```
+   *This starts PostgreSQL, Redis, MinIO, the Axum Backend monolith (with auto-migrations on port 3000), and the Background Worker daemon.*
 
-5. **Run database migrations and seed default data:**
+   *Alternatively, if developing locally with Cargo:*
    ```bash
+   # 1. Start infrastructure services only
+   docker compose up -d postgres redis minio
+
+   # 2. (Optional) Run test seed data
    cargo run --bin seed
-   ```
 
-6. **Start the Axum Web Server / REST API:**
-   ```bash
+   # 3. Start Backend server
    cargo run --bin backend
-   # Server listens on http://localhost:3000
-   # Swagger UI available at http://localhost:3000/docs
-   ```
 
-7. **Start the Background Worker Daemon (in a separate terminal):**
-   ```bash
+   # 4. Start Worker daemon (in a separate terminal)
    cargo run --bin worker
    ```
 

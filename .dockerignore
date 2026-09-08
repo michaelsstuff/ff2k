@@ -1,0 +1,11 @@
+target/
+.git
+.gitignore
+.githooks
+.vscode
+.env
+.env.example
+README.md
+CONTRIBUTING.md
+SECURITY.md
+cliff.toml
