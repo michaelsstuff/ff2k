@@ -461,11 +461,17 @@ pub async fn generate_export_web(
     let user = match session_auth.user {
         Some(u) => u,
         None => {
-            return (
-                StatusCode::UNAUTHORIZED,
-                "Please log in to generate e-books.",
-            )
-                .into_response()
+            return ExportButtonsTemplate {
+                is_logged_in: false,
+                work_slug: slug,
+                epub_available: false,
+                pdf_available: false,
+                is_generating: false,
+                poll_epub: false,
+                poll_pdf: false,
+                message: Some("⚠️ Please log in to generate e-books.".to_string()),
+            }
+            .into_response()
         }
     };
 
@@ -473,36 +479,6 @@ pub async fn generate_export_web(
         Ok(w) => w,
         Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
     };
-
-    if work.rating.is_adult() && !age_ctx.is_adult_verified {
-        return render_html_error(
-            StatusCode::FORBIDDEN,
-            "Age verification is required to generate exports for adult content.".to_string(),
-        );
-    }
-
-    let is_epub = format_type.to_lowercase() == "epub";
-    let is_pdf = format_type.to_lowercase() == "pdf";
-
-    if !is_epub && !is_pdf {
-        return (StatusCode::BAD_REQUEST, "Unsupported export format").into_response();
-    }
-
-    if let Err(quota_err) = check_and_increment_export_quota(&state, user.id).await {
-        return render_html_error(StatusCode::TOO_MANY_REQUESTS, quota_err);
-    }
-
-    if is_epub {
-        let _ = state
-            .dispatcher()
-            .dispatch(BackgroundJob::CompileEpub { work_id: work.id })
-            .await;
-    } else {
-        let _ = state
-            .dispatcher()
-            .dispatch(BackgroundJob::CompilePdf { work_id: work.id })
-            .await;
-    }
 
     let epub_key = format!("exports/{}/export.epub", work.id);
     let pdf_key = format!("exports/{}/export.pdf", work.id);
@@ -516,6 +492,56 @@ pub async fn generate_export_web(
         .export_exists(&pdf_key)
         .await
         .unwrap_or(false);
+
+    if work.rating.is_adult() && !age_ctx.is_adult_verified {
+        return ExportButtonsTemplate {
+            is_logged_in: true,
+            work_slug: work.slug,
+            epub_available,
+            pdf_available,
+            is_generating: false,
+            poll_epub: false,
+            poll_pdf: false,
+            message: Some(
+                "⚠️ Age verification is required to generate exports for adult content."
+                    .to_string(),
+            ),
+        }
+        .into_response();
+    }
+
+    let is_epub = format_type.to_lowercase() == "epub";
+    let is_pdf = format_type.to_lowercase() == "pdf";
+
+    if !is_epub && !is_pdf {
+        return (StatusCode::BAD_REQUEST, "Unsupported export format").into_response();
+    }
+
+    if let Err(quota_err) = check_and_increment_export_quota(&state, user.id).await {
+        return ExportButtonsTemplate {
+            is_logged_in: true,
+            work_slug: work.slug,
+            epub_available,
+            pdf_available,
+            is_generating: false,
+            poll_epub: false,
+            poll_pdf: false,
+            message: Some(format!("⚠️ {}", quota_err)),
+        }
+        .into_response();
+    }
+
+    if is_epub {
+        let _ = state
+            .dispatcher()
+            .dispatch(BackgroundJob::CompileEpub { work_id: work.id })
+            .await;
+    } else {
+        let _ = state
+            .dispatcher()
+            .dispatch(BackgroundJob::CompilePdf { work_id: work.id })
+            .await;
+    }
 
     let poll_epub = is_epub;
     let poll_pdf = is_pdf;

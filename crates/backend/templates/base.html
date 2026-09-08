@@ -279,5 +279,12 @@
             <a href="/age-de.xml">Age Classification (age-de.xml)</a>
         </p>
     </footer>
+
+    <script>
+        document.body.addEventListener('htmx:responseError', function(evt) {
+            let status = evt.detail.xhr ? evt.detail.xhr.status : 'Error';
+            console.warn('HTMX Response Error:', status);
+        });
+    </script>
 </body>
 </html>
