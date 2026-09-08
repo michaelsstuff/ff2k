@@ -12,7 +12,7 @@ YELLOW='\033[1;33m'
 BOLD='\033[1m'
 NC='\033[0m' # No Color
 
-echo -e "${BOLD}Running pre-commit checks: cargo fmt --all -- --check...${NC}"
+echo -e "${BOLD}Running pre-commit formatting check: cargo fmt --all -- --check...${NC}"
 
 if ! cargo fmt --all -- --check; then
     echo -e "\n${RED}${BOLD}❌ Rust formatting check failed!${NC}"
@@ -22,5 +22,13 @@ if ! cargo fmt --all -- --check; then
     exit 1
 fi
 
-echo -e "${GREEN}✅ Code formatting is clean!${NC}\n"
+echo -e "${BOLD}Running pre-commit linter: cargo clippy --workspace --all-targets -- -D warnings...${NC}"
+
+if ! cargo clippy --workspace --all-targets -- -D warnings; then
+    echo -e "\n${RED}${BOLD}❌ Clippy lint checks failed!${NC}"
+    echo -e "${YELLOW}Please fix the clippy warnings above before committing.${NC}\n"
+    exit 1
+fi
+
+echo -e "${GREEN}✅ Code formatting and linter checks passed!${NC}\n"
 exit 0
