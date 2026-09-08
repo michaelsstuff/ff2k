@@ -192,14 +192,11 @@
             <a href="/works/{{ work_slug }}/chapters/{{ chapter.sequence_number - 1 }}" class="badge" style="padding: 0.5rem 1rem; text-decoration: none;">&larr; Previous Chapter</a>
             {% endif %}
         </div>
-        <div>
-            <a href="/works/{{ work_slug }}" class="badge" style="padding: 0.5rem 1rem; text-decoration: none;">Work Index</a>
-        </div>
-        <div>
+        <div style="margin-left: auto;">
             {% if chapter.sequence_number < total_chapters %}
             <a href="/works/{{ work_slug }}/chapters/{{ chapter.sequence_number + 1 }}" @click="syncProgress(true)" class="badge" style="padding: 0.5rem 1rem; text-decoration: none; background-color: var(--primary); color: white;">Next Chapter &rarr;</a>
             {% else %}
-            <button @click="syncProgress(true)" class="btn" style="padding: 0.4rem 0.9rem; font-size: 0.85rem;">✓ Completed Story</button>
+            <button @click="syncProgress(true)" class="badge" style="padding: 0.5rem 1rem; background-color: #065f46; color: #a7f3d0; border: none; cursor: pointer; font-size: 0.85rem; font-weight: 600;">✓ Completed Story</button>
             {% endif %}
         </div>
     </div>
