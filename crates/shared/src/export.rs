@@ -477,13 +477,11 @@ h1, h2, h3, h4, .work-title, .chapter-title {
         escape_xml(&data.title)
     ));
     ncx.push_str("    <navPoint id=\"navPoint-1\" playOrder=\"1\"><navLabel><text>Cover &amp; Info</text></navLabel><content src=\"title.xhtml\"/></navPoint>\n");
-    let mut play_order = 2;
-    for ch in &data.chapters {
+    for (play_order, ch) in (2..).zip(&data.chapters) {
         ncx.push_str(&format!(
             "    <navPoint id=\"navPoint-{}\" playOrder=\"{}\"><navLabel><text>Chapter {}: {}</text></navLabel><content src=\"chapter_{}.xhtml\"/></navPoint>\n",
             play_order, play_order, ch.sequence_number, escape_xml(&ch.title), ch.sequence_number
         ));
-        play_order += 1;
     }
     ncx.push_str("  </navMap>\n</ncx>\n");
     zip.write_all(ncx.as_bytes())?;
