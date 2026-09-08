@@ -126,9 +126,10 @@ pub async fn record_chapter_progress_buffered(
         .sadd(REDIS_DIRTY_PROGRESS_SET, dirty_key_val)
         .await
         .unwrap_or(());
-    if is_completed && chapter_id.is_some() {
-        let _ = sqlx::query(
-            r#"
+    if is_completed {
+        if let Some(chapter_id) = chapter_id {
+            let _ = sqlx::query(
+                r#"
             INSERT INTO user_chapter_progress (user_id, work_id, chapter_id, sequence_number, progress_percent, is_completed, time_spent_seconds, last_read_at)
             VALUES ($1, $2, $3, $4, 100.0, TRUE, $5, NOW())
             ON CONFLICT (user_id, chapter_id) DO UPDATE SET
@@ -137,14 +138,15 @@ pub async fn record_chapter_progress_buffered(
                 time_spent_seconds = user_chapter_progress.time_spent_seconds + EXCLUDED.time_spent_seconds,
                 last_read_at = NOW()
             "#
-        )
-        .bind(user.id)
-        .bind(work_id)
-        .bind(chapter_id.unwrap())
-        .bind(sequence_number)
-        .bind(time_spent)
-        .execute(state.db())
-        .await;
+            )
+            .bind(user.id)
+            .bind(work_id)
+            .bind(chapter_id)
+            .bind(sequence_number)
+            .bind(time_spent)
+            .execute(state.db())
+            .await;
+        }
     }
 
     let wpm = user.reading_speed_wpm.max(50);
