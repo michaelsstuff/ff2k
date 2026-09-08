@@ -1,4 +1,11 @@
-<div id="export-container" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+<div id="export-container" 
+     style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;"
+     {% if is_generating %}
+     hx-get="/works/{{ work_slug }}/export-status?poll_epub={{ poll_epub }}&poll_pdf={{ poll_pdf }}"
+     hx-trigger="every 1500ms"
+     hx-target="#export-container"
+     hx-swap="outerHTML"
+     {% endif %}>
     {% if !is_logged_in %}
     <div style="background-color: var(--bg-color); border: 1px dashed var(--border-color); border-radius: 6px; padding: 0.75rem 1rem; font-size: 0.9rem; color: var(--text-muted); width: 100%;">
         📖 <strong>Want to read offline?</strong> <a href="/login" style="color: var(--primary-light); text-decoration: underline;">Log in</a> or <a href="/register" style="color: var(--primary-light); text-decoration: underline;">create a free account</a> to download EPUB &amp; PDF e-books.
@@ -25,7 +32,8 @@
         {% endif %}
 
         {% if let Some(msg) = message %}
-        <span style="font-size: 0.85rem; color: #38bdf8;">{{ msg }}</span>
+        <span style="font-size: 0.85rem; color: #38bdf8; font-weight: 500;">{{ msg }}</span>
         {% endif %}
     {% endif %}
 </div>
+

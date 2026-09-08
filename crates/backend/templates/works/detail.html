@@ -149,7 +149,14 @@
             <span style="font-size: 0.8rem; color: var(--text-muted);">Available for offline reading on any e-reader or device</span>
             {% endif %}
         </div>
-        <div id="export-container" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+        <div id="export-container" 
+             style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;"
+             {% if is_generating %}
+             hx-get="/works/{{ work.slug }}/export-status?poll_epub=true&poll_pdf=true"
+             hx-trigger="every 1500ms"
+             hx-target="#export-container"
+             hx-swap="outerHTML"
+             {% endif %}>
             {% if !is_logged_in %}
             <div style="font-size: 0.9rem; color: var(--text-muted); width: 100%;">
                 📖 <strong>Want to read offline?</strong> <a href="/login" style="color: var(--primary-light); text-decoration: underline;">Log in</a> or <a href="/register" style="color: var(--primary-light); text-decoration: underline;">create a free account</a> to download EPUB &amp; PDF e-books.

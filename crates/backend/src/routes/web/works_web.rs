@@ -52,6 +52,7 @@ pub struct WorkDetailTemplate {
     pub total_reading_time_formatted: String,
     pub epub_available: bool,
     pub pdf_available: bool,
+    pub is_generating: bool,
     pub export_message: Option<String>,
 }
 
@@ -62,7 +63,16 @@ pub struct ExportButtonsTemplate {
     pub work_slug: String,
     pub epub_available: bool,
     pub pdf_available: bool,
+    pub is_generating: bool,
+    pub poll_epub: bool,
+    pub poll_pdf: bool,
     pub message: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExportStatusQuery {
+    pub poll_epub: Option<bool>,
+    pub poll_pdf: Option<bool>,
 }
 
 pub struct ChapterItem {
@@ -295,12 +305,13 @@ pub async fn get_work_web(
         false
     };
 
+    let is_generating = query.export_queued.is_some();
     let export_message = match query.export_queued.as_deref() {
         Some("epub") => {
-            Some("⏳ EPUB generation started! Refresh in a moment to download.".to_string())
+            Some("⏳ EPUB compilation in progress... checking automatically...".to_string())
         }
         Some("pdf") => {
-            Some("⏳ PDF generation started! Refresh in a moment to download.".to_string())
+            Some("⏳ PDF compilation in progress... checking automatically...".to_string())
         }
         _ => None,
     };
@@ -316,6 +327,7 @@ pub async fn get_work_web(
         total_reading_time_formatted,
         epub_available,
         pdf_available,
+        is_generating,
         export_message,
     };
 
@@ -536,13 +548,19 @@ pub async fn generate_export_web(
         .await
         .unwrap_or(false);
 
+    let poll_epub = is_epub;
+    let poll_pdf = is_pdf;
+
     let template = ExportButtonsTemplate {
         is_logged_in: true,
         work_slug: work.slug,
         epub_available,
         pdf_available,
+        is_generating: true,
+        poll_epub,
+        poll_pdf,
         message: Some(format!(
-            "⏳ {} generation started! Check back or refresh in a few seconds to download.",
+            "⏳ {} compilation in progress... checking automatically...",
             format_type.to_uppercase()
         )),
     };
@@ -553,6 +571,7 @@ pub async fn generate_export_web(
 pub async fn get_export_status_web(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    Query(query): Query<ExportStatusQuery>,
     session_auth: SessionAuth,
 ) -> Response {
     let is_logged_in = session_auth.user.is_some();
@@ -582,12 +601,30 @@ pub async fn get_export_status_web(
         false
     };
 
+    let poll_epub = query.poll_epub.unwrap_or(false);
+    let poll_pdf = query.poll_pdf.unwrap_or(false);
+
+    let epub_pending = poll_epub && !epub_available;
+    let pdf_pending = poll_pdf && !pdf_available;
+    let is_generating = epub_pending || pdf_pending;
+
+    let message = if is_generating {
+        Some("⏳ Compilation in progress... checking automatically...".to_string())
+    } else if (poll_epub && epub_available) || (poll_pdf && pdf_available) {
+        Some("✅ E-Book ready for download!".to_string())
+    } else {
+        None
+    };
+
     let template = ExportButtonsTemplate {
         is_logged_in,
         work_slug: work.slug,
         epub_available,
         pdf_available,
-        message: None,
+        is_generating,
+        poll_epub: epub_pending,
+        poll_pdf: pdf_pending,
+        message,
     };
 
     template.into_response()
