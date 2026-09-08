@@ -9,13 +9,7 @@ use sqlx::postgres::PgPoolOptions;
 use std::time::Duration;
 use uuid::Uuid;
 
-#[tokio::test]
-async fn test_full_auth_and_ban_lifecycle() {
-    let config = match AppConfig::load_from_env() {
-        Ok(c) => c,
-        Err(_) => return,
-    };
-
+async fn get_test_pool(config: &AppConfig) -> Option<sqlx::PgPool> {
     let db = match PgPoolOptions::new()
         .max_connections(5)
         .acquire_timeout(Duration::from_secs(2))
@@ -25,8 +19,26 @@ async fn test_full_auth_and_ban_lifecycle() {
         Ok(pool) => pool,
         Err(e) => {
             eprintln!("Skipping integration test; DB not available: {:?}", e);
-            return;
+            return None;
         }
+    };
+
+    if let Err(e) = sqlx::migrate!("../../migrations").run(&db).await {
+        eprintln!("Migration error: {:?}", e);
+    }
+    Some(db)
+}
+
+#[tokio::test]
+async fn test_full_auth_and_ban_lifecycle() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
     };
 
     // 1. Test ban list rejection
@@ -87,17 +99,9 @@ async fn test_work_chapter_creation_and_queue_dispatch() {
         Err(_) => return,
     };
 
-    let db = match PgPoolOptions::new()
-        .max_connections(5)
-        .acquire_timeout(Duration::from_secs(2))
-        .connect(&config.database_url)
-        .await
-    {
-        Ok(pool) => pool,
-        Err(e) => {
-            eprintln!("Skipping integration test; DB not available: {:?}", e);
-            return;
-        }
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
     };
 
     let redis_cfg = RedisConfig::from_url(&config.redis_url);
@@ -182,14 +186,9 @@ async fn test_work_liking_and_privacy_lifecycle() {
         Err(_) => return,
     };
 
-    let db = match PgPoolOptions::new()
-        .max_connections(5)
-        .acquire_timeout(Duration::from_secs(2))
-        .connect(&config.database_url)
-        .await
-    {
-        Ok(p) => p,
-        Err(_) => return,
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
     };
 
     let work_id = Uuid::new_v4();
@@ -265,25 +264,10 @@ async fn test_work_completion_status_and_stale_abandonment() {
         Err(_) => return,
     };
 
-    let db = match PgPoolOptions::new()
-        .max_connections(5)
-        .acquire_timeout(Duration::from_secs(2))
-        .connect(&config.database_url)
-        .await
-    {
-        Ok(p) => p,
-        Err(_) => return,
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
     };
-
-    // Ensure completion_status column exists in test db
-    let _ = sqlx::query(
-        "CREATE TYPE completion_status AS ENUM ('in_progress', 'complete', 'abandoned')",
-    )
-    .execute(&db)
-    .await;
-    let _ = sqlx::query("ALTER TABLE works ADD COLUMN IF NOT EXISTS completion_status completion_status NOT NULL DEFAULT 'in_progress'")
-        .execute(&db)
-        .await;
 
     let work_id = Uuid::new_v4();
     let slug = format!("stale-test-work-{}", &work_id.simple().to_string()[..6]);
@@ -367,14 +351,9 @@ async fn test_author_studio_crud_lifecycle() {
         Err(_) => return,
     };
 
-    let db = match PgPoolOptions::new()
-        .max_connections(5)
-        .acquire_timeout(Duration::from_secs(2))
-        .connect(&config.database_url)
-        .await
-    {
-        Ok(p) => p,
-        Err(_) => return,
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
     };
 
     let author_id = Uuid::new_v4();
@@ -519,14 +498,9 @@ async fn test_reading_progress_sanity_gate_and_state_classification() {
         Err(_) => return,
     };
 
-    let db = match PgPoolOptions::new()
-        .max_connections(5)
-        .acquire_timeout(Duration::from_secs(2))
-        .connect(&config.database_url)
-        .await
-    {
-        Ok(p) => p,
-        Err(_) => return,
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
     };
 
     let redis_cfg = RedisConfig::from_url(&config.redis_url);
@@ -644,14 +618,9 @@ async fn test_redis_bulk_write_behind_flusher() {
         Err(_) => return,
     };
 
-    let db = match PgPoolOptions::new()
-        .max_connections(5)
-        .acquire_timeout(Duration::from_secs(2))
-        .connect(&config.database_url)
-        .await
-    {
-        Ok(p) => p,
-        Err(_) => return,
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
     };
 
     let user_a = Uuid::new_v4();

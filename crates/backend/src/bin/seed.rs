@@ -14,16 +14,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = AppConfig::load_from_env()?;
     let ctx = DatabaseContext::new(&config).await?;
-    let pool = ctx.db;
+    let pool = ctx.db.clone();
     let storage = BlobStorageClient::new(&config).await;
 
-    // Ensure completion_status enum and column exist
-    let _ = sqlx::query(
-        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'completion_status') THEN CREATE TYPE completion_status AS ENUM ('in_progress', 'complete', 'abandoned'); END IF; END $$;"
-    ).execute(&pool).await;
-    let _ = sqlx::query(
-        "ALTER TABLE works ADD COLUMN IF NOT EXISTS completion_status completion_status NOT NULL DEFAULT 'in_progress'"
-    ).execute(&pool).await;
+    println!("⚡ Running database migrations...");
+    ctx.run_migrations().await?;
 
     // 1. Clean previous data
     println!("🧹 Cleaning old test data...");

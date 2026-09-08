@@ -489,7 +489,7 @@ pub async fn public_likes_page(
         .unwrap_or_default();
 
     let target_user: User = match sqlx::query_as::<_, User>(
-        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, created_at, updated_at FROM users WHERE LOWER(username) = LOWER($1)"
+        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE LOWER(username) = LOWER($1)"
     )
     .bind(&username)
     .fetch_optional(state.db())

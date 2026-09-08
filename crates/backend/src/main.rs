@@ -35,6 +35,9 @@ async fn main() -> anyhow::Result<()> {
         .connect(&config.database_url)
         .await?;
 
+    tracing::info!("Running database migrations...");
+    sqlx::migrate!("../../migrations").run(&db).await?;
+
     let redis_cfg = RedisConfig::from_url(&config.redis_url);
     let redis = redis_cfg.create_pool(Some(Runtime::Tokio1))?;
 
