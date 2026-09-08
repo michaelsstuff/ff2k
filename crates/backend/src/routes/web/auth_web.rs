@@ -17,6 +17,7 @@ use shared::models::{LoginRequest, RegisterRequest};
 #[template(path = "auth/login.html")]
 pub struct LoginTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub error_message: String,
 }
 
@@ -24,14 +25,17 @@ pub struct LoginTemplate {
 #[template(path = "auth/register.html")]
 pub struct RegisterTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub country_code: String,
     pub error_message: String,
 }
 
 pub async fn login_page(session_auth: SessionAuth) -> impl IntoResponse {
-    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
+    let current_username = session_auth.username();
+    let current_user_role = session_auth.role_str();
     LoginTemplate {
         current_username,
+        current_user_role,
         error_message: String::new(),
     }
 }
@@ -57,6 +61,7 @@ pub async fn login_submit(
         Err(e) => {
             let template = LoginTemplate {
                 current_username: String::new(),
+                current_user_role: String::new(),
                 error_message: e.to_string(),
             };
             template.into_response()
@@ -65,9 +70,11 @@ pub async fn login_submit(
 }
 
 pub async fn register_page(geo: EdgeGeo, session_auth: SessionAuth) -> impl IntoResponse {
-    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
+    let current_username = session_auth.username();
+    let current_user_role = session_auth.role_str();
     RegisterTemplate {
         current_username,
+        current_user_role,
         country_code: geo.country_code,
         error_message: String::new(),
     }
@@ -96,6 +103,7 @@ pub async fn register_submit(
         Err(e) => {
             let template = RegisterTemplate {
                 current_username: String::new(),
+                current_user_role: String::new(),
                 country_code: country,
                 error_message: e.to_string(),
             };

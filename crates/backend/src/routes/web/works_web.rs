@@ -35,6 +35,7 @@ pub struct WorkDetailQuery {
 #[template(path = "works/list.html")]
 pub struct WorksListTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub country_code: String,
     pub works: Vec<WorkViewItem>,
 }
@@ -43,6 +44,7 @@ pub struct WorksListTemplate {
 #[template(path = "works/detail.html")]
 pub struct WorkDetailTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub is_logged_in: bool,
     pub work: WorkFullMetadata,
     pub rating_str: String,
@@ -87,6 +89,7 @@ pub struct ChapterItem {
 #[template(path = "works/read.html")]
 pub struct ChapterReadTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     #[allow(dead_code)]
     pub work_id: Uuid,
     pub work_slug: String,
@@ -121,7 +124,8 @@ pub async fn list_works_web(
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> impl IntoResponse {
-    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
+    let current_username = session_auth.username();
+    let current_user_role = session_auth.role_str();
 
     let works: Vec<Work> = if age_ctx.is_adult_verified {
         sqlx::query_as::<_, Work>(
@@ -181,6 +185,7 @@ pub async fn list_works_web(
 
     WorksListTemplate {
         current_username,
+        current_user_role,
         country_code: geo.country_code,
         works: work_items,
     }
@@ -193,11 +198,8 @@ pub async fn get_work_web(
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
-    let current_username = session_auth
-        .user
-        .as_ref()
-        .map(|u| u.username.clone())
-        .unwrap_or_default();
+    let current_username = session_auth.username();
+    let current_user_role = session_auth.role_str();
     let wpm = session_auth
         .user
         .as_ref()
@@ -318,6 +320,7 @@ pub async fn get_work_web(
 
     let template = WorkDetailTemplate {
         current_username,
+        current_user_role,
         is_logged_in,
         work: meta,
         rating_str: work.rating.display_name().to_string(),
@@ -631,11 +634,8 @@ pub async fn read_chapter_web(
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
-    let current_username = session_auth
-        .user
-        .as_ref()
-        .map(|u| u.username.clone())
-        .unwrap_or_default();
+    let current_username = session_auth.username();
+    let current_user_role = session_auth.role_str();
     let wpm = session_auth
         .user
         .as_ref()
@@ -688,6 +688,7 @@ pub async fn read_chapter_web(
 
     let template = ChapterReadTemplate {
         current_username,
+        current_user_role,
         work_id: work.id,
         work_slug: work.slug,
         work_title: work.title,

@@ -1,127 +1,270 @@
 {% extends "base.html" %}
 
-{% block title %}User Profile - FF2K{% endblock %}
+{% block title %}{{ profile.username }}'s Profile - FF2K{% endblock %}
 
-{% block meta_description %}Manage your user account settings, content preferences, and creator status on FF2K.{% endblock %}
+{% block meta_description %}Manage your user account settings, content preferences, reading shelf, and favorites on FF2K.{% endblock %}
 
 {% block content %}
-<div style="max-width: 760px; margin: 1.5rem auto;">
-    <div class="card" style="margin-bottom: 2rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem; margin-bottom: 1.5rem;">
-            <div>
-                <h1 style="margin: 0 0 0.25rem 0; color: var(--primary);">{{ profile.username }}</h1>
-                <div style="color: var(--text-muted); font-size: 0.9rem;">
-                    <span>Role: <strong style="text-transform: capitalize;">{{ profile.role }}</strong></span> &bull;
-                    <span>Country: <strong>{{ profile.country_code }}</strong></span> &bull;
-                    <span>Member since: {{ profile.created_at }}</span>
+<div style="max-width: 960px; margin: 1.5rem auto;" x-data="{ 
+    tab: (new URLSearchParams(window.location.search).get('tab')) || 'overview',
+    setTab(t) {
+        this.tab = t;
+        const url = new URL(window.location);
+        url.searchParams.set('tab', t);
+        window.history.replaceState({}, '', url);
+    }
+}">
+
+    <!-- Profile Hero Card -->
+    <div class="card" style="margin-bottom: 1.5rem; padding: 1.75rem; background: linear-gradient(180deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.95) 100%);">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem;">
+            <div style="display: flex; align-items: center; gap: 1.25rem;">
+                <div style="width: 60px; height: 60px; border-radius: 50%; background: linear-gradient(135deg, var(--primary) 0%, #a855f7 100%); display: flex; align-items: center; justify-content: center; font-size: 1.75rem; font-weight: 700; color: #fff; box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);">
+                    👤
+                </div>
+                <div>
+                    <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
+                        <h1 style="margin: 0; font-size: 1.65rem; color: var(--text-color);">{{ profile.username }}</h1>
+                        {% if profile.role == "admin" %}
+                        <span class="badge badge-admin">Administrator</span>
+                        {% else if profile.role == "moderator" %}
+                        <span class="badge badge-moderator">Moderator</span>
+                        {% else if profile.role == "author" %}
+                        <span class="badge badge-author">Author</span>
+                        {% else %}
+                        <span class="badge badge-reader">Reader</span>
+                        {% endif %}
+
+                        {% if profile.is_age_verified %}
+                        <span class="badge general" title="Cryptographically Age Verified (18+)">✓ 18+ Verified</span>
+                        {% else %}
+                        <span class="badge" title="Under 18 / General Content Only">Under 18</span>
+                        {% endif %}
+                    </div>
+                    <div style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.35rem; display: flex; gap: 0.85rem; flex-wrap: wrap;">
+                        <span>📍 Country: <strong>{{ profile.country_code }}</strong></span>
+                        <span>📅 Member since: <strong>{{ profile.created_at }}</strong></span>
+                        <span>⚡ Reading Speed: <strong>{{ profile.reading_speed_wpm }} WPM</strong></span>
+                    </div>
                 </div>
             </div>
-            <div>
-                {% if profile.is_age_verified %}
-                <span class="badge general" title="Age 18+ Cryptographically Verified">✓ Age Verified (18+)</span>
-                {% else %}
-                <span class="badge" title="Under 18 / General Content Only">Under 18</span>
-                {% endif %}
+
+            <!-- Quick Action Badges / Stat Counters -->
+            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+                <button type="button" @click="setTab('favorites')" class="btn" style="background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border-color); color: var(--text-color); padding: 0.4rem 0.85rem; font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; cursor: pointer;">
+                    <span>❤️</span>
+                    <span><strong>{{ liked_works.len() }}</strong> Favorites</span>
+                </button>
+                <button type="button" @click="setTab('history')" class="btn" style="background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border-color); color: var(--text-color); padding: 0.4rem 0.85rem; font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; cursor: pointer;">
+                    <span>📖</span>
+                    <span><strong>{{ reading_history.len() }}</strong> On Shelf</span>
+                </button>
             </div>
         </div>
-
-        {% if !success_message.is_empty() %}
-        <div class="alert alert-success">
-            {{ success_message }}
-        </div>
-        {% endif %}
-
-        {% if !error_message.is_empty() %}
-        <div class="alert alert-danger">
-            {{ error_message }}
-        </div>
-        {% endif %}
-
-        <form action="/profile" method="POST">
-            <h3 style="margin-top: 0; margin-bottom: 1.25rem;">Edit Account Settings</h3>
-
-            <div class="form-group">
-                <label for="email">Email Address</label>
-                <input type="email" id="email" name="email" class="form-control" value="{{ profile.email }}" required>
-                <small style="color: var(--text-muted); font-size: 0.8rem;">Your email is protected and minimized according to GDPR rules.</small>
-            </div>
-
-            <div class="form-group">
-                <label for="password">Change Password (leave blank to keep current)</label>
-                <input type="password" id="password" name="password" class="form-control" minlength="8" placeholder="••••••••">
-            </div>
-
-            <div class="form-group">
-                <label for="bio">About Me (Bio)</label>
-                <textarea id="bio" name="bio" rows="4" class="form-control" placeholder="Tell readers about yourself, your fandoms, and upcoming works...">{{ profile.bio }}</textarea>
-            </div>
-
-            <div class="form-group" style="padding: 1rem; background-color: var(--bg-color); border-radius: 6px;">
-                <label style="display: flex; gap: 0.75rem; align-items: center; cursor: pointer; margin: 0;">
-                    <input type="checkbox" name="adult_content_enabled" value="true" {% if profile.adult_content_enabled %}checked{% endif %} {% if !profile.is_age_verified %}disabled{% endif %} style="width: 1.2rem; height: 1.2rem;">
-                    <div>
-                        <strong>Show Explicit / Mature Content</strong>
-                        <div style="font-size: 0.85rem; color: var(--text-muted);">
-                            {% if profile.is_age_verified %}
-                            Allows browsing and reading Mature and Explicit works on the web.
-                            {% else %}
-                            Age verification (18+) required to enable adult content.
-                            {% endif %}
-                        </div>
-                    </div>
-                </label>
-            </div>
-
-            <div class="form-group" style="padding: 1rem; background-color: var(--bg-color); border-radius: 6px; margin-top: 1rem;">
-                <label style="display: flex; gap: 0.75rem; align-items: center; cursor: pointer; margin: 0;">
-                    <input type="checkbox" name="likes_list_public" value="true" {% if profile.likes_list_public %}checked{% endif %} style="width: 1.2rem; height: 1.2rem;">
-                    <div>
-                        <strong>Make My Liked Stories Public</strong>
-                        <div style="font-size: 0.85rem; color: var(--text-muted);">
-                            Allows other readers to view your curated collection of liked stories at <a href="/users/{{ profile.username }}/likes" style="color: var(--primary);">/users/{{ profile.username }}/likes</a>.
-                        </div>
-                    </div>
-                </label>
-            </div>
-
-            <div class="form-group" style="padding: 1rem; background-color: var(--bg-color); border-radius: 6px; margin-top: 1rem;">
-                <label style="display: flex; gap: 0.75rem; align-items: center; cursor: pointer; margin: 0;">
-                    <input type="checkbox" name="reading_history_enabled" value="true" {% if profile.reading_history_enabled %}checked{% endif %} style="width: 1.2rem; height: 1.2rem;">
-                    <div>
-                        <strong>Track Reading Progress &amp; History</strong>
-                        <div style="font-size: 0.85rem; color: var(--text-muted);">
-                            Syncs reading position across web, iOS, and Android. Enables reading time estimates and bookmarks where you left off.
-                        </div>
-                    </div>
-                </label>
-            </div>
-
-            <div class="form-group" style="padding: 1rem; background-color: var(--bg-color); border-radius: 6px; margin-top: 1rem;">
-                <label style="display: flex; gap: 0.75rem; align-items: center; cursor: pointer; margin: 0;">
-                    <input type="checkbox" name="reading_list_public" value="true" {% if profile.reading_list_public %}checked{% endif %} style="width: 1.2rem; height: 1.2rem;">
-                    <div>
-                        <strong>Make My Reading List Public</strong>
-                        <div style="font-size: 0.85rem; color: var(--text-muted);">
-                            Allows other readers to view your reading shelf at <a href="/users/{{ profile.username }}/reading-list" style="color: var(--primary);">/users/{{ profile.username }}/reading-list</a>.
-                        </div>
-                    </div>
-                </label>
-            </div>
-
-            <div class="form-group" style="margin-top: 1rem;">
-                <label for="reading_speed_wpm">Reading Speed (Words Per Minute)</label>
-                <input type="number" id="reading_speed_wpm" name="reading_speed_wpm" class="form-control" value="{{ profile.reading_speed_wpm }}" min="50" max="1000" style="max-width: 200px;">
-                <small style="color: var(--text-muted); font-size: 0.8rem;">Used to personalize estimated time to finish chapters and stories (average adult is 200–250 WPM).</small>
-            </div>
-
-            <div style="margin-top: 1.5rem;">
-                <button type="submit" class="btn">Save Profile Changes</button>
-            </div>
-        </form>
     </div>
 
-    <!-- Reading Shelf Section -->
-    <div class="card" style="margin-bottom: 2rem;" x-data="{ rtab: 'all' }">
+    <!-- Global Alerts -->
+    {% if !success_message.is_empty() %}
+    <div class="alert alert-success" style="margin-bottom: 1.5rem;">
+        {{ success_message }}
+    </div>
+    {% endif %}
+
+    {% if !error_message.is_empty() %}
+    <div class="alert alert-danger" style="margin-bottom: 1.5rem;">
+        {{ error_message }}
+    </div>
+    {% endif %}
+
+    <!-- Modern Tab Navigation Bar -->
+    <div style="display: flex; gap: 0.5rem; margin-bottom: 1.5rem; overflow-x: auto; padding-bottom: 0.25rem; border-bottom: 1px solid var(--border-color);">
+        <button type="button" @click="setTab('overview')" 
+                class="btn" 
+                :style="tab === 'overview' ? 'background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600;' : 'background: transparent; border: 1px solid transparent; color: var(--text-muted);'"
+                style="padding: 0.5rem 1rem; font-size: 0.9rem; border-radius: 6px; cursor: pointer; transition: all 0.15s ease;">
+            👤 Overview
+        </button>
+        <button type="button" @click="setTab('favorites')" 
+                class="btn" 
+                :style="tab === 'favorites' ? 'background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600;' : 'background: transparent; border: 1px solid transparent; color: var(--text-muted);'"
+                style="padding: 0.5rem 1rem; font-size: 0.9rem; border-radius: 6px; cursor: pointer; transition: all 0.15s ease; display: flex; align-items: center; gap: 0.4rem;">
+            ❤️ Favorites <span class="badge" style="background: rgba(0,0,0,0.3); font-size: 0.75rem;">{{ liked_works.len() }}</span>
+        </button>
+        <button type="button" @click="setTab('history')" 
+                class="btn" 
+                :style="tab === 'history' ? 'background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600;' : 'background: transparent; border: 1px solid transparent; color: var(--text-muted);'"
+                style="padding: 0.5rem 1rem; font-size: 0.9rem; border-radius: 6px; cursor: pointer; transition: all 0.15s ease; display: flex; align-items: center; gap: 0.4rem;">
+            📖 Reading Shelf <span class="badge" style="background: rgba(0,0,0,0.3); font-size: 0.75rem;">{{ reading_history.len() }}</span>
+        </button>
+        <button type="button" @click="setTab('settings')" 
+                class="btn" 
+                :style="tab === 'settings' ? 'background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600;' : 'background: transparent; border: 1px solid transparent; color: var(--text-muted);'"
+                style="padding: 0.5rem 1rem; font-size: 0.9rem; border-radius: 6px; cursor: pointer; transition: all 0.15s ease;">
+            ⚙️ Settings &amp; Preferences
+        </button>
+        <button type="button" @click="setTab('creator')" 
+                class="btn" 
+                :style="tab === 'creator' ? 'background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600;' : 'background: transparent; border: 1px solid transparent; color: var(--text-muted);'"
+                style="padding: 0.5rem 1rem; font-size: 0.9rem; border-radius: 6px; cursor: pointer; transition: all 0.15s ease;">
+            ✍️ Creator Hub
+        </button>
+    </div>
+
+    <!-- TAB 1: OVERVIEW -->
+    <div x-show="tab === 'overview'" style="display: flex; flex-direction: column; gap: 1.5rem;">
+        <!-- Bio Card -->
+        <div class="card" style="padding: 1.5rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+                <h3 style="margin: 0; font-size: 1.15rem; color: var(--primary-light);">About Me</h3>
+                <button type="button" @click="setTab('settings')" class="btn" style="background: transparent; border: 1px solid var(--border-color); color: var(--text-muted); padding: 0.25rem 0.65rem; font-size: 0.8rem; cursor: pointer;">Edit Bio</button>
+            </div>
+            {% if !profile.bio.is_empty() %}
+            <p style="color: var(--text-color); margin: 0; line-height: 1.6; white-space: pre-line;">{{ profile.bio }}</p>
+            {% else %}
+            <p style="color: var(--text-muted); margin: 0; font-style: italic;">No bio added yet. Tell other fans and authors about yourself in settings!</p>
+            {% endif %}
+        </div>
+
+        <!-- Quick Activity Highlights -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;">
+            <!-- Reading Shelf Snapshot -->
+            <div class="card" style="padding: 1.25rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                    <h4 style="margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 0.4rem;">
+                        <span>📖</span> Reading Shelf
+                    </h4>
+                    <button type="button" @click="setTab('history')" style="background: none; border: none; color: var(--primary-light); cursor: pointer; font-size: 0.85rem;">View All →</button>
+                </div>
+                {% if reading_history.is_empty() %}
+                <p style="color: var(--text-muted); font-size: 0.9rem; margin: 0;">No active reading progress tracked. Jump into a story to start tracking!</p>
+                <a href="/works" class="btn" style="display: inline-block; margin-top: 0.75rem; padding: 0.35rem 0.75rem; font-size: 0.85rem;">Browse Stories</a>
+                {% else %}
+                {% let recent = reading_history.first().unwrap() %}
+                <div style="background: rgba(15, 23, 42, 0.6); padding: 0.85rem; border-radius: 6px; border: 1px solid var(--border-color);">
+                    <div style="font-weight: 600; font-size: 0.95rem; margin-bottom: 0.25rem;">
+                        <a href="/works/{{ recent.slug }}" style="color: var(--text-color); text-decoration: none;">{{ recent.title }}</a>
+                    </div>
+                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem;">
+                        Ch. {{ recent.last_read_chapter_sequence }}: {{ recent.reading_state_label }}
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem;">
+                        <span class="badge {{ recent.reading_state_badge_class }}">{{ recent.progress_percent_int() }}% complete</span>
+                        <a href="/works/{{ recent.slug }}/chapters/{{ recent.last_read_chapter_sequence }}" style="color: var(--primary-light); text-decoration: underline; font-weight: 500;">Resume Reading →</a>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Role & Creator Status Snapshot -->
+            <div class="card" style="padding: 1.25rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                    <h4 style="margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 0.4rem;">
+                        <span>✍️</span> Permissions &amp; Roles
+                    </h4>
+                    <button type="button" @click="setTab('creator')" style="background: none; border: none; color: var(--primary-light); cursor: pointer; font-size: 0.85rem;">Hub →</button>
+                </div>
+                <div style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                    Current Account Tier: <strong style="color: var(--text-color); text-transform: capitalize;">{{ profile.role }}</strong>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+                    {% if profile.is_author %}
+                    <a href="/author/dashboard" class="btn" style="text-align: center; padding: 0.4rem 0.85rem; font-size: 0.85rem;">✍️ Open Author Studio</a>
+                    {% else %}
+                    <form action="/author/become-author" method="POST" style="margin: 0;">
+                        <button type="submit" class="btn" style="width: 100%; padding: 0.4rem 0.85rem; font-size: 0.85rem; background: var(--surface-color); border: 1px solid var(--primary); color: var(--primary);">
+                            ✍️ Activate Author Account
+                        </button>
+                    </form>
+                    {% endif %}
+
+                    {% if profile.role == "moderator" || profile.role == "admin" %}
+                    <a href="/moderator/dashboard" class="btn" style="background: rgba(245, 158, 11, 0.15); border: 1px solid #78350f; color: #fde68a; text-align: center; padding: 0.4rem 0.85rem; font-size: 0.85rem;">🛡️ Moderator Center</a>
+                    {% endif %}
+
+                    {% if profile.role == "admin" %}
+                    <a href="/admin/dashboard" class="btn" style="background: rgba(239, 68, 68, 0.15); border: 1px solid #7f1d1d; color: #fca5a5; text-align: center; padding: 0.4rem 0.85rem; font-size: 0.85rem;">⚡ Admin Control Suite</a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 2: FAVORITES & LIKED STORIES -->
+    <div x-show="tab === 'favorites'" style="display: flex; flex-direction: column; gap: 1.5rem;">
+        <div class="card" style="padding: 1.5rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 0.75rem; margin-bottom: 1.25rem;">
+                <div>
+                    <h3 style="margin: 0; color: var(--primary-light); font-size: 1.25rem;">My Liked Stories ({{ liked_works.len() }})</h3>
+                    <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.25rem;">
+                        Stories you have favorited across the archive.
+                    </div>
+                </div>
+                {% if profile.likes_list_public %}
+                <a href="/users/{{ profile.username }}/likes" target="_blank" class="badge general" style="text-decoration: none; font-size: 0.8rem;">🌐 Public URL ↗</a>
+                {% else %}
+                <span class="badge" title="Only visible to you">🔒 Private</span>
+                {% endif %}
+            </div>
+
+            {% if liked_works.is_empty() %}
+            <div style="text-align: center; padding: 3rem 1rem; color: var(--text-muted);">
+                <div style="font-size: 2.5rem; margin-bottom: 0.75rem;">🤍</div>
+                <h4 style="margin: 0 0 0.5rem 0; color: var(--text-color);">No favorites added yet</h4>
+                <p style="margin: 0 0 1.25rem 0; font-size: 0.9rem;">Browse our collection of fanfiction and click "❤️ Like" on stories you love.</p>
+                <a href="/works" class="btn">Explore Works</a>
+            </div>
+            {% else %}
+            <div class="works-grid">
+                {% for work in liked_works %}
+                <div class="work-card" style="padding: 1.25rem;">
+                    <div class="work-header">
+                        <div>
+                            <h4 style="margin: 0 0 0.25rem 0; font-size: 1.15rem;">
+                                <a href="/works/{{ work.slug }}">{{ work.title }}</a>
+                            </h4>
+                            <div class="work-author" style="font-size: 0.85rem;">
+                                by
+                                {% for author in work.authors %}
+                                    <span class="author-name">{{ author }}</span>{% if !loop.last %}, {% endif %}
+                                {% endfor %}
+                            </div>
+                        </div>
+                        <div style="display: flex; gap: 0.35rem; align-items: center; flex-shrink: 0;">
+                            <span class="badge {{ work.completion_status_class }}">{{ work.completion_status_label }}</span>
+                            <span class="badge badge-rating badge-{{ work.rating_class }}">{{ work.rating }}</span>
+                        </div>
+                    </div>
+
+                    <div class="tags-container" style="display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.65rem 0;">
+                        {% for fandom in work.fandoms %}
+                            <span class="badge" style="background-color: #312e81; color: #e0e7ff; font-size: 0.75rem;">{{ fandom.0 }}</span>
+                        {% endfor %}
+                        {% for rel in work.relationships %}
+                            <span class="badge" style="background-color: #701a75; color: #fae8ff; font-size: 0.75rem;">{{ rel }}</span>
+                        {% endfor %}
+                        {% for char in work.characters %}
+                            <span class="badge" style="background-color: #1e293b; color: #cbd5e1; font-size: 0.75rem;">{{ char }}</span>
+                        {% endfor %}
+                    </div>
+
+                    <div class="work-summary" style="font-size: 0.9rem; margin-bottom: 0.75rem;">
+                        {{ work.summary }}
+                    </div>
+
+                    <div class="work-footer" style="font-size: 0.8rem; margin-top: auto; border-top: 1px solid var(--border-color); padding-top: 0.5rem;">
+                        <span class="meta-item"><strong>Words:</strong> {{ work.word_count }}</span>
+                        <span class="meta-item"><strong>Chapters:</strong> {{ work.chapter_count }}</span>
+                        <span class="meta-item"><strong>Status:</strong> {{ work.completion_status_label }}</span>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- TAB 3: READING SHELF -->
+    <div class="card" style="margin-bottom: 2rem;" x-show="tab === 'history'" x-data="{ rtab: 'all' }">
         <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
             <div>
                 <h3 style="margin: 0; color: var(--primary);">📚 Reading Shelf ({{ reading_history.len() }})</h3>
@@ -136,13 +279,13 @@
             <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
                 <button @click="rtab = 'all'" :class="rtab === 'all' ? 'btn' : 'badge'" style="cursor: pointer; border: none; padding: 0.35rem 0.7rem; font-size: 0.8rem;">All</button>
                 <button @click="rtab = 'reading'" :class="rtab === 'reading' ? 'btn' : 'badge'" style="cursor: pointer; border: none; padding: 0.35rem 0.7rem; font-size: 0.8rem;">Reading</button>
-                <button @click="rtab = 'caught_up'" :class="rtab === 'caught_up' ? 'btn' : 'badge'" style="cursor: pointer; border: none; padding: 0.35rem 0.7rem; font-size: 0.8rem;">Caught Up (Ongoing)</button>
+                <button @click="rtab = 'caught_up'" :class="rtab === 'caught_up' ? 'btn' : 'badge'" style="cursor: pointer; border: none; padding: 0.35rem 0.7rem; font-size: 0.8rem;">Caught Up</button>
                 <button @click="rtab = 'completed'" :class="rtab === 'completed' ? 'btn' : 'badge'" style="cursor: pointer; border: none; padding: 0.35rem 0.7rem; font-size: 0.8rem;">Completed</button>
             </div>
         </div>
 
         {% if reading_history.is_empty() %}
-        <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0;">No active reading progress tracked yet. As you read stories on FF2K, they will automatically appear here with progress bars and remaining time.</p>
+        <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0; text-align: center; padding: 2rem 0;">No active reading progress tracked yet. As you read stories on FF2K, they will automatically appear here with progress bars and remaining time.</p>
         {% else %}
         <div class="works-grid">
             {% for item in reading_history %}
@@ -199,89 +342,171 @@
         {% endif %}
     </div>
 
-    <!-- Liked Stories Section -->
-    <div class="card" style="margin-bottom: 2rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 0.75rem; margin-bottom: 1.25rem;">
-            <h3 style="margin: 0; color: var(--primary);">❤️ Liked Stories ({{ liked_works.len() }})</h3>
-            {% if profile.likes_list_public %}
-            <span class="badge" style="background-color: #064e3b; color: #d1fae5;">Public Collection</span>
-            {% else %}
-            <span class="badge" style="background-color: #1e293b; color: #94a3b8;">Private Collection</span>
-            {% endif %}
-        </div>
-
-        {% if liked_works.is_empty() %}
-        <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0;">You haven't liked any stories yet. As you read chapters and stories, click the Like button to build your library.</p>
-        {% else %}
-        <div class="works-grid">
-            {% for work in liked_works %}
-            <div class="work-card" style="padding: 1rem;">
-                <div class="work-header">
-                    <div>
-                        <h4 style="margin: 0 0 0.25rem 0; font-size: 1.15rem;">
-                            <a href="/works/{{ work.slug }}">{{ work.title }}</a>
-                        </h4>
-                        <div class="work-author" style="font-size: 0.85rem;">
-                            by
-                            {% for author in work.authors %}
-                                <span class="author-name">{{ author }}</span>{% if !loop.last %}, {% endif %}
-                            {% endfor %}
-                        </div>
-                    </div>
-                    <div style="display: flex; gap: 0.35rem; align-items: center; flex-shrink: 0;">
-                        <span class="badge {{ work.completion_status_class }}">{{ work.completion_status_label }}</span>
-                        <span class="badge badge-rating badge-{{ work.rating_class }}">{{ work.rating }}</span>
-                    </div>
+    <!-- TAB 4: SETTINGS & PREFERENCES -->
+    <div x-show="tab === 'settings'" style="display: flex; flex-direction: column; gap: 1.5rem;">
+        <form action="/profile" method="POST">
+            <!-- Account & Security Panel -->
+            <div class="card" style="padding: 1.5rem; margin-bottom: 1.5rem;">
+                <h3 style="margin-top: 0; margin-bottom: 1.25rem; color: var(--primary-light); font-size: 1.2rem;">Account &amp; Security</h3>
+                
+                <div class="form-group" style="margin-bottom: 1.25rem;">
+                    <label for="email" style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Email Address</label>
+                    <input type="email" id="email" name="email" class="form-control" value="{{ profile.email }}" required style="width: 100%; box-sizing: border-box;">
+                    <small style="color: var(--text-muted); font-size: 0.8rem; display: block; margin-top: 0.25rem;">Your email is protected with peppered SHA-256 minimization per GDPR.</small>
                 </div>
 
-                <div class="tags-container" style="display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.5rem 0;">
-                    {% for fandom in work.fandoms %}
-                        <span class="badge" style="background-color: #312e81; color: #e0e7ff; font-size: 0.75rem;">{{ fandom.0 }}</span>
-                    {% endfor %}
-                    {% for rel in work.relationships %}
-                        <span class="badge" style="background-color: #701a75; color: #fae8ff; font-size: 0.75rem;">{{ rel }}</span>
-                    {% endfor %}
-                    {% for char in work.characters %}
-                        <span class="badge" style="background-color: #1e293b; color: #cbd5e1; font-size: 0.75rem;">{{ char }}</span>
-                    {% endfor %}
-                </div>
-
-                <div class="work-summary" style="font-size: 0.9rem;">
-                    {{ work.summary }}
-                </div>
-
-                <div class="work-footer" style="font-size: 0.8rem; margin-top: auto;">
-                    <span class="meta-item"><strong>Words:</strong> {{ work.word_count }}</span>
-                    <span class="meta-item"><strong>Chapters:</strong> {{ work.chapter_count }}</span>
-                    <span class="meta-item"><strong>Status:</strong> {{ work.completion_status_label }}</span>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="password" style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Change Password (leave blank to keep current)</label>
+                    <input type="password" id="password" name="password" class="form-control" minlength="8" placeholder="••••••••" style="width: 100%; box-sizing: border-box;">
                 </div>
             </div>
-            {% endfor %}
-        </div>
-        {% endif %}
-    </div>
 
-    <!-- Author Section -->
-    <div class="card">
-        <h3 style="margin-top: 0; color: var(--primary);">Creator & Author Center</h3>
+            <!-- Public Profile Panel -->
+            <div class="card" style="padding: 1.5rem; margin-bottom: 1.5rem;">
+                <h3 style="margin-top: 0; margin-bottom: 1.25rem; color: var(--primary-light); font-size: 1.2rem;">Public Profile &amp; Bio</h3>
 
-        {% if profile.is_author %}
-        <p style="color: var(--text-muted);">
-            You have active author privileges. You can publish works, organize series, and manage chapter releases.
-        </p>
-        <div style="display: flex; gap: 1rem; margin-top: 1.5rem;">
-            <a href="/author/dashboard" class="btn">Open Author Dashboard</a>
-        </div>
-        {% else %}
-        <p style="color: var(--text-muted);">
-            Currently registered as a <strong>Reader</strong>. Want to publish your own original stories and fanfiction?
-        </p>
-        <form action="/author/become-author" method="POST" style="margin-top: 1rem;">
-            <button type="submit" class="btn" style="background-color: var(--surface-color); border: 1px solid var(--primary); color: var(--primary);">
-                ✍️ Activate Author Account
-            </button>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="bio" style="display: block; font-weight: 600; margin-bottom: 0.35rem;">About Me (Bio)</label>
+                    <textarea id="bio" name="bio" rows="4" class="form-control" placeholder="Tell readers about yourself, favorite pairings, and upcoming works..." style="width: 100%; box-sizing: border-box;">{{ profile.bio }}</textarea>
+                </div>
+            </div>
+
+            <!-- Content & Privacy Filters Panel -->
+            <div class="card" style="padding: 1.5rem; margin-bottom: 1.5rem;">
+                <h3 style="margin-top: 0; margin-bottom: 1.25rem; color: var(--primary-light); font-size: 1.2rem;">Content Filters &amp; Privacy</h3>
+
+                <div style="display: flex; flex-direction: column; gap: 1rem;">
+                    <!-- Adult Content Toggle -->
+                    <div style="padding: 1rem; background-color: var(--bg-color); border-radius: 6px; border: 1px solid var(--border-color);">
+                        <label style="display: flex; gap: 0.75rem; align-items: flex-start; cursor: pointer; margin: 0;">
+                            <input type="checkbox" name="adult_content_enabled" value="true" {% if profile.adult_content_enabled %}checked{% endif %} {% if !profile.is_age_verified %}disabled{% endif %} style="width: 1.2rem; height: 1.2rem; margin-top: 0.2rem;">
+                            <div>
+                                <strong style="color: var(--text-color);">Show Explicit / Mature (18+) Content</strong>
+                                <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.2rem;">
+                                    {% if profile.is_age_verified %}
+                                    Allows browsing and reading Mature and Explicit works across the platform.
+                                    {% else %}
+                                    Cryptographic age verification (18+) is required to enable adult content.
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </label>
+                    </div>
+
+                    <!-- Public Likes Toggle -->
+                    <div style="padding: 1rem; background-color: var(--bg-color); border-radius: 6px; border: 1px solid var(--border-color);">
+                        <label style="display: flex; gap: 0.75rem; align-items: flex-start; cursor: pointer; margin: 0;">
+                            <input type="checkbox" name="likes_list_public" value="true" {% if profile.likes_list_public %}checked{% endif %} style="width: 1.2rem; height: 1.2rem; margin-top: 0.2rem;">
+                            <div>
+                                <strong style="color: var(--text-color);">Make My Liked Stories Public</strong>
+                                <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.2rem;">
+                                    Allows readers to view your curated liked collection at <a href="/users/{{ profile.username }}/likes" target="_blank" style="color: var(--primary-light);">/users/{{ profile.username }}/likes</a>.
+                                </div>
+                            </div>
+                        </label>
+                    </div>
+
+                    <!-- Reading History Toggle -->
+                    <div style="padding: 1rem; background-color: var(--bg-color); border-radius: 6px; border: 1px solid var(--border-color);">
+                        <label style="display: flex; gap: 0.75rem; align-items: flex-start; cursor: pointer; margin: 0;">
+                            <input type="checkbox" name="reading_history_enabled" value="true" {% if profile.reading_history_enabled %}checked{% endif %} style="width: 1.2rem; height: 1.2rem; margin-top: 0.2rem;">
+                            <div>
+                                <strong style="color: var(--text-color);">Track Reading Progress &amp; History</strong>
+                                <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.2rem;">
+                                    Synchronizes reading position and bookmarks across web and mobile.
+                                </div>
+                            </div>
+                        </label>
+                    </div>
+
+                    <!-- Public Reading List Toggle -->
+                    <div style="padding: 1rem; background-color: var(--bg-color); border-radius: 6px; border: 1px solid var(--border-color);">
+                        <label style="display: flex; gap: 0.75rem; align-items: flex-start; cursor: pointer; margin: 0;">
+                            <input type="checkbox" name="reading_list_public" value="true" {% if profile.reading_list_public %}checked{% endif %} style="width: 1.2rem; height: 1.2rem; margin-top: 0.2rem;">
+                            <div>
+                                <strong style="color: var(--text-color);">Make My Reading Shelf Public</strong>
+                                <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.2rem;">
+                                    Allows other readers to view your public reading shelf at <a href="/users/{{ profile.username }}/reading-list" target="_blank" style="color: var(--primary-light);">/users/{{ profile.username }}/reading-list</a>.
+                                </div>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Reading Speed Panel -->
+            <div class="card" style="padding: 1.5rem; margin-bottom: 1.5rem;">
+                <h3 style="margin-top: 0; margin-bottom: 1.25rem; color: var(--primary-light); font-size: 1.2rem;">Reading Experience</h3>
+
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="reading_speed_wpm" style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Reading Speed (Words Per Minute)</label>
+                    <input type="number" id="reading_speed_wpm" name="reading_speed_wpm" class="form-control" value="{{ profile.reading_speed_wpm }}" min="50" max="1000" style="max-width: 180px;">
+                    <small style="color: var(--text-muted); font-size: 0.8rem; display: block; margin-top: 0.35rem;">Used to calculate estimated reading times on chapters (Default: 200 WPM, Fast reader: 300+ WPM).</small>
+                </div>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 1rem;">
+                <button type="submit" class="btn" style="padding: 0.65rem 1.5rem; font-size: 1rem;">💾 Save Profile Settings</button>
+            </div>
         </form>
-        {% endif %}
     </div>
+
+    <!-- TAB 5: CREATOR & AUTHOR CENTER -->
+    <div x-show="tab === 'creator'" style="display: flex; flex-direction: column; gap: 1.5rem;">
+        <div class="card" style="padding: 1.75rem;">
+            <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem;">
+                <div style="font-size: 2rem;">✍️</div>
+                <div>
+                    <h3 style="margin: 0; color: var(--primary-light); font-size: 1.25rem;">Creator &amp; Author Center</h3>
+                    <div style="font-size: 0.85rem; color: var(--text-muted);">
+                        Publish original fanfiction, organize multi-chapter works, and view subscriber stats.
+                    </div>
+                </div>
+            </div>
+
+            {% if profile.is_author %}
+            <div style="background: rgba(99, 102, 241, 0.1); border: 1px solid var(--border-color); border-radius: 8px; padding: 1.25rem; margin-bottom: 1.5rem;">
+                <h4 style="margin: 0 0 0.5rem 0; color: #818cf8;">✓ Active Author Privileges</h4>
+                <p style="color: var(--text-color); margin: 0 0 1rem 0; font-size: 0.9rem;">
+                    You can create new stories, publish markdown or HTML formatted chapters, manage series, and review reader comments.
+                </p>
+                <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+                    <a href="/author/dashboard" class="btn">Open Author Studio Dashboard</a>
+                    <a href="/author/works/new" class="btn" style="background: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-color);">+ Create New Story</a>
+                </div>
+            </div>
+            {% else %}
+            <div style="background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border-color); border-radius: 8px; padding: 1.5rem; margin-bottom: 1.5rem;">
+                <h4 style="margin: 0 0 0.5rem 0;">Ready to write your first story?</h4>
+                <p style="color: var(--text-muted); margin: 0 0 1.25rem 0; font-size: 0.9rem;">
+                    You are currently registered as a <strong>Reader</strong>. Activating your Author account is instant and gives you full access to our Author Studio, draft management, and rich chapter editor.
+                </p>
+                <form action="/author/become-author" method="POST" style="margin: 0;">
+                    <button type="submit" class="btn" style="padding: 0.6rem 1.25rem;">
+                        ✍️ Activate Author Account Now
+                    </button>
+                </form>
+            </div>
+            {% endif %}
+
+            <!-- Staff Tool Links if Moderator or Admin -->
+            {% if profile.role == "moderator" || profile.role == "admin" %}
+            <div style="border-top: 1px solid var(--border-color); padding-top: 1.25rem; margin-top: 1rem;">
+                <h4 style="margin: 0 0 0.75rem 0; color: #fde68a;">🛡️ Moderation &amp; Administration Access</h4>
+                <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+                    <a href="/moderator/dashboard" class="btn" style="background: rgba(245, 158, 11, 0.15); border: 1px solid #78350f; color: #fde68a;">
+                        Open Moderator Dashboard
+                    </a>
+                    {% if profile.role == "admin" %}
+                    <a href="/admin/dashboard" class="btn" style="background: rgba(239, 68, 68, 0.15); border: 1px solid #7f1d1d; color: #fca5a5;">
+                        Open Admin Dashboard
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
 </div>
 {% endblock %}

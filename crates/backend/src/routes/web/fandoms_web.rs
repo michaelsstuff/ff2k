@@ -27,6 +27,7 @@ pub struct FandomViewItem {
 #[template(path = "fandoms/list.html")]
 pub struct FandomsListTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub fandoms: Vec<FandomViewItem>,
 }
 
@@ -34,6 +35,7 @@ pub struct FandomsListTemplate {
 #[template(path = "fandoms/detail.html")]
 pub struct FandomDetailTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub fandom: FandomViewItem,
     pub characters: Vec<String>,
     pub works: Vec<WorkViewItem>,
@@ -43,7 +45,8 @@ pub async fn list_fandoms_web(
     State(state): State<AppState>,
     session_auth: SessionAuth,
 ) -> impl IntoResponse {
-    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
+    let current_username = session_auth.username();
+    let current_user_role = session_auth.role_str();
 
     let fandoms: Vec<Fandom> = sqlx::query_as::<_, Fandom>(
         "SELECT id, name, slug, parent_fandom_id, description, created_at FROM fandoms ORDER BY name ASC"
@@ -64,6 +67,7 @@ pub async fn list_fandoms_web(
 
     FandomsListTemplate {
         current_username,
+        current_user_role,
         fandoms: fandom_items,
     }
 }
@@ -74,7 +78,8 @@ pub async fn get_fandom_web(
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
-    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
+    let current_username = session_auth.username();
+    let current_user_role = session_auth.role_str();
 
     // Query fandom strictly by human-readable slug
     let fandom: Option<Fandom> = sqlx::query_as::<_, Fandom>(
@@ -167,6 +172,7 @@ pub async fn get_fandom_web(
 
     let template = FandomDetailTemplate {
         current_username,
+        current_user_role,
         fandom: FandomViewItem {
             id: fandom.id,
             name: fandom.name,

@@ -22,6 +22,7 @@ use uuid::Uuid;
 #[template(path = "users/profile.html")]
 pub struct ProfileTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub profile: ProfileViewItem,
     pub liked_works: Vec<WorkViewItem>,
     pub reading_history: Vec<ReadingHistoryItem>,
@@ -63,6 +64,7 @@ pub struct UpdateProfileForm {
 #[template(path = "author/dashboard.html")]
 pub struct AuthorDashboardTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub author_stats: AuthorStatsItem,
     pub works: Vec<AuthorWorkViewItem>,
 }
@@ -87,9 +89,24 @@ pub struct AuthorWorkViewItem {
 }
 
 #[derive(Template)]
+#[template(path = "moderator/dashboard.html")]
+pub struct ModeratorDashboardTemplate {
+    pub current_username: String,
+    pub current_user_role: String,
+}
+
+#[derive(Template)]
+#[template(path = "admin/dashboard.html")]
+pub struct AdminDashboardTemplate {
+    pub current_username: String,
+    pub current_user_role: String,
+}
+
+#[derive(Template)]
 #[template(path = "users/public_likes.html")]
 pub struct PublicLikesTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub profile_username: String,
     pub liked_works: Vec<WorkViewItem>,
 }
@@ -98,6 +115,7 @@ pub struct PublicLikesTemplate {
 #[template(path = "users/public_reading_list.html")]
 pub struct PublicReadingListTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub profile_username: String,
     pub reading_items: Vec<ReadingHistoryItem>,
 }
@@ -164,6 +182,7 @@ pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAu
 
     let template = ProfileTemplate {
         current_username: user_db.username.clone(),
+        current_user_role: role_str.to_string(),
         profile: ProfileViewItem {
             id: user_db.id,
             username: user_db.username,
@@ -364,6 +383,7 @@ pub async fn profile_submit(
 
     let template = ProfileTemplate {
         current_username: user_db.username.clone(),
+        current_user_role: role_str.to_string(),
         profile: ProfileViewItem {
             id: user_db.id,
             username: user_db.username,
@@ -463,8 +483,10 @@ pub async fn author_dashboard(
         })
         .collect();
 
+    let current_user_role = user.role.as_str().to_string();
     let template = AuthorDashboardTemplate {
         current_username: user.username,
+        current_user_role,
         author_stats: AuthorStatsItem {
             works_count,
             total_words,
@@ -477,16 +499,49 @@ pub async fn author_dashboard(
     template.into_response()
 }
 
+pub async fn moderator_dashboard(session_auth: SessionAuth) -> Response {
+    let user = match &session_auth.user {
+        Some(u) => u,
+        None => return Redirect::to("/login").into_response(),
+    };
+
+    if !session_auth.is_moderator() {
+        return Redirect::to("/profile").into_response();
+    }
+
+    let template = ModeratorDashboardTemplate {
+        current_username: user.username.clone(),
+        current_user_role: session_auth.role_str(),
+    };
+
+    template.into_response()
+}
+
+pub async fn admin_dashboard(session_auth: SessionAuth) -> Response {
+    let user = match &session_auth.user {
+        Some(u) => u,
+        None => return Redirect::to("/login").into_response(),
+    };
+
+    if !session_auth.is_admin() {
+        return Redirect::to("/profile").into_response();
+    }
+
+    let template = AdminDashboardTemplate {
+        current_username: user.username.clone(),
+        current_user_role: session_auth.role_str(),
+    };
+
+    template.into_response()
+}
+
 pub async fn public_likes_page(
     State(state): State<AppState>,
     session_auth: SessionAuth,
     Path(username): Path<String>,
 ) -> Response {
-    let current_username = session_auth
-        .user
-        .as_ref()
-        .map(|u| u.username.clone())
-        .unwrap_or_default();
+    let current_username = session_auth.username();
+    let current_user_role = session_auth.role_str();
 
     let target_user: User = match sqlx::query_as::<_, User>(
         "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE LOWER(username) = LOWER($1)"
@@ -534,6 +589,7 @@ pub async fn public_likes_page(
 
     let template = PublicLikesTemplate {
         current_username,
+        current_user_role,
         profile_username: target_user.username,
         liked_works: liked_items,
     };
@@ -546,11 +602,8 @@ pub async fn public_reading_list_page(
     session_auth: SessionAuth,
     Path(username): Path<String>,
 ) -> Response {
-    let current_username = session_auth
-        .user
-        .as_ref()
-        .map(|u| u.username.clone())
-        .unwrap_or_default();
+    let current_username = session_auth.username();
+    let current_user_role = session_auth.role_str();
 
     let target_user: User = match sqlx::query_as::<_, User>(
         "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE LOWER(username) = LOWER($1)"
@@ -574,6 +627,7 @@ pub async fn public_reading_list_page(
 
     let template = PublicReadingListTemplate {
         current_username,
+        current_user_role,
         profile_username: target_user.username,
         reading_items,
     };

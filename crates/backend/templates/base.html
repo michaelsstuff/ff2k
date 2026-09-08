@@ -231,6 +231,98 @@
             background-color: #374151;
             color: #d1d5db;
         }
+        .badge.badge-reader, .badge.reader {
+            background-color: #334155;
+            color: #94a3b8;
+        }
+        .badge.badge-author, .badge.author {
+            background-color: #312e81;
+            color: #c7d2fe;
+        }
+        .badge.badge-moderator, .badge.moderator {
+            background-color: #78350f;
+            color: #fde68a;
+        }
+        .badge.badge-admin, .badge.admin {
+            background-color: #7f1d1d;
+            color: #fca5a5;
+        }
+
+        /* User Dropdown Navigation */
+        .user-menu-wrapper {
+            position: relative;
+            display: inline-block;
+        }
+        .user-menu-btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-color);
+            color: var(--text-color);
+            padding: 0.35rem 0.75rem;
+            border-radius: 9999px;
+            font-weight: 500;
+            font-size: 0.9rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            transition: all 0.15s ease;
+        }
+        .user-menu-btn:hover {
+            background-color: var(--border-color);
+            border-color: var(--primary);
+        }
+        .user-dropdown {
+            position: absolute;
+            right: 0;
+            top: calc(100% + 0.5rem);
+            width: 230px;
+            background-color: var(--surface-color);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
+            z-index: 1000;
+            overflow: hidden;
+            text-align: left;
+        }
+        .user-dropdown-header {
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid var(--border-color);
+            background-color: rgba(15, 23, 42, 0.4);
+        }
+        .user-dropdown-item {
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            padding: 0.6rem 1rem;
+            color: var(--text-color) !important;
+            text-decoration: none !important;
+            font-size: 0.875rem;
+            font-weight: 500;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+        .user-dropdown-item:hover {
+            background-color: rgba(99, 102, 241, 0.1);
+            color: var(--primary-light) !important;
+        }
+        .user-dropdown-item.danger {
+            color: var(--danger-text) !important;
+        }
+        .user-dropdown-item.danger:hover {
+            background-color: rgba(239, 68, 68, 0.12);
+            color: #f87171 !important;
+        }
+        .user-dropdown-divider {
+            height: 1px;
+            background-color: var(--border-color);
+            margin: 0.35rem 0;
+        }
+        .user-dropdown-badge {
+            font-size: 0.7rem;
+            font-weight: 600;
+            padding: 0.15rem 0.45rem;
+            border-radius: 9999px;
+            text-transform: capitalize;
+        }
         footer {
             border-top: 1px solid var(--border-color);
             padding: 2rem;
@@ -254,10 +346,94 @@
             <a href="/works">Works</a>
             <a href="/fandoms">Fandoms</a>
             {% if !current_username.is_empty() %}
-            <a href="/profile" style="color: var(--text-color); font-weight: 600; font-size: 0.95rem; text-decoration: none;">👤 {{ current_username }}</a>
-            <a href="/logout" style="color: var(--danger-text); font-size: 0.9rem; text-decoration: underline;">Logout</a>
-            {% else %}
+            <div class="user-menu-wrapper" x-data="{ open: false }">
+                <button @click="open = !open" type="button" class="user-menu-btn" aria-haspopup="true" :aria-expanded="open">
+                    <span style="font-size: 1rem;">👤</span>
+                    <span>{{ current_username }}</span>
+                    {% if current_user_role == "admin" %}
+                    <span class="badge badge-admin user-dropdown-badge">Admin</span>
+                    {% else if current_user_role == "moderator" %}
+                    <span class="badge badge-moderator user-dropdown-badge">Mod</span>
+                    {% else if current_user_role == "author" %}
+                    <span class="badge badge-author user-dropdown-badge">Author</span>
+                    {% endif %}
+                    <span style="font-size: 0.65rem; color: var(--text-muted); transition: transform 0.2s;" :style="open ? 'transform: rotate(180deg)' : ''">▼</span>
+                </button>
+                <div x-show="open" 
+                     @click.outside="open = false" 
+                     x-transition:enter="transition ease-out duration-100"
+                     x-transition:enter-start="transform opacity-0 scale-95"
+                     x-transition:enter-end="transform opacity-100 scale-100"
+                     x-transition:leave="transition ease-in duration-75"
+                     x-transition:leave-start="transform opacity-100 scale-100"
+                     x-transition:leave-end="transform opacity-0 scale-95"
+                     class="user-dropdown" 
+                     style="display: none;">
+                    <div class="user-dropdown-header">
+                        <div style="font-weight: 600; color: var(--text-color); font-size: 0.95rem;">{{ current_username }}</div>
+                        <div style="display: flex; align-items: center; gap: 0.4rem; margin-top: 0.25rem;">
+                            <span style="font-size: 0.75rem; color: var(--text-muted);">Role:</span>
+                            {% if current_user_role == "admin" %}
+                            <span class="badge badge-admin user-dropdown-badge">Administrator</span>
+                            {% else if current_user_role == "moderator" %}
+                            <span class="badge badge-moderator user-dropdown-badge">Moderator</span>
+                            {% else if current_user_role == "author" %}
+                            <span class="badge badge-author user-dropdown-badge">Author</span>
+                            {% else %}
+                            <span class="badge badge-reader user-dropdown-badge">Reader</span>
+                            {% endif %}
+                        </div>
+                    </div>
 
+                    <div style="padding: 0.35rem 0;">
+                        <a href="/profile" class="user-dropdown-item">
+                            <span>👤</span>
+                            <span>My Profile</span>
+                        </a>
+                        <a href="/profile?tab=favorites" class="user-dropdown-item">
+                            <span>❤️</span>
+                            <span>Favorites</span>
+                        </a>
+                        <a href="/profile?tab=history" class="user-dropdown-item">
+                            <span>📖</span>
+                            <span>Reading Shelf</span>
+                        </a>
+                        <a href="/profile?tab=settings" class="user-dropdown-item">
+                            <span>⚙️</span>
+                            <span>Account Settings</span>
+                        </a>
+
+                        {% if current_user_role == "author" || current_user_role == "moderator" || current_user_role == "admin" %}
+                        <div class="user-dropdown-divider"></div>
+                        <a href="/author/dashboard" class="user-dropdown-item">
+                            <span>✍️</span>
+                            <span>Author Studio</span>
+                        </a>
+                        {% endif %}
+
+                        {% if current_user_role == "moderator" || current_user_role == "admin" %}
+                        <a href="/moderator/dashboard" class="user-dropdown-item">
+                            <span>🛡️</span>
+                            <span>Moderator Dashboard</span>
+                        </a>
+                        {% endif %}
+
+                        {% if current_user_role == "admin" %}
+                        <a href="/admin/dashboard" class="user-dropdown-item">
+                            <span>⚡</span>
+                            <span>Admin Dashboard</span>
+                        </a>
+                        {% endif %}
+
+                        <div class="user-dropdown-divider"></div>
+                        <a href="/logout" class="user-dropdown-item danger">
+                            <span>🚪</span>
+                            <span>Sign Out</span>
+                        </a>
+                    </div>
+                </div>
+            </div>
+            {% else %}
             <a href="/login">Login</a>
             <a href="/register" class="btn" style="padding: 0.35rem 0.85rem; font-size: 0.9rem;">Register</a>
             {% endif %}

@@ -36,6 +36,7 @@ pub struct WorkViewItem {
 #[template(path = "index.html")]
 pub struct IndexTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub country_code: String,
     pub works: Vec<WorkViewItem>,
 }
@@ -45,7 +46,8 @@ pub async fn index_handler(
     geo: EdgeGeo,
     session_auth: SessionAuth,
 ) -> impl IntoResponse {
-    let current_username = session_auth.user.map(|u| u.username).unwrap_or_default();
+    let current_username = session_auth.username();
+    let current_user_role = session_auth.role_str();
 
     let works: Vec<Work> = sqlx::query_as::<_, Work>(
         r#"
@@ -91,6 +93,7 @@ pub async fn index_handler(
 
     IndexTemplate {
         current_username,
+        current_user_role,
         country_code: geo.country_code,
         works: work_items,
     }

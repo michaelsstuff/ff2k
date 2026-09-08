@@ -37,6 +37,7 @@ pub struct GlobalTagOption {
 #[template(path = "author/works_form.html")]
 pub struct WorkFormTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub is_editing: bool,
     #[allow(dead_code)]
     pub work_id: Option<Uuid>,
@@ -58,6 +59,7 @@ pub struct WorkFormTemplate {
 #[template(path = "author/chapters_list.html")]
 pub struct ChaptersListTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub work: WorkFullMetadata,
     pub chapters: Vec<Chapter>,
 }
@@ -66,6 +68,7 @@ pub struct ChaptersListTemplate {
 #[template(path = "author/chapter_editor.html")]
 pub struct ChapterEditorTemplate {
     pub current_username: String,
+    pub current_user_role: String,
     pub is_editing: bool,
     pub work_id: Uuid,
     pub work_title: String,
@@ -202,8 +205,10 @@ pub async fn new_work_page(State(state): State<AppState>, session_auth: SessionA
     let fandoms = load_fandom_options(&state, &[]).await;
     let global_tags = load_global_tag_options(&state, &[]).await;
 
+    let current_user_role = user.role.as_str().to_string();
     let template = WorkFormTemplate {
         current_username: user.username,
+        current_user_role,
         is_editing: false,
         work_id: None,
         title: String::new(),
@@ -271,8 +276,10 @@ pub async fn new_work_submit(
         Err(e) => {
             let fandoms = load_fandom_options(&state, &form.fandom_ids).await;
             let global_tags = load_global_tag_options(&state, &form.global_tag_ids).await;
+            let current_user_role = user.role.as_str().to_string();
             let template = WorkFormTemplate {
                 current_username: user.username,
+                current_user_role,
                 is_editing: false,
                 work_id: None,
                 title: form.title,
@@ -336,8 +343,10 @@ pub async fn edit_work_page(
     let fandoms = load_fandom_options(&state, &selected_fandom_ids).await;
     let global_tags = load_global_tag_options(&state, &selected_global_tag_ids).await;
 
+    let current_user_role = user.role.as_str().to_string();
     let template = WorkFormTemplate {
         current_username: user.username,
+        current_user_role,
         is_editing: true,
         work_id: Some(work.id),
         title: work.title,
@@ -414,8 +423,10 @@ pub async fn edit_work_submit(
         Err(e) => {
             let fandoms = load_fandom_options(&state, &form.fandom_ids).await;
             let global_tags = load_global_tag_options(&state, &form.global_tag_ids).await;
+            let current_user_role = user.role.as_str().to_string();
             let template = WorkFormTemplate {
                 current_username: user.username,
+                current_user_role,
                 is_editing: true,
                 work_id: Some(work_id),
                 title: form.title,
@@ -484,8 +495,10 @@ pub async fn chapters_list_page(
         .await
         .unwrap_or_default();
 
+    let current_user_role = user.role.as_str().to_string();
     let template = ChaptersListTemplate {
         current_username: user.username,
+        current_user_role,
         work: meta,
         chapters,
     };
@@ -503,17 +516,19 @@ pub async fn new_chapter_page(
         None => return Redirect::to("/login").into_response(),
     };
 
+    if let Err(e) = work_service::check_work_authorization(&state, work_id, user.id, false).await {
+        return render_html_error(StatusCode::FORBIDDEN, e.to_string());
+    }
+
     let work = match work_service::fetch_work_by_id(&state, work_id).await {
         Ok(w) => w,
         Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
     };
 
-    if let Err(e) = work_service::check_work_authorization(&state, work_id, user.id, false).await {
-        return render_html_error(StatusCode::FORBIDDEN, e.to_string());
-    }
-
+    let current_user_role = user.role.as_str().to_string();
     let template = ChapterEditorTemplate {
         current_username: user.username,
+        current_user_role,
         is_editing: false,
         work_id,
         work_title: work.title,
@@ -557,8 +572,10 @@ pub async fn new_chapter_submit(
             let work = work_service::fetch_work_by_id(&state, work_id)
                 .await
                 .unwrap();
+            let current_user_role = user.role.as_str().to_string();
             let template = ChapterEditorTemplate {
                 current_username: user.username,
+                current_user_role,
                 is_editing: false,
                 work_id,
                 work_title: work.title,
@@ -602,8 +619,10 @@ pub async fn edit_chapter_page(
 
     let is_published = chapter.published_at.is_some();
 
+    let current_user_role = user.role.as_str().to_string();
     let template = ChapterEditorTemplate {
         current_username: user.username,
+        current_user_role,
         is_editing: true,
         work_id,
         work_title: work.title,
@@ -647,8 +666,10 @@ pub async fn edit_chapter_submit(
             let work = work_service::fetch_work_by_id(&state, work_id)
                 .await
                 .unwrap();
+            let current_user_role = user.role.as_str().to_string();
             let template = ChapterEditorTemplate {
                 current_username: user.username,
+                current_user_role,
                 is_editing: true,
                 work_id,
                 work_title: work.title,

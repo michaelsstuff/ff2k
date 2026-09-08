@@ -32,6 +32,11 @@ pub fn router() -> Router<AppState> {
         .route("/author/become-author", post(profile_web::become_author))
         .route("/author/dashboard", get(profile_web::author_dashboard))
         .route(
+            "/moderator/dashboard",
+            get(profile_web::moderator_dashboard),
+        )
+        .route("/admin/dashboard", get(profile_web::admin_dashboard))
+        .route(
             "/author/works/new",
             get(author_web::new_work_page).post(author_web::new_work_submit),
         )

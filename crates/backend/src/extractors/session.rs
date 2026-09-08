@@ -1,7 +1,10 @@
 use crate::state::AppState;
 use axum::{async_trait, extract::FromRequestParts, http::request::Parts};
 use deadpool_redis::redis::AsyncCommands;
-use shared::{models::User, AppError};
+use shared::{
+    models::{User, UserRole},
+    AppError,
+};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -15,6 +18,47 @@ impl SessionAuth {
         self.user.as_ref().ok_or_else(|| {
             AppError::Unauthorized("Login required to perform this action".to_string())
         })
+    }
+
+    pub fn username(&self) -> String {
+        self.user
+            .as_ref()
+            .map(|u| u.username.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn role_str(&self) -> String {
+        self.user
+            .as_ref()
+            .map(|u| u.role.as_str().to_string())
+            .unwrap_or_default()
+    }
+
+    #[allow(dead_code)]
+    pub fn is_author(&self) -> bool {
+        self.user
+            .as_ref()
+            .map(|u| {
+                matches!(
+                    u.role,
+                    UserRole::Author | UserRole::Moderator | UserRole::Admin
+                )
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn is_moderator(&self) -> bool {
+        self.user
+            .as_ref()
+            .map(|u| matches!(u.role, UserRole::Moderator | UserRole::Admin))
+            .unwrap_or(false)
+    }
+
+    pub fn is_admin(&self) -> bool {
+        self.user
+            .as_ref()
+            .map(|u| matches!(u.role, UserRole::Admin))
+            .unwrap_or(false)
     }
 
     #[allow(dead_code)]
@@ -96,5 +140,87 @@ impl FromRequestParts<AppState> for SessionAuth {
             user,
             session_id: Some(session_id),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{NaiveDate, Utc};
+    use shared::models::UserStatus;
+
+    fn mock_user_with_role(role: UserRole) -> User {
+        User {
+            id: Uuid::new_v4(),
+            username: "testuser".to_string(),
+            email: Some("test@example.com".to_string()),
+            role,
+            date_of_birth: NaiveDate::from_ymd_opt(1995, 1, 1).unwrap(),
+            is_age_verified: true,
+            adult_content_enabled: true,
+            country_code: "US".to_string(),
+            status: UserStatus::Active,
+            bio: Some("Test bio".to_string()),
+            avatar_url: None,
+            likes_list_public: true,
+            reading_history_enabled: true,
+            reading_list_public: true,
+            reading_speed_wpm: 250,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn test_session_auth_role_methods() {
+        let auth_reader = SessionAuth {
+            user: Some(mock_user_with_role(UserRole::Reader)),
+            session_id: Some("sess1".to_string()),
+        };
+        assert_eq!(auth_reader.username(), "testuser");
+        assert_eq!(auth_reader.role_str(), "reader");
+        assert!(!auth_reader.is_author());
+        assert!(!auth_reader.is_moderator());
+        assert!(!auth_reader.is_admin());
+
+        let auth_author = SessionAuth {
+            user: Some(mock_user_with_role(UserRole::Author)),
+            session_id: Some("sess2".to_string()),
+        };
+        assert_eq!(auth_author.role_str(), "author");
+        assert!(auth_author.is_author());
+        assert!(!auth_author.is_moderator());
+        assert!(!auth_author.is_admin());
+
+        let auth_moderator = SessionAuth {
+            user: Some(mock_user_with_role(UserRole::Moderator)),
+            session_id: Some("sess3".to_string()),
+        };
+        assert_eq!(auth_moderator.role_str(), "moderator");
+        assert!(auth_moderator.is_author());
+        assert!(auth_moderator.is_moderator());
+        assert!(!auth_moderator.is_admin());
+
+        let auth_admin = SessionAuth {
+            user: Some(mock_user_with_role(UserRole::Admin)),
+            session_id: Some("sess4".to_string()),
+        };
+        assert_eq!(auth_admin.role_str(), "admin");
+        assert!(auth_admin.is_author());
+        assert!(auth_admin.is_moderator());
+        assert!(auth_admin.is_admin());
+    }
+
+    #[test]
+    fn test_session_auth_empty() {
+        let auth_anon = SessionAuth {
+            user: None,
+            session_id: None,
+        };
+        assert_eq!(auth_anon.username(), "");
+        assert_eq!(auth_anon.role_str(), "");
+        assert!(!auth_anon.is_author());
+        assert!(!auth_anon.is_moderator());
+        assert!(!auth_anon.is_admin());
     }
 }

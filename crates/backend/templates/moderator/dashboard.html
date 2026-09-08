@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block title %}Moderator Dashboard - FF2K{% endblock %}
+
+{% block meta_description %}FF2K Moderator Operations and Content Review Dashboard{% endblock %}
+
+{% block content %}
+<div style="max-width: 1000px; margin: 1.5rem auto;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+        <div>
+            <h1 style="margin: 0; font-size: 1.8rem; display: flex; align-items: center; gap: 0.5rem;">
+                <span>🛡️</span> Moderator Dashboard
+            </h1>
+            <p style="color: var(--text-muted); margin: 0.25rem 0 0 0;">
+                Content safety, reports triage, and community enforcement tools.
+            </p>
+        </div>
+        <div style="display: flex; gap: 0.75rem;">
+            <span class="badge badge-moderator" style="font-size: 0.9rem; padding: 0.35rem 0.75rem;">Staff Access</span>
+        </div>
+    </div>
+
+    <!-- Quick Stats Grid -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 2rem;">
+        <div class="card" style="padding: 1.25rem; display: flex; align-items: center; gap: 1rem;">
+            <div style="font-size: 2rem; background: rgba(99, 102, 241, 0.1); width: 50px; height: 50px; border-radius: 10px; display: flex; align-items: center; justify-content: center;">
+                📋
+            </div>
+            <div>
+                <div style="font-size: 1.4rem; font-weight: 700; color: var(--text-color);">0</div>
+                <div style="font-size: 0.85rem; color: var(--text-muted);">Pending Reports</div>
+            </div>
+        </div>
+
+        <div class="card" style="padding: 1.25rem; display: flex; align-items: center; gap: 1rem;">
+            <div style="font-size: 2rem; background: rgba(245, 158, 11, 0.1); width: 50px; height: 50px; border-radius: 10px; display: flex; align-items: center; justify-content: center;">
+                ⏳
+            </div>
+            <div>
+                <div style="font-size: 1.4rem; font-weight: 700; color: var(--text-color);">0</div>
+                <div style="font-size: 0.85rem; color: var(--text-muted);">Held For Review</div>
+            </div>
+        </div>
+
+        <div class="card" style="padding: 1.25rem; display: flex; align-items: center; gap: 1rem;">
+            <div style="font-size: 2rem; background: rgba(16, 185, 129, 0.1); width: 50px; height: 50px; border-radius: 10px; display: flex; align-items: center; justify-content: center;">
+                ✅
+            </div>
+            <div>
+                <div style="font-size: 1.4rem; font-weight: 700; color: var(--text-color);">100%</div>
+                <div style="font-size: 0.85rem; color: var(--text-muted);">Queue Health</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <div class="card" style="padding: 2rem; text-align: center; margin-bottom: 2rem;">
+        <div style="font-size: 3rem; margin-bottom: 1rem;">🛡️</div>
+        <h2 style="margin: 0 0 0.5rem 0;">Moderation Center Ready</h2>
+        <p style="color: var(--text-muted); max-width: 580px; margin: 0 auto 1.5rem auto;">
+            The moderation review pipeline, report triage queue, and fast-track infringement moderation tools will be accessible in this workspace. All automated safety filters are currently active.
+        </p>
+        <div style="display: flex; justify-content: center; gap: 1rem;">
+            <a href="/works" class="btn" style="background: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-color);">Browse Archive</a>
+            <a href="/profile" class="btn">Back to Profile</a>
+        </div>
+    </div>
+</div>
+{% endblock %}
