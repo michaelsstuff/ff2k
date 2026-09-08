@@ -1,20 +1,73 @@
 {% extends "base.html" %}
 
-{% block title %}Browse Works - FF2K{% endblock %}
+{% block title %}Search & Browse Works - FF2K{% endblock %}
 
-{% block meta_description %}Explore the latest fanfiction works and stories on FF2K. Filter by fandoms, ratings, tags, and completion status.{% endblock %}
+{% block meta_description %}Explore and search fanfiction works on FF2K. Filter and sort by Date Updated, Highest Rated (Bayesian score), Most Popular, and Most Read.{% endblock %}
 
 {% block content %}
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
-    <h2>Browse Published Works</h2>
-    <div>
-        <span class="badge">Country: {{ country_code }}</span>
+<div style="margin-bottom: 2rem;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
+        <div>
+            <h2 style="margin: 0 0 0.25rem 0;">Search & Browse Works</h2>
+            <p style="color: var(--text-muted); margin: 0; font-size: 0.95rem;">Discover fanfiction across all fandoms with dynamic Bayesian ranking and customizable feeds.</p>
+        </div>
+        <div>
+            <span class="badge">Country: {{ country_code }}</span>
+        </div>
+    </div>
+
+    <!-- Search & Sorting Controls Bar -->
+    <div class="card" style="padding: 1.25rem; margin-bottom: 1.5rem;">
+        <form method="GET" action="/works" style="display: flex; flex-direction: column; gap: 1rem;">
+            <!-- Keyword Search Row -->
+            <div style="display: flex; gap: 0.5rem;">
+                <input type="text" name="q" value="{{ current_q }}" placeholder="Search stories by title, summary, or keywords..." style="flex: 1; padding: 0.6rem 1rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color); font-size: 0.95rem;">
+                <input type="hidden" name="sort" value="{{ current_sort }}">
+                <button type="submit" class="btn" style="padding: 0.6rem 1.25rem; font-weight: 500;">Search</button>
+                {% if !current_q.is_empty() %}
+                <a href="/works?sort={{ current_sort }}" class="btn" style="background-color: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-muted); padding: 0.6rem 1rem; text-decoration: none;">Clear</a>
+                {% endif %}
+            </div>
+
+            <!-- Sorting Tabs / Buttons -->
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; border-top: 1px solid var(--border-color); padding-top: 1rem;">
+                <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                    <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 0.25rem;">Sort By:</span>
+                    <a href="/works?sort=date_updated{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "date_updated" || current_sort == "updated" %}background-color: var(--primary); color: white;{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
+                        🕒 Date Updated
+                    </a>
+                    <a href="/works?sort=highest_rated{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "highest_rated" || current_sort == "bayesian" %}background-color: var(--primary); color: white;{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}" title="Ranked by Bayesian score balancing like ratio with sample size">
+                        ⭐ Highest Rated
+                    </a>
+                    <a href="/works?sort=most_popular{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "most_popular" || current_sort == "likes" %}background-color: var(--primary); color: white;{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
+                        ❤️ Most Popular
+                    </a>
+                    <a href="/works?sort=most_read{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "most_read" || current_sort == "views" %}background-color: var(--primary); color: white;{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
+                        👁️ Most Read
+                    </a>
+                </div>
+                <div style="font-size: 0.85rem; color: var(--text-muted);">
+                    Showing <strong>{{ works.len() }}</strong> result(s)
+                </div>
+            </div>
+        </form>
     </div>
 </div>
 
 {% if works.is_empty() %}
-<div class="card" style="text-align: center; padding: 3rem 1.5rem;">
-    <p style="color: var(--text-muted); font-size: 1.1rem;">No works found. Publish your first story via the API!</p>
+<div class="card" style="text-align: center; padding: 3.5rem 1.5rem;">
+    <div style="font-size: 2.5rem; margin-bottom: 0.75rem;">🔍</div>
+    <h3 style="margin: 0 0 0.5rem 0;">No matching works found</h3>
+    <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0 0 1.25rem 0;">
+        {% if !current_q.is_empty() %}
+        No stories matched your search for "{{ current_q }}". Try different keywords or clear your search query.
+        {% else %}
+        No published stories available yet.
+        {% endif %}
+    </p>
+    {% if !current_q.is_empty() %}
+    <a href="/works" class="btn">View All Works</a>
+    {% endif %}
 </div>
 {% else %}
 <div class="works-grid">
@@ -66,7 +119,8 @@
     <div class="work-footer">
         <span><strong>{{ work.word_count }}</strong> words</span>
         <span><strong>{{ work.chapter_count }}</strong> chapter(s)</span>
-        <span>Status: <strong>{{ work.completion_status_label }}</strong></span>
+        <span>❤️ <strong>{{ work.likes_count }}</strong></span>
+        <span>👁️ <strong>{{ work.views_count }}</strong></span>
         <span>Language: {{ work.language }}</span>
     </div>
 </div>

@@ -19,14 +19,16 @@ use shared::{
 
 use uuid::Uuid;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
 pub struct ListWorksQuery {
     pub limit: Option<i64>,
     pub offset: Option<i64>,
     pub fandom_id: Option<Uuid>,
+    pub sort: Option<shared::models::WorkSortOrder>,
+    pub q: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct WorkResponse {
     pub id: Uuid,
     pub title: String,
@@ -36,6 +38,9 @@ pub struct WorkResponse {
     pub language: String,
     pub word_count: i32,
     pub chapter_count: i32,
+    pub likes_count: i32,
+    pub views_count: i32,
+    pub bayesian_score: f64,
     pub status: WorkStatus,
     pub completion_status: CompletionStatus,
     pub is_locked: bool,
@@ -55,6 +60,9 @@ impl From<Work> for WorkResponse {
             language: w.language,
             word_count: w.word_count,
             chapter_count: w.chapter_count,
+            likes_count: w.likes_count,
+            views_count: w.views_count,
+            bayesian_score: w.bayesian_score,
             status: w.status,
             completion_status: w.completion_status,
             is_locked: w.is_locked,
@@ -88,85 +96,69 @@ pub async fn list_works(
     let limit = query.limit.unwrap_or(20).clamp(1, 100);
     let offset = query.offset.unwrap_or(0).max(0);
 
-    // App Store compliance / Age-Gate & Fandom filtering
-    let works: Vec<Work> = match (age_ctx.is_adult_verified, query.fandom_id) {
-        (true, Some(fandom_id)) => {
-            sqlx::query_as::<_, Work>(
-                r#"
-                SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating,
-                       w.language, w.word_count, w.chapter_count, w.likes_count, w.status, w.completion_status,
-                       w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
-                FROM works w
-                JOIN work_fandoms wf ON w.id = wf.work_id
-                WHERE w.status = 'published' AND wf.fandom_id = $3
-                ORDER BY w.created_at DESC
-                LIMIT $1 OFFSET $2
-                "#,
-            )
-            .bind(limit)
-            .bind(offset)
-            .bind(fandom_id)
-            .fetch_all(state.db())
-            .await
-            .map_err(AppError::DatabaseError)?
+    let mut builder = sqlx::QueryBuilder::<sqlx::Postgres>::new(
+        r#"
+        SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating,
+               w.language, w.word_count, w.chapter_count, w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status,
+               w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
+        FROM works w
+        "#,
+    );
+
+    if query.fandom_id.is_some() {
+        builder.push(" JOIN work_fandoms wf ON w.id = wf.work_id ");
+    }
+
+    builder.push(" WHERE w.status = 'published' ");
+
+    if !age_ctx.is_adult_verified {
+        builder.push(" AND w.rating != 'explicit' ");
+    }
+
+    if let Some(fandom_id) = query.fandom_id {
+        builder.push(" AND wf.fandom_id = ").push_bind(fandom_id);
+    }
+
+    if let Some(q) = query.q.as_deref() {
+        let q_clean = q.trim();
+        if !q_clean.is_empty() {
+            let pattern = format!("%{}%", q_clean);
+            builder
+                .push(" AND (w.title ILIKE ")
+                .push_bind(pattern.clone())
+                .push(" OR w.summary ILIKE ")
+                .push_bind(pattern)
+                .push(") ");
         }
-        (false, Some(fandom_id)) => {
-            sqlx::query_as::<_, Work>(
-                r#"
-                SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating,
-                       w.language, w.word_count, w.chapter_count, w.likes_count, w.status, w.completion_status,
-                       w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
-                FROM works w
-                JOIN work_fandoms wf ON w.id = wf.work_id
-                WHERE w.status = 'published' AND w.rating != 'explicit' AND wf.fandom_id = $3
-                ORDER BY w.created_at DESC
-                LIMIT $1 OFFSET $2
-                "#,
-            )
-            .bind(limit)
-            .bind(offset)
-            .bind(fandom_id)
-            .fetch_all(state.db())
-            .await
-            .map_err(AppError::DatabaseError)?
+    }
+
+    let sort = query.sort.unwrap_or_default();
+    match sort {
+        shared::models::WorkSortOrder::DateUpdated => {
+            builder.push(" ORDER BY w.updated_at DESC ");
         }
-        (true, None) => {
-            sqlx::query_as::<_, Work>(
-                r#"
-                SELECT id, title, slug, summary, authors_note, rating,
-                       language, word_count, chapter_count, likes_count, status, completion_status,
-                       is_locked, cover_image_url, minhash_signature, created_at, updated_at
-                FROM works
-                WHERE status = 'published'
-                ORDER BY created_at DESC
-                LIMIT $1 OFFSET $2
-                "#,
-            )
-            .bind(limit)
-            .bind(offset)
-            .fetch_all(state.db())
-            .await
-            .map_err(AppError::DatabaseError)?
+        shared::models::WorkSortOrder::HighestRated => {
+            builder.push(" ORDER BY w.bayesian_score DESC, w.updated_at DESC ");
         }
-        (false, None) => {
-            sqlx::query_as::<_, Work>(
-                r#"
-                SELECT id, title, slug, summary, authors_note, rating,
-                       language, word_count, chapter_count, likes_count, status, completion_status,
-                       is_locked, cover_image_url, minhash_signature, created_at, updated_at
-                FROM works
-                WHERE status = 'published' AND rating != 'explicit'
-                ORDER BY created_at DESC
-                LIMIT $1 OFFSET $2
-                "#,
-            )
-            .bind(limit)
-            .bind(offset)
-            .fetch_all(state.db())
-            .await
-            .map_err(AppError::DatabaseError)?
+        shared::models::WorkSortOrder::MostPopular => {
+            builder.push(" ORDER BY w.likes_count DESC, w.updated_at DESC ");
         }
-    };
+        shared::models::WorkSortOrder::MostRead => {
+            builder.push(" ORDER BY w.views_count DESC, w.updated_at DESC ");
+        }
+    }
+
+    builder
+        .push(" LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
+
+    let works: Vec<Work> = builder
+        .build_query_as::<Work>()
+        .fetch_all(state.db())
+        .await
+        .map_err(AppError::DatabaseError)?;
 
     let response = works.into_iter().map(WorkResponse::from).collect();
     Ok(Json(response))
@@ -180,7 +172,7 @@ pub async fn get_work(
     let work: Work = sqlx::query_as::<_, Work>(
         r#"
         SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, status, completion_status,
+               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works
         WHERE id = $1
@@ -230,7 +222,7 @@ pub async fn get_chapter(
     let work: Work = sqlx::query_as::<_, Work>(
         r#"
         SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, status, completion_status,
+               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works
         WHERE id = $1
@@ -351,7 +343,7 @@ pub async fn queue_work_export_api(
     let work: Work = sqlx::query_as::<_, Work>(
         r#"
         SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, status, completion_status,
+               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works
         WHERE id = $1 AND status = 'published'
@@ -433,7 +425,7 @@ pub async fn download_epub_api(
     let work: Work = sqlx::query_as::<_, Work>(
         r#"
         SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, status, completion_status,
+               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works
         WHERE id = $1 AND status = 'published'
@@ -515,7 +507,7 @@ pub async fn download_pdf_api(
     let work: Work = sqlx::query_as::<_, Work>(
         r#"
         SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, status, completion_status,
+               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works
         WHERE id = $1 AND status = 'published'

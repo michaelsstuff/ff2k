@@ -904,3 +904,339 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
         .execute(&db)
         .await;
 }
+
+#[tokio::test]
+async fn test_privacy_preserving_view_tracking_and_batch_flush() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+
+    let redis_cfg = RedisConfig::from_url(&config.redis_url);
+    let redis = match redis_cfg.create_pool(Some(Runtime::Tokio1)) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("Skipping integration test; Redis not available: {:?}", e);
+            return;
+        }
+    };
+
+    let work_id = Uuid::new_v4();
+    let slug = format!("view-test-{}", &work_id.simple().to_string()[..6]);
+
+    // 1. Create a published work
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, language, likes_count, views_count, bayesian_score, status) VALUES ($1, 'View Test Work', $2, 'Summary', 'general'::content_rating, 'en', 5, 0, 0.0, 'published'::work_status)"
+    )
+    .bind(work_id)
+    .bind(&slug)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let mut redis_conn = redis.get().await.unwrap();
+
+    // 2. Simulate views from multiple subnets
+    let ip1_a = "198.51.100.42";
+    let ip1_b = "198.51.100.88"; // Same /24 subnet -> Should be deduplicated
+    let ip2 = "203.0.113.15"; // Different subnet -> Counted
+
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let view_key = format!("work:{}:views:{}", work_id, today);
+
+    // Subnet 1 first read: should be new
+    let subnet1 = shared::crypto::mask_ip_to_subnet(ip1_a);
+    let is_new_1: i64 = redis_conn.sadd(&view_key, &subnet1).await.unwrap();
+    assert_eq!(is_new_1, 1, "First read from subnet1 should return 1");
+    let _: () = redis_conn.expire(&view_key, 86400).await.unwrap();
+    let _: () = redis_conn
+        .hincr("ff2k:views:pending", work_id.to_string(), 1)
+        .await
+        .unwrap();
+
+    // Subnet 1 duplicate read from different host in same subnet: should NOT be new
+    let subnet1_dup = shared::crypto::mask_ip_to_subnet(ip1_b);
+    let is_new_1_dup: i64 = redis_conn.sadd(&view_key, &subnet1_dup).await.unwrap();
+    assert_eq!(
+        is_new_1_dup, 0,
+        "Refresh / same subnet read should be deduplicated"
+    );
+
+    // Subnet 2 first read: should be new
+    let subnet2 = shared::crypto::mask_ip_to_subnet(ip2);
+    let is_new_2: i64 = redis_conn.sadd(&view_key, &subnet2).await.unwrap();
+    assert_eq!(is_new_2, 1, "First read from subnet2 should return 1");
+    let _: () = redis_conn
+        .hincr("ff2k:views:pending", work_id.to_string(), 1)
+        .await
+        .unwrap();
+
+    // Check pending count in Redis
+    let pending_count: i32 = redis_conn
+        .hget("ff2k:views:pending", work_id.to_string())
+        .await
+        .unwrap();
+    assert_eq!(pending_count, 2, "Pending count in Redis should be 2");
+
+    // 3. Batch flush views into Postgres using UNNEST handler logic
+    let (c, r): (f64, f64) = sqlx::query_as(
+        "SELECT confidence_c, global_ratio_r FROM site_scoring_constants WHERE id = 1",
+    )
+    .fetch_optional(&db)
+    .await
+    .unwrap_or(None)
+    .unwrap_or((50.0, 0.0));
+
+    let work_ids = vec![work_id];
+    let delta_views = vec![pending_count];
+
+    let rows_affected = sqlx::query(
+        r#"
+        UPDATE works w
+        SET views_count = w.views_count + b.delta_views,
+            bayesian_score = (
+                (w.likes_count::float8 + ($3::float8 * $4::float8)) /
+                ((w.views_count + b.delta_views)::float8 + $3::float8)
+            )
+        FROM unnest($1::uuid[], $2::int[]) AS b(work_id, delta_views)
+        WHERE w.id = b.work_id
+        "#,
+    )
+    .bind(&work_ids)
+    .bind(&delta_views)
+    .bind(c)
+    .bind(r)
+    .execute(&db)
+    .await
+    .unwrap()
+    .rows_affected();
+
+    assert_eq!(rows_affected, 1);
+
+    // Verify views_count and bayesian_score updated in DB
+    let (views, bayes): (i32, f64) =
+        sqlx::query_as("SELECT views_count, bayesian_score FROM works WHERE id = $1")
+            .bind(work_id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+
+    assert_eq!(views, 2);
+    assert!(bayes > 0.0);
+
+    // Clean up
+    let _: () = redis_conn.del(&view_key).await.unwrap_or(());
+    let _: () = redis_conn.del("ff2k:views:pending").await.unwrap_or(());
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+}
+
+#[tokio::test]
+async fn test_dynamic_bayesian_scoring_and_dormant_alignment() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+
+    // Create 3 works with distinct like/view ratios
+    let work_small = Uuid::new_v4(); // 5 likes, 5 views (100% conversion, small sample)
+    let work_popular = Uuid::new_v4(); // 400 likes, 1000 views (40% conversion, high volume)
+    let work_low = Uuid::new_v4(); // 1 like, 500 views (0.2% conversion)
+
+    sqlx::query("INSERT INTO works (id, title, slug, summary, rating, language, likes_count, views_count, status) VALUES ($1, 'Small Work', $2, 'Sum', 'general'::content_rating, 'en', 5, 5, 'published'::work_status)")
+        .bind(work_small)
+        .bind(format!("small-{}", work_small.simple()))
+        .execute(&db).await.unwrap();
+
+    sqlx::query("INSERT INTO works (id, title, slug, summary, rating, language, likes_count, views_count, status) VALUES ($1, 'Popular Work', $2, 'Sum', 'general'::content_rating, 'en', 400, 1000, 'published'::work_status)")
+        .bind(work_popular)
+        .bind(format!("pop-{}", work_popular.simple()))
+        .execute(&db).await.unwrap();
+
+    sqlx::query("INSERT INTO works (id, title, slug, summary, rating, language, likes_count, views_count, status) VALUES ($1, 'Low Work', $2, 'Sum', 'general'::content_rating, 'en', 1, 500, 'published'::work_status)")
+        .bind(work_low)
+        .bind(format!("low-{}", work_low.simple()))
+        .execute(&db).await.unwrap();
+
+    // Compute dynamic site constants
+    let (global_ratio, confidence_c): (f64, f64) = sqlx::query_as(
+        r#"
+        SELECT 
+            COALESCE(SUM(likes_count)::FLOAT8 / NULLIF(SUM(views_count)::FLOAT8, 0), 0.0) AS global_ratio,
+            GREATEST(
+                COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY views_count::FLOAT8), 50.0),
+                50.0
+            ) AS confidence_c
+        FROM works
+        WHERE status = 'published' AND views_count > 0
+        "#,
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    assert!(
+        confidence_c >= 50.0,
+        "Confidence constant C must have a floor of at least 50.0"
+    );
+    assert!(global_ratio > 0.0, "Global ratio R must be positive");
+
+    // Full-table alignment update on published works
+    sqlx::query(
+        r#"
+        UPDATE works
+        SET bayesian_score = (
+            (likes_count::FLOAT8 + ($1::FLOAT8 * $2::FLOAT8)) /
+            (views_count::FLOAT8 + $1::FLOAT8)
+        )
+        WHERE status = 'published'
+        "#,
+    )
+    .bind(confidence_c)
+    .bind(global_ratio)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let score_small: f64 = sqlx::query_scalar("SELECT bayesian_score FROM works WHERE id = $1")
+        .bind(work_small)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let score_pop: f64 = sqlx::query_scalar("SELECT bayesian_score FROM works WHERE id = $1")
+        .bind(work_popular)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let score_low: f64 = sqlx::query_scalar("SELECT bayesian_score FROM works WHERE id = $1")
+        .bind(work_low)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+    // High volume work with 200 likes outranks small work with 5 likes despite 100% conversion on small work
+    assert!(
+        score_pop > score_small,
+        "Popular high-volume work ({:.4}) must outrank small sample work ({:.4}) due to C constant",
+        score_pop,
+        score_small
+    );
+    assert!(
+        score_small > score_low,
+        "Small 100% work ({:.4}) must outrank low conversion work ({:.4})",
+        score_small,
+        score_low
+    );
+
+    // Clean up
+    let _ = sqlx::query("DELETE FROM works WHERE id IN ($1, $2, $3)")
+        .bind(work_small)
+        .bind(work_popular)
+        .bind(work_low)
+        .execute(&db)
+        .await;
+}
+
+#[tokio::test]
+async fn test_search_and_customizable_sorting() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+
+    let w1 = Uuid::new_v4();
+    let w2 = Uuid::new_v4();
+
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, language, likes_count, views_count, bayesian_score, status, updated_at) VALUES ($1, 'Cyberpunk Odyssey', $2, 'Neon sci-fi adventure', 'general'::content_rating, 'en', 100, 50, 0.75, 'published'::work_status, NOW() - INTERVAL '2 hours')"
+    )
+    .bind(w1)
+    .bind(format!("cyberpunk-{}", w1.simple()))
+    .execute(&db).await.unwrap();
+
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, language, likes_count, views_count, bayesian_score, status, updated_at) VALUES ($1, 'Solar Flare Chronicles', $2, 'Space opera epic', 'general'::content_rating, 'en', 20, 500, 0.15, 'published'::work_status, NOW())"
+    )
+    .bind(w2)
+    .bind(format!("solar-{}", w2.simple()))
+    .execute(&db).await.unwrap();
+
+    // 1. Sort by Date Updated (Default): w2 is updated more recently than w1
+    let sorted_updated: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM works WHERE id IN ($1, $2) ORDER BY updated_at DESC")
+            .bind(w1)
+            .bind(w2)
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(sorted_updated, vec![w2, w1]);
+
+    // 2. Sort by Highest Rated (Bayesian Score): w1 has 0.75 vs w2 0.15
+    let sorted_rated: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM works WHERE id IN ($1, $2) ORDER BY bayesian_score DESC, updated_at DESC",
+    )
+    .bind(w1)
+    .bind(w2)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(sorted_rated, vec![w1, w2]);
+
+    // 3. Sort by Most Popular (Likes): w1 has 100 likes vs w2 20 likes
+    let sorted_popular: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM works WHERE id IN ($1, $2) ORDER BY likes_count DESC, updated_at DESC",
+    )
+    .bind(w1)
+    .bind(w2)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(sorted_popular, vec![w1, w2]);
+
+    // 4. Sort by Most Read (Views): w2 has 500 views vs w1 50 views
+    let sorted_read: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM works WHERE id IN ($1, $2) ORDER BY views_count DESC, updated_at DESC",
+    )
+    .bind(w1)
+    .bind(w2)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(sorted_read, vec![w2, w1]);
+
+    // 5. Keyword search test
+    let search_results: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM works WHERE id IN ($1, $2) AND (title ILIKE $3 OR summary ILIKE $3)",
+    )
+    .bind(w1)
+    .bind(w2)
+    .bind("%Cyberpunk%")
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(search_results, vec![w1]);
+
+    // Clean up
+    let _ = sqlx::query("DELETE FROM works WHERE id IN ($1, $2)")
+        .bind(w1)
+        .bind(w2)
+        .execute(&db)
+        .await;
+}

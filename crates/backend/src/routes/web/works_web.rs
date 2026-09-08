@@ -31,6 +31,13 @@ pub struct WorkDetailQuery {
     pub export_queued: Option<String>,
 }
 
+#[derive(Debug, Deserialize, Default)]
+pub struct WorksBrowseQuery {
+    pub q: Option<String>,
+    pub sort: Option<shared::models::WorkSortOrder>,
+    pub fandom: Option<String>,
+}
+
 #[derive(Template)]
 #[template(path = "works/list.html")]
 pub struct WorksListTemplate {
@@ -38,6 +45,8 @@ pub struct WorksListTemplate {
     pub current_user_role: String,
     pub country_code: String,
     pub works: Vec<WorkViewItem>,
+    pub current_sort: String,
+    pub current_q: String,
 }
 
 #[derive(Template)]
@@ -120,6 +129,7 @@ pub struct ChapterReadItem {
 
 pub async fn list_works_web(
     State(state): State<AppState>,
+    Query(query): Query<WorksBrowseQuery>,
     geo: EdgeGeo,
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
@@ -127,35 +137,69 @@ pub async fn list_works_web(
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
 
-    let works: Vec<Work> = if age_ctx.is_adult_verified {
-        sqlx::query_as::<_, Work>(
-            r#"
-            SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status,
-                   is_locked, cover_image_url, minhash_signature, created_at, updated_at
-            FROM works
-            WHERE status = 'published'
-            ORDER BY created_at DESC
-            LIMIT 50
-            "#,
-        )
+    let mut builder = sqlx::QueryBuilder::<sqlx::Postgres>::new(
+        r#"
+        SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
+               w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status,
+               w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
+        FROM works w
+        "#,
+    );
+
+    if query.fandom.is_some() {
+        builder.push(
+            " JOIN work_fandoms wf ON w.id = wf.work_id JOIN fandoms f ON wf.fandom_id = f.id ",
+        );
+    }
+
+    builder.push(" WHERE w.status = 'published' ");
+
+    if !age_ctx.is_adult_verified {
+        builder.push(" AND w.rating != 'explicit' ");
+    }
+
+    if let Some(fandom_slug) = query.fandom.as_deref() {
+        if !fandom_slug.trim().is_empty() {
+            builder.push(" AND f.slug = ").push_bind(fandom_slug.trim());
+        }
+    }
+
+    if let Some(q) = query.q.as_deref() {
+        let q_clean = q.trim();
+        if !q_clean.is_empty() {
+            let pattern = format!("%{}%", q_clean);
+            builder
+                .push(" AND (w.title ILIKE ")
+                .push_bind(pattern.clone())
+                .push(" OR w.summary ILIKE ")
+                .push_bind(pattern)
+                .push(") ");
+        }
+    }
+
+    let sort = query.sort.unwrap_or_default();
+    match sort {
+        shared::models::WorkSortOrder::DateUpdated => {
+            builder.push(" ORDER BY w.updated_at DESC ");
+        }
+        shared::models::WorkSortOrder::HighestRated => {
+            builder.push(" ORDER BY w.bayesian_score DESC, w.updated_at DESC ");
+        }
+        shared::models::WorkSortOrder::MostPopular => {
+            builder.push(" ORDER BY w.likes_count DESC, w.updated_at DESC ");
+        }
+        shared::models::WorkSortOrder::MostRead => {
+            builder.push(" ORDER BY w.views_count DESC, w.updated_at DESC ");
+        }
+    }
+
+    builder.push(" LIMIT 50 ");
+
+    let works: Vec<Work> = builder
+        .build_query_as::<Work>()
         .fetch_all(state.db())
         .await
-        .unwrap_or_default()
-    } else {
-        sqlx::query_as::<_, Work>(
-            r#"
-            SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status,
-                   is_locked, cover_image_url, minhash_signature, created_at, updated_at
-            FROM works
-            WHERE status = 'published' AND rating != 'explicit'
-            ORDER BY created_at DESC
-            LIMIT 50
-            "#,
-        )
-        .fetch_all(state.db())
-        .await
-        .unwrap_or_default()
-    };
+        .unwrap_or_default();
 
     let mut work_items = Vec::with_capacity(works.len());
     for w in works {
@@ -172,6 +216,9 @@ pub async fn list_works_web(
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,
+                likes_count: meta.likes_count,
+                views_count: meta.views_count,
+                bayesian_score: meta.bayesian_score,
                 fandoms: meta.fandoms,
                 authors: meta.authors,
                 warnings: meta.warnings,
@@ -183,11 +230,16 @@ pub async fn list_works_web(
         }
     }
 
+    let current_q = query.q.unwrap_or_default();
+    let current_sort = sort.as_str().to_string();
+
     WorksListTemplate {
         current_username,
         current_user_role,
         country_code: geo.country_code,
         works: work_items,
+        current_sort,
+        current_q,
     }
 }
 
@@ -631,6 +683,7 @@ pub async fn get_export_status_web(
 pub async fn read_chapter_web(
     State(state): State<AppState>,
     Path((slug, seq)): Path<(String, i32)>,
+    geo: EdgeGeo,
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
@@ -653,6 +706,10 @@ pub async fn read_chapter_web(
             "Age verification is required to view this adult content.".to_string(),
         );
     }
+
+    // Privacy-preserving unique view tracking in Redis
+    let client_ip = geo.client_ip.as_deref().unwrap_or("127.0.0.1");
+    let _ = crate::services::views_service::record_work_view(&state, work.id, client_ip).await;
 
     let chapter = match work_service::get_chapter_details(&state, work.id, seq).await {
         Ok(c) => c,

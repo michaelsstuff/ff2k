@@ -41,7 +41,7 @@ pub async fn record_chapter_progress_buffered(
 
     let work: Work = sqlx::query_as::<_, Work>(
         r#"
-        SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status,
+        SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works WHERE id = $1
         "#,
@@ -190,7 +190,7 @@ pub async fn get_work_reading_progress(
 ) -> AppResult<WorkProgressResponse> {
     let work: Work = sqlx::query_as::<_, Work>(
         r#"
-        SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status,
+        SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works WHERE id = $1
         "#,

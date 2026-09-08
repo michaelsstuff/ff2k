@@ -23,6 +23,10 @@ pub struct WorkViewItem {
     pub language: String,
     pub word_count: i32,
     pub chapter_count: i32,
+    pub likes_count: i32,
+    pub views_count: i32,
+    #[allow(dead_code)]
+    pub bayesian_score: f64,
     pub fandoms: Vec<(String, String)>,
     pub authors: Vec<String>,
     pub warnings: Vec<String>,
@@ -52,7 +56,7 @@ pub async fn index_handler(
     let works: Vec<Work> = sqlx::query_as::<_, Work>(
         r#"
         SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, status, completion_status,
+               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works
         WHERE status = 'published' AND rating != 'explicit'
@@ -81,6 +85,9 @@ pub async fn index_handler(
             language: meta.language,
             word_count: meta.word_count,
             chapter_count: meta.chapter_count,
+            likes_count: meta.likes_count,
+            views_count: meta.views_count,
+            bayesian_score: meta.bayesian_score,
             fandoms: meta.fandoms,
             authors: meta.authors,
             warnings: meta.warnings,

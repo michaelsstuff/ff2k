@@ -105,7 +105,7 @@ pub async fn get_fandom_web(
         sqlx::query_as::<_, Work>(
             r#"
             SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
-                   w.likes_count, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
+                   w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
             FROM works w
             JOIN work_fandoms wf ON w.id = wf.work_id
             WHERE wf.fandom_id = $1 AND w.status = 'published'
@@ -121,7 +121,7 @@ pub async fn get_fandom_web(
         sqlx::query_as::<_, Work>(
             r#"
             SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
-                   w.likes_count, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
+                   w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
             FROM works w
             JOIN work_fandoms wf ON w.id = wf.work_id
             WHERE wf.fandom_id = $1 AND w.status = 'published' AND w.rating != 'explicit'
@@ -150,6 +150,9 @@ pub async fn get_fandom_web(
                 language: meta.language,
                 word_count: meta.word_count,
                 chapter_count: meta.chapter_count,
+                likes_count: meta.likes_count,
+                views_count: meta.views_count,
+                bayesian_score: meta.bayesian_score,
                 fandoms: meta.fandoms,
                 authors: meta.authors,
                 warnings: meta.warnings,

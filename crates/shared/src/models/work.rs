@@ -129,6 +129,53 @@ pub struct SeriesAuthor {
     pub status: CollaborationStatus,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkSortOrder {
+    #[default]
+    #[serde(alias = "updated", alias = "date_updated", alias = "latest")]
+    DateUpdated,
+    #[serde(alias = "highest_rated", alias = "bayesian", alias = "rating")]
+    HighestRated,
+    #[serde(alias = "most_popular", alias = "popular", alias = "likes")]
+    MostPopular,
+    #[serde(alias = "most_read", alias = "views", alias = "reads")]
+    MostRead,
+}
+
+impl WorkSortOrder {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            WorkSortOrder::DateUpdated => "date_updated",
+            WorkSortOrder::HighestRated => "highest_rated",
+            WorkSortOrder::MostPopular => "most_popular",
+            WorkSortOrder::MostRead => "most_read",
+        }
+    }
+
+    pub fn display_label(&self) -> &'static str {
+        match self {
+            WorkSortOrder::DateUpdated => "Date Updated",
+            WorkSortOrder::HighestRated => "Highest Rated",
+            WorkSortOrder::MostPopular => "Most Popular",
+            WorkSortOrder::MostRead => "Most Read",
+        }
+    }
+}
+
+impl std::str::FromStr for WorkSortOrder {
+    type Err = std::convert::Infallible;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "highest_rated" | "bayesian" | "rating" => Ok(WorkSortOrder::HighestRated),
+            "most_popular" | "popular" | "likes" => Ok(WorkSortOrder::MostPopular),
+            "most_read" | "views" | "reads" => Ok(WorkSortOrder::MostRead),
+            _ => Ok(WorkSortOrder::DateUpdated),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct Work {
     pub id: Uuid,
@@ -141,6 +188,8 @@ pub struct Work {
     pub word_count: i32,
     pub chapter_count: i32,
     pub likes_count: i32,
+    pub views_count: i32,
+    pub bayesian_score: f64,
     pub status: WorkStatus,
     pub completion_status: CompletionStatus,
     pub is_locked: bool,
@@ -308,5 +357,40 @@ mod tests {
         assert!(!ContentRating::Teen.is_adult());
         assert!(ContentRating::Mature.is_adult());
         assert!(ContentRating::Explicit.is_adult());
+    }
+
+    #[test]
+    fn test_work_sort_order_defaults_and_parsing() {
+        use std::str::FromStr;
+
+        assert_eq!(WorkSortOrder::default(), WorkSortOrder::DateUpdated);
+        assert_eq!(
+            WorkSortOrder::from_str("highest_rated").unwrap(),
+            WorkSortOrder::HighestRated
+        );
+        assert_eq!(
+            WorkSortOrder::from_str("bayesian").unwrap(),
+            WorkSortOrder::HighestRated
+        );
+        assert_eq!(
+            WorkSortOrder::from_str("most_popular").unwrap(),
+            WorkSortOrder::MostPopular
+        );
+        assert_eq!(
+            WorkSortOrder::from_str("likes").unwrap(),
+            WorkSortOrder::MostPopular
+        );
+        assert_eq!(
+            WorkSortOrder::from_str("most_read").unwrap(),
+            WorkSortOrder::MostRead
+        );
+        assert_eq!(
+            WorkSortOrder::from_str("views").unwrap(),
+            WorkSortOrder::MostRead
+        );
+        assert_eq!(
+            WorkSortOrder::from_str("unknown_query").unwrap(),
+            WorkSortOrder::DateUpdated
+        );
     }
 }

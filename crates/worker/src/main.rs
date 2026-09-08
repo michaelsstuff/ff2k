@@ -40,6 +40,8 @@ async fn main() -> anyhow::Result<()> {
 
     let mut shutdown_signal = tokio::spawn(wait_for_shutdown());
     let mut stale_check_interval = tokio::time::interval(Duration::from_secs(3600));
+    let mut views_flush_interval = tokio::time::interval(Duration::from_secs(30));
+    let mut constants_calc_interval = tokio::time::interval(Duration::from_secs(12 * 3600));
 
     loop {
         tokio::select! {
@@ -50,6 +52,16 @@ async fn main() -> anyhow::Result<()> {
             _ = stale_check_interval.tick() => {
                 if let Err(e) = handlers::abandonment::handle_check_abandoned_works(&db).await {
                     tracing::error!("Periodic stale works abandonment check failed: {:?}", e);
+                }
+            }
+            _ = views_flush_interval.tick() => {
+                if let Err(e) = handlers::views::handle_flush_views(&db, &redis_pool).await {
+                    tracing::error!("Periodic story views batch flush failed: {:?}", e);
+                }
+            }
+            _ = constants_calc_interval.tick() => {
+                if let Err(e) = handlers::scoring::handle_calculate_bayesian_scores(&db).await {
+                    tracing::error!("Periodic Bayesian scoring calculation failed: {:?}", e);
                 }
             }
             res = poll_and_execute_job(&db, &redis_pool, &storage) => {
@@ -132,6 +144,12 @@ async fn poll_and_execute_job(
         }
         BackgroundJob::CheckAbandonedWorks => {
             handlers::abandonment::handle_check_abandoned_works(db).await?;
+        }
+        BackgroundJob::FlushViews => {
+            handlers::views::handle_flush_views(db, redis_pool).await?;
+        }
+        BackgroundJob::CalculateBayesianScores => {
+            handlers::scoring::handle_calculate_bayesian_scores(db).await?;
         }
     }
 

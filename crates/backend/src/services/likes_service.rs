@@ -35,7 +35,21 @@ pub async fn record_work_like(
 
         if insert_res.rows_affected() > 0 {
             let new_count: i32 = sqlx::query_scalar(
-                "UPDATE works SET likes_count = likes_count + 1 WHERE id = $1 RETURNING likes_count"
+                r#"
+                UPDATE works w
+                SET likes_count = w.likes_count + 1,
+                    bayesian_score = (
+                        ((w.likes_count + 1)::float8 + (k.confidence_c * k.global_ratio_r)) /
+                        (w.views_count::float8 + k.confidence_c)
+                    )
+                FROM (
+                    SELECT confidence_c, global_ratio_r 
+                    FROM site_scoring_constants 
+                    WHERE id = 1
+                ) k
+                WHERE w.id = $1 
+                RETURNING w.likes_count
+                "#,
             )
             .bind(work_id)
             .fetch_one(&mut *tx)
@@ -106,7 +120,21 @@ pub async fn record_work_like(
     }
 
     let new_count: i32 = sqlx::query_scalar(
-        "UPDATE works SET likes_count = likes_count + 1 WHERE id = $1 RETURNING likes_count",
+        r#"
+        UPDATE works w
+        SET likes_count = w.likes_count + 1,
+            bayesian_score = (
+                ((w.likes_count + 1)::float8 + (k.confidence_c * k.global_ratio_r)) /
+                (w.views_count::float8 + k.confidence_c)
+            )
+        FROM (
+            SELECT confidence_c, global_ratio_r 
+            FROM site_scoring_constants 
+            WHERE id = 1
+        ) k
+        WHERE w.id = $1 
+        RETURNING w.likes_count
+        "#,
     )
     .bind(work_id)
     .fetch_one(state.db())
@@ -144,7 +172,21 @@ pub async fn record_api_work_like(
 
     if insert_res.rows_affected() > 0 {
         let new_count: i32 = sqlx::query_scalar(
-            "UPDATE works SET likes_count = likes_count + 1 WHERE id = $1 RETURNING likes_count",
+            r#"
+            UPDATE works w
+            SET likes_count = w.likes_count + 1,
+                bayesian_score = (
+                    ((w.likes_count + 1)::float8 + (k.confidence_c * k.global_ratio_r)) /
+                    (w.views_count::float8 + k.confidence_c)
+                )
+            FROM (
+                SELECT confidence_c, global_ratio_r 
+                FROM site_scoring_constants 
+                WHERE id = 1
+            ) k
+            WHERE w.id = $1 
+            RETURNING w.likes_count
+            "#,
         )
         .bind(work_id)
         .fetch_one(&mut *tx)
@@ -168,7 +210,7 @@ pub async fn fetch_user_liked_works(state: &AppState, user_id: Uuid) -> AppResul
     let works: Vec<Work> = sqlx::query_as::<_, Work>(
         r#"
         SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
-               w.likes_count, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
+               w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
         FROM works w
         JOIN work_likes wl ON w.id = wl.work_id
         WHERE wl.user_id = $1 AND w.status = 'published'

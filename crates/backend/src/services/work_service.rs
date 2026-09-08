@@ -43,6 +43,8 @@ pub struct WorkFullMetadata {
     pub word_count: i32,
     pub chapter_count: i32,
     pub likes_count: i32,
+    pub views_count: i32,
+    pub bayesian_score: f64,
     #[allow(dead_code)]
     pub status: shared::models::WorkStatus,
     pub completion_status: shared::models::CompletionStatus,
@@ -108,9 +110,9 @@ pub async fn create_work(state: &AppState, user: &User, req: CreateWorkRequest) 
     // 1. Insert Work
     let work = sqlx::query_as::<_, Work>(
         r#"
-        INSERT INTO works (id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status, is_locked)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 0, 0, 'draft', $8, FALSE)
-        RETURNING id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status, is_locked, cover_image_url, minhash_signature, created_at, updated_at
+        INSERT INTO works (id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status, is_locked)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 0, 0, 0, 0.0, 'draft', $8, FALSE)
+        RETURNING id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status, is_locked, cover_image_url, minhash_signature, created_at, updated_at
         "#
     )
     .bind(work_id)
@@ -288,7 +290,7 @@ pub async fn update_work(
             language = $7,
             updated_at = NOW()
         WHERE id = $8
-        RETURNING id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status, is_locked, cover_image_url, minhash_signature, created_at, updated_at
+        RETURNING id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status, is_locked, cover_image_url, minhash_signature, created_at, updated_at
         "#
     )
     .bind(&req.title)
@@ -802,7 +804,7 @@ pub async fn fetch_work_author_chapters(
 pub async fn fetch_work_by_id(state: &AppState, work_id: Uuid) -> AppResult<Work> {
     let work = sqlx::query_as::<_, Work>(
         r#"
-        SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status,
+        SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works
         WHERE id = $1
@@ -820,7 +822,7 @@ pub async fn fetch_work_by_id(state: &AppState, work_id: Uuid) -> AppResult<Work
 pub async fn fetch_work_by_slug(state: &AppState, slug: &str) -> AppResult<Work> {
     let work = sqlx::query_as::<_, Work>(
         r#"
-        SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status,
+        SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
                is_locked, cover_image_url, minhash_signature, created_at, updated_at
         FROM works
         WHERE slug = $1
@@ -923,6 +925,8 @@ pub async fn fetch_work_full_metadata(state: &AppState, work: Work) -> AppResult
         word_count: work.word_count,
         chapter_count: work.chapter_count,
         likes_count: work.likes_count,
+        views_count: work.views_count,
+        bayesian_score: work.bayesian_score,
         status: work.status,
         completion_status: work.completion_status,
         is_locked: work.is_locked,

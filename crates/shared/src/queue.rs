@@ -24,6 +24,8 @@ pub enum BackgroundJob {
         work_id: Uuid,
     },
     CheckAbandonedWorks,
+    FlushViews,
+    CalculateBayesianScores,
 }
 
 #[derive(Clone)]
