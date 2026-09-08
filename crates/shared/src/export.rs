@@ -253,13 +253,158 @@ pub fn build_epub_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error
     let container_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
   <rootfiles>
-    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+    <rootfile full-path="EPUB/content.opf" media-type="application/oebps-package+xml"/>
   </rootfiles>
 </container>"#;
     zip.write_all(container_xml.as_bytes())?;
 
-    // 3. OEBPS/content.opf
-    zip.start_file("OEBPS/content.opf", deflated_options)?;
+    // 3. EPUB/style.css
+    zip.start_file("EPUB/style.css", deflated_options)?;
+    let css = r#"@charset "utf-8";
+body {
+    font-family: "Georgia", "Palatino Linotype", "Book Antiqua", "Palatino", "Times New Roman", serif;
+    font-size: 1em;
+    line-height: 1.75;
+    color: #1a1a1a;
+    background-color: #ffffff;
+    margin: 4% 6%;
+    padding: 0;
+}
+h1, h2, h3, h4, .work-title, .chapter-title {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-weight: 700;
+    color: #1e1b4b;
+    line-height: 1.25;
+}
+.title-page {
+    text-align: center;
+    margin: 4em auto 2em auto;
+    padding: 0 1em;
+}
+.work-title {
+    font-size: 2.2em;
+    margin: 0 0 0.3em 0;
+    color: #312e81;
+}
+.work-author {
+    font-size: 1.25em;
+    color: #4b5563;
+    margin: 0 0 1.5em 0;
+    font-style: italic;
+}
+.ornament {
+    margin: 1.8em auto;
+    font-size: 1.1em;
+    color: #94a3b8;
+    letter-spacing: 0.4em;
+    text-align: center;
+}
+.metadata-card {
+    background-color: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 1.2em 1.5em;
+    margin: 2em auto;
+    text-align: left;
+    font-size: 0.9em;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.6;
+}
+.metadata-row {
+    margin: 0.4em 0;
+    color: #334155;
+}
+.metadata-label {
+    font-weight: 600;
+    color: #1e293b;
+    margin-right: 0.3em;
+}
+.badge {
+    display: inline-block;
+    padding: 0.15em 0.5em;
+    border-radius: 4px;
+    font-size: 0.85em;
+    font-weight: 600;
+    background-color: #e0e7ff;
+    color: #3730a3;
+}
+.summary-box {
+    margin: 2em auto;
+    padding: 1.2em 1.5em;
+    border-left: 4px solid #6366f1;
+    background-color: #f8fafc;
+    border-radius: 0 8px 8px 0;
+    text-align: left;
+    font-size: 0.95em;
+}
+.summary-box h3 {
+    margin: 0 0 0.5em 0;
+    font-size: 1.1em;
+    color: #312e81;
+}
+.summary-box p {
+    margin: 0;
+    color: #334155;
+    line-height: 1.6;
+}
+.footer-brand {
+    margin-top: 4em;
+    padding-top: 1.5em;
+    border-top: 1px solid #e2e8f0;
+    font-size: 0.8em;
+    color: #94a3b8;
+    text-align: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+.chapter-header {
+    text-align: center;
+    margin: 3em auto 2em auto;
+    padding-bottom: 1.5em;
+    border-bottom: 1px solid #e2e8f0;
+}
+.chapter-num {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 0.85em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: #6366f1;
+    margin-bottom: 0.4em;
+}
+.chapter-title {
+    font-size: 1.65em;
+    margin: 0;
+    color: #0f172a;
+}
+.authors-note {
+    margin: 2em 0;
+    padding: 1.2em 1.4em;
+    background-color: #f8fafc;
+    border-left: 3px solid #6366f1;
+    border-radius: 0 6px 6px 0;
+    font-style: italic;
+    color: #475569;
+    font-size: 0.92em;
+    line-height: 1.6;
+}
+.authors-note strong {
+    font-style: normal;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #1e293b;
+}
+.chapter-content {
+    margin: 2em 0;
+    font-size: 1.05em;
+}
+.chapter-content p {
+    margin: 0 0 1.25em 0;
+    text-align: justify;
+}
+"#;
+    zip.write_all(css.as_bytes())?;
+
+    // 4. EPUB/content.opf
+    zip.start_file("EPUB/content.opf", deflated_options)?;
     let mut opf = String::new();
     opf.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     opf.push_str("<package xmlns=\"http://www.idpf.org/2007/opf\" unique-identifier=\"pub-id\" version=\"3.0\">\n");
@@ -290,6 +435,7 @@ pub fn build_epub_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error
     opf.push_str("  </metadata>\n");
 
     opf.push_str("  <manifest>\n");
+    opf.push_str("    <item id=\"css\" href=\"style.css\" media-type=\"text/css\"/>\n");
     opf.push_str("    <item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n");
     opf.push_str(
         "    <item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n",
@@ -317,8 +463,8 @@ pub fn build_epub_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error
     opf.push_str("</package>\n");
     zip.write_all(opf.as_bytes())?;
 
-    // 4. OEBPS/toc.ncx
-    zip.start_file("OEBPS/toc.ncx", deflated_options)?;
+    // 5. EPUB/toc.ncx
+    zip.start_file("EPUB/toc.ncx", deflated_options)?;
     let mut ncx = String::new();
     ncx.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     ncx.push_str("<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\">\n");
@@ -342,11 +488,11 @@ pub fn build_epub_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error
     ncx.push_str("  </navMap>\n</ncx>\n");
     zip.write_all(ncx.as_bytes())?;
 
-    // 5. OEBPS/nav.xhtml
-    zip.start_file("OEBPS/nav.xhtml", deflated_options)?;
+    // 6. EPUB/nav.xhtml
+    zip.start_file("EPUB/nav.xhtml", deflated_options)?;
     let mut nav = String::new();
-    nav.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<head><title>Table of Contents</title></head>\n<body>\n<nav epub:type=\"toc\" id=\"toc\">\n<h1>Table of Contents</h1>\n<ol>\n");
-    nav.push_str("  <li><a href=\"title.xhtml\">Cover &amp; Summary</a></li>\n");
+    nav.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<head><title>Table of Contents</title><link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head>\n<body>\n<nav epub:type=\"toc\" id=\"toc\">\n<h1>Table of Contents</h1>\n<ol>\n");
+    nav.push_str("  <li><a href=\"title.xhtml\">Cover &amp; Info</a></li>\n");
     for ch in &data.chapters {
         nav.push_str(&format!(
             "  <li><a href=\"chapter_{}.xhtml\">Chapter {}: {}</a></li>\n",
@@ -358,40 +504,51 @@ pub fn build_epub_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error
     nav.push_str("</ol>\n</nav>\n</body>\n</html>\n");
     zip.write_all(nav.as_bytes())?;
 
-    // 6. OEBPS/title.xhtml
-    zip.start_file("OEBPS/title.xhtml", deflated_options)?;
+    // 7. EPUB/title.xhtml
+    zip.start_file("EPUB/title.xhtml", deflated_options)?;
     let mut title_page = String::new();
     title_page.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\">\n");
     title_page.push_str(&format!(
-        "<head><title>{}</title></head>\n<body>\n<div style=\"text-align: center; margin: 3em 0;\">\n<h1>{}</h1>\n<h3>by {}</h3>\n",
+        "<head><title>{}</title><link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head>\n<body>\n<div class=\"title-page\">\n<h1 class=\"work-title\">{}</h1>\n<div class=\"work-author\">by {}</div>\n<div class=\"ornament\">&#10022; &#10022; &#10022;</div>\n",
         escape_xml(&data.title),
         escape_xml(&data.title),
         escape_xml(&data.authors.join(", "))
     ));
+
+    title_page.push_str("<div class=\"metadata-card\">\n");
     if !data.fandoms.is_empty() {
         title_page.push_str(&format!(
-            "<p><strong>Fandoms:</strong> {}</p>\n",
+            "<div class=\"metadata-row\"><span class=\"metadata-label\">Fandoms:</span> {}</div>\n",
             escape_xml(&data.fandoms.join(", "))
         ));
     }
     title_page.push_str(&format!(
-        "<p><strong>Rating:</strong> {} | <strong>Language:</strong> {}</p>\n</div>\n<hr/>\n<div>\n<h3>Summary</h3>\n<p>{}</p>\n</div>\n</body>\n</html>\n",
+        "<div class=\"metadata-row\"><span class=\"metadata-label\">Rating:</span> <span class=\"badge\">{}</span> &nbsp;&bull;&nbsp; <span class=\"metadata-label\">Language:</span> {}</div>\n",
         escape_xml(&data.rating),
-        escape_xml(&data.language),
+        escape_xml(&data.language)
+    ));
+    title_page.push_str(&format!(
+        "<div class=\"metadata-row\"><span class=\"metadata-label\">Chapters:</span> {}</div>\n",
+        data.chapters.len()
+    ));
+    title_page.push_str("</div>\n");
+
+    title_page.push_str(&format!(
+        "<div class=\"summary-box\">\n<h3>Summary</h3>\n<p>{}</p>\n</div>\n<div class=\"footer-brand\">Archived &amp; Published on FF2K &bull; Digital Edition</div>\n</div>\n</body>\n</html>\n",
         escape_xml(&data.summary)
     ));
     zip.write_all(title_page.as_bytes())?;
 
-    // 7. Chapters
+    // 8. Chapters
     for ch in &data.chapters {
         zip.start_file(
-            format!("OEBPS/chapter_{}.xhtml", ch.sequence_number),
+            format!("EPUB/chapter_{}.xhtml", ch.sequence_number),
             deflated_options,
         )?;
         let mut ch_page = String::new();
         ch_page.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\">\n");
         ch_page.push_str(&format!(
-            "<head><title>Chapter {}: {}</title></head>\n<body>\n<h2>Chapter {}: {}</h2>\n",
+            "<head><title>Chapter {}: {}</title><link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head>\n<body>\n<div class=\"chapter-header\">\n<div class=\"chapter-num\">Chapter {}</div>\n<h2 class=\"chapter-title\">{}</h2>\n</div>\n",
             ch.sequence_number,
             escape_xml(&ch.title),
             ch.sequence_number,
@@ -401,7 +558,7 @@ pub fn build_epub_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error
         if let Some(ref note) = ch.authors_note_before {
             if !note.trim().is_empty() {
                 ch_page.push_str(&format!(
-                    "<div style=\"font-style: italic; margin-bottom: 1.5em; background-color: #f3f4f6; padding: 0.5em;\"><strong>Author's Note:</strong> {}</div>\n",
+                    "<div class=\"authors-note\"><strong>Author's Note:</strong> {}</div>\n",
                     escape_xml(note)
                 ));
             }
@@ -418,7 +575,7 @@ pub fn build_epub_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error
         if let Some(ref note) = ch.authors_note_after {
             if !note.trim().is_empty() {
                 ch_page.push_str(&format!(
-                    "<div style=\"font-style: italic; margin-top: 1.5em; background-color: #f3f4f6; padding: 0.5em;\"><strong>End Note:</strong> {}</div>\n",
+                    "<div class=\"authors-note\"><strong>End Note:</strong> {}</div>\n",
                     escape_xml(note)
                 ));
             }
@@ -489,59 +646,112 @@ fn wrap_text(text: &str, max_chars_per_line: usize) -> Vec<String> {
 pub fn build_pdf_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error> {
     let mut pages: Vec<String> = Vec::new();
 
-    // 1. Title Page
+    // 1. Cover / Title Page
     let mut title_page = String::new();
-    title_page.push_str("BT\n/F2 22 Tf\n50 720 Td\n");
+    title_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n50 780 Td\n(FF2K DIGITAL EDITION  -  FANFICTION ARCHIVE) Tj\nET\n");
+    title_page.push_str("0.5 w\n0.8 0.8 0.85 RG\n50 772 m 545 772 l S\n");
+
+    title_page.push_str("BT\n/F2 22 Tf\n0.19 0.18 0.51 rg\n50 700 Td\n");
     title_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&data.title)));
     title_page.push_str("ET\n");
 
-    title_page.push_str("BT\n/F1 12 Tf\n50 680 Td\n");
+    title_page.push_str("BT\n/F1 12.5 Tf\n0.3 0.35 0.4 rg\n50 668 Td\n");
     title_page.push_str(&format!(
         "(by {}) Tj\n",
         escape_pdf_text(&data.authors.join(", "))
     ));
     title_page.push_str("ET\n");
 
-    title_page.push_str("BT\n/F1 10 Tf\n50 640 Td\n");
+    let mut meta_y = 620;
+    title_page.push_str(&format!(
+        "BT\n/F1 9.5 Tf\n0.2 0.25 0.3 rg\n50 {} Td\n",
+        meta_y
+    ));
     if !data.fandoms.is_empty() {
         title_page.push_str(&format!(
             "(Fandoms: {}) Tj\n0 -16 Td\n",
             escape_pdf_text(&data.fandoms.join(", "))
         ));
+        meta_y -= 16;
     }
     title_page.push_str(&format!(
-        "(Rating: {}  |  Language: {}) Tj\n0 -24 Td\n",
+        "(Rating: {}   |   Language: {}) Tj\n0 -16 Td\n",
         escape_pdf_text(&data.rating),
         escape_pdf_text(&data.language)
     ));
-    title_page.push_str("(Summary:) Tj\n0 -16 Td\n");
-    for line in wrap_text(&data.summary, 75) {
-        title_page.push_str(&format!("({}) Tj\n0 -14 Td\n", escape_pdf_text(&line)));
+    meta_y -= 16;
+    title_page.push_str(&format!("(Chapters: {}) Tj\n", data.chapters.len()));
+    title_page.push_str("ET\n");
+    meta_y -= 25;
+
+    title_page.push_str(&format!(
+        "0.5 w\n0.85 0.85 0.9 RG\n50 {} m 545 {} l S\n",
+        meta_y, meta_y
+    ));
+    meta_y -= 22;
+
+    title_page.push_str(&format!(
+        "BT\n/F2 11 Tf\n0.19 0.18 0.51 rg\n50 {} Td\n(SUMMARY) Tj\nET\n",
+        meta_y
+    ));
+    meta_y -= 18;
+    title_page.push_str(&format!(
+        "BT\n/F1 10 Tf\n0.25 0.25 0.25 rg\n50 {} Td\n",
+        meta_y
+    ));
+    for (idx, line) in wrap_text(&data.summary, 90).iter().enumerate() {
+        if idx > 0 {
+            title_page.push_str("0 -14.5 Td\n");
+        }
+        title_page.push_str(&format!("({}) Tj\n", escape_pdf_text(line)));
     }
     title_page.push_str("ET\n");
+
+    title_page.push_str("0.5 w\n0.85 0.85 0.85 RG\n50 52 m 545 52 l S\n");
+    title_page.push_str("BT\n/F1 8.5 Tf\n0.45 0.45 0.45 rg\n200 38 Td\n(Archived & Published on FF2K  -  https://ff2k.com) Tj\nET\n");
     pages.push(title_page);
 
     // 2. Chapters
     for ch in &data.chapters {
         let mut current_page = String::new();
-        let mut current_y = 750;
 
-        current_page.push_str("BT\n/F2 16 Tf\n50 750 Td\n");
-        current_page.push_str(&format!(
-            "(Chapter {}: {}) Tj\n",
-            ch.sequence_number,
-            escape_pdf_text(&ch.title)
-        ));
+        current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n50 802 Td\n");
+        current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&data.title)));
         current_page.push_str("ET\n");
-        current_y -= 40;
+
+        current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n420 802 Td\n");
+        current_page.push_str(&format!("(Chapter {}) Tj\n", ch.sequence_number));
+        current_page.push_str("ET\n");
+
+        current_page.push_str("0.5 w\n0.8 0.8 0.8 RG\n50 792 m 545 792 l S\n");
+
+        current_page.push_str("BT\n/F2 9.5 Tf\n0.39 0.4 0.95 rg\n50 755 Td\n");
+        current_page.push_str(&format!("(CHAPTER {}) Tj\n", ch.sequence_number));
+        current_page.push_str("ET\n");
+
+        current_page.push_str("BT\n/F2 16.5 Tf\n0.1 0.1 0.15 rg\n50 732 Td\n");
+        current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&ch.title)));
+        current_page.push_str("ET\n");
+
+        current_page.push_str("0.75 w\n0.8 0.8 0.85 RG\n50 718 m 545 718 l S\n");
+        let mut current_y = 690;
 
         if let Some(ref note) = ch.authors_note_before {
             if !note.trim().is_empty() {
-                current_page.push_str(&format!("BT\n/F3 10 Tf\n50 {} Td\n", current_y));
-                current_page.push_str("(Author Note:) Tj\n");
-                for line in wrap_text(note, 80) {
-                    current_page.push_str("0 -13 Td\n");
-                    current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&line)));
+                current_page.push_str(&format!(
+                    "BT\n/F2 9.5 Tf\n0.25 0.25 0.3 rg\n50 {} Td\n(Author's Note:) Tj\nET\n",
+                    current_y
+                ));
+                current_y -= 14;
+                current_page.push_str(&format!(
+                    "BT\n/F3 9.5 Tf\n0.3 0.3 0.35 rg\n50 {} Td\n",
+                    current_y
+                ));
+                for (idx, line) in wrap_text(note, 90).iter().enumerate() {
+                    if idx > 0 {
+                        current_page.push_str("0 -13.5 Td\n");
+                    }
+                    current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(line)));
                     current_y -= 13;
                 }
                 current_page.push_str("ET\n");
@@ -553,35 +763,55 @@ pub fn build_pdf_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error>
         let paragraphs: Vec<&str> = raw_text.split("\n\n").collect();
 
         for para in paragraphs {
-            let lines = wrap_text(para, 75);
+            let lines = wrap_text(para, 92);
             if lines.is_empty() {
                 continue;
             }
 
-            if current_y < 80 {
+            if current_y < 85 {
                 pages.push(current_page);
                 current_page = String::new();
-                current_y = 750;
+                current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n50 802 Td\n");
+                current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&data.title)));
+                current_page.push_str("ET\n");
+                current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n420 802 Td\n");
+                current_page.push_str(&format!("(Chapter {}) Tj\n", ch.sequence_number));
+                current_page.push_str("ET\n");
+                current_page.push_str("0.5 w\n0.8 0.8 0.8 RG\n50 792 m 545 792 l S\n");
+                current_y = 760;
             }
 
-            current_page.push_str(&format!("BT\n/F1 10 Tf\n50 {} Td\n", current_y));
+            current_page.push_str(&format!(
+                "BT\n/F1 10.5 Tf\n0.1 0.1 0.1 rg\n50 {} Td\n",
+                current_y
+            ));
             for (idx, line) in lines.iter().enumerate() {
                 if idx > 0 {
-                    current_page.push_str("0 -14 Td\n");
+                    current_page.push_str("0 -14.5 Td\n");
                 }
                 current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(line)));
                 current_y -= 14;
 
-                if current_y < 80 && idx + 1 < lines.len() {
+                if current_y < 85 && idx + 1 < lines.len() {
                     current_page.push_str("ET\n");
                     pages.push(current_page);
                     current_page = String::new();
-                    current_y = 750;
-                    current_page.push_str(&format!("BT\n/F1 10 Tf\n50 {} Td\n", current_y));
+                    current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n50 802 Td\n");
+                    current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&data.title)));
+                    current_page.push_str("ET\n");
+                    current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n420 802 Td\n");
+                    current_page.push_str(&format!("(Chapter {}) Tj\n", ch.sequence_number));
+                    current_page.push_str("ET\n");
+                    current_page.push_str("0.5 w\n0.8 0.8 0.8 RG\n50 792 m 545 792 l S\n");
+                    current_y = 760;
+                    current_page.push_str(&format!(
+                        "BT\n/F1 10.5 Tf\n0.1 0.1 0.1 rg\n50 {} Td\n",
+                        current_y
+                    ));
                 }
             }
             current_page.push_str("ET\n");
-            current_y -= 10;
+            current_y -= 8;
         }
 
         if let Some(ref note) = ch.authors_note_after {
@@ -589,13 +819,29 @@ pub fn build_pdf_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error>
                 if current_y < 120 {
                     pages.push(current_page);
                     current_page = String::new();
-                    current_y = 750;
+                    current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n50 802 Td\n");
+                    current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&data.title)));
+                    current_page.push_str("ET\n");
+                    current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n420 802 Td\n");
+                    current_page.push_str(&format!("(Chapter {}) Tj\n", ch.sequence_number));
+                    current_page.push_str("ET\n");
+                    current_page.push_str("0.5 w\n0.8 0.8 0.8 RG\n50 792 m 545 792 l S\n");
+                    current_y = 760;
                 }
-                current_page.push_str(&format!("BT\n/F3 10 Tf\n50 {} Td\n", current_y));
-                current_page.push_str("(End Note:) Tj\n");
-                for line in wrap_text(note, 80) {
-                    current_page.push_str("0 -13 Td\n");
-                    current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&line)));
+                current_page.push_str(&format!(
+                    "BT\n/F2 9.5 Tf\n0.25 0.25 0.3 rg\n50 {} Td\n(End Note:) Tj\nET\n",
+                    current_y
+                ));
+                current_y -= 14;
+                current_page.push_str(&format!(
+                    "BT\n/F3 9.5 Tf\n0.3 0.3 0.35 rg\n50 {} Td\n",
+                    current_y
+                ));
+                for (idx, line) in wrap_text(note, 90).iter().enumerate() {
+                    if idx > 0 {
+                        current_page.push_str("0 -13.5 Td\n");
+                    }
+                    current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(line)));
                 }
                 current_page.push_str("ET\n");
             }
@@ -608,6 +854,18 @@ pub fn build_pdf_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error>
 
     if pages.is_empty() {
         pages.push("BT\n/F1 12 Tf\n50 750 Td\n(No content available) Tj\nET\n".to_string());
+    }
+
+    let total_pages = pages.len();
+    for (i, stream_content) in pages.iter_mut().enumerate() {
+        if i > 0 {
+            stream_content.push_str("0.5 w\n0.85 0.85 0.85 RG\n50 52 m 545 52 l S\n");
+            stream_content.push_str(&format!(
+                "BT\n/F1 8.5 Tf\n0.45 0.45 0.45 rg\n265 38 Td\n(Page {} of {}) Tj\nET\n",
+                i + 1,
+                total_pages
+            ));
+        }
     }
     // Assemble PDF objects
     let mut pdf = Vec::new();

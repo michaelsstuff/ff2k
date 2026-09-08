@@ -390,6 +390,8 @@ pub async fn update_work(
         }
     }
 
+    let _ = state.storage().delete_work_exports(work_id).await;
+
     Ok(work)
 }
 
@@ -402,6 +404,8 @@ pub async fn delete_work(state: &AppState, user: &User, work_id: Uuid) -> AppRes
         .execute(state.db())
         .await
         .map_err(AppError::DatabaseError)?;
+
+    let _ = state.storage().delete_work_exports(work_id).await;
 
     Ok(())
 }
@@ -525,6 +529,8 @@ pub async fn create_chapter(
             })
             .await;
     }
+
+    let _ = state.storage().delete_work_exports(work_id).await;
 
     Ok(ChapterDetailsResponse {
         id: chapter.id,
@@ -698,6 +704,8 @@ pub async fn update_chapter(
             .await;
     }
 
+    let _ = state.storage().delete_work_exports(work_id).await;
+
     Ok(ChapterDetailsResponse {
         id: updated_chapter.id,
         work_id: updated_chapter.work_id,
@@ -764,6 +772,8 @@ pub async fn delete_chapter(
     .map_err(AppError::DatabaseError)?;
 
     tx.commit().await.map_err(AppError::DatabaseError)?;
+
+    let _ = state.storage().delete_work_exports(work_id).await;
 
     Ok(())
 }

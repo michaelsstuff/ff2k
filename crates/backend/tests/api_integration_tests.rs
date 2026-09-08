@@ -858,7 +858,20 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
     let fetched_pdf = storage.fetch_export(&pdf_key).await.unwrap();
     assert!(fetched_pdf.starts_with(b"%PDF-1.4"));
 
-    // 5. Test Redis Generation Quota limit helper (10 per day)
+    // 5. Test automatic export cache invalidation
+    storage.delete_work_exports(work_id).await.unwrap();
+    let epub_after_delete = storage.export_exists(&epub_key).await.unwrap();
+    let pdf_after_delete = storage.export_exists(&pdf_key).await.unwrap();
+    assert!(
+        !epub_after_delete,
+        "EPUB export must be purged after invalidation"
+    );
+    assert!(
+        !pdf_after_delete,
+        "PDF export must be purged after invalidation"
+    );
+
+    // 6. Test Redis Generation Quota limit helper (10 per day)
     let quota_test_user = Uuid::new_v4();
     for _ in 1..=10 {
         let res = shared::export::check_and_increment_export_quota(&redis, quota_test_user).await;

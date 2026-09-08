@@ -160,4 +160,23 @@ impl BlobStorageClient {
             }
         }
     }
+
+    pub async fn delete_export(&self, key: &str) -> AppResult<()> {
+        let _ = self
+            .client
+            .delete_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await;
+        Ok(())
+    }
+
+    pub async fn delete_work_exports(&self, work_id: Uuid) -> AppResult<()> {
+        let epub_key = format!("exports/{}/export.epub", work_id);
+        let pdf_key = format!("exports/{}/export.pdf", work_id);
+        let _ = self.delete_export(&epub_key).await;
+        let _ = self.delete_export(&pdf_key).await;
+        Ok(())
+    }
 }
