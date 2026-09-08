@@ -1,6 +1,12 @@
 pub mod v1;
 
-use crate::state::AppState;
+use crate::{
+    routes::api::v1::works::{
+        __path_download_epub_api, __path_download_pdf_api, __path_get_work_export_status,
+        __path_queue_work_export_api, ExportQueuedResponse, WorkExportStatusResponse,
+    },
+    state::AppState,
+};
 use axum::Router;
 use shared::models::{
     AuthResponse, ChapterDetailsResponse, CreateChapterRequest, CreatePatRequest,
@@ -13,7 +19,12 @@ use utoipa::OpenApi;
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(),
+    paths(
+        get_work_export_status,
+        queue_work_export_api,
+        download_epub_api,
+        download_pdf_api
+    ),
     components(schemas(
         RegisterRequest,
         LoginRequest,
@@ -29,7 +40,9 @@ use utoipa::OpenApi;
         ReadingTimeEstimate,
         WorkProgressResponse,
         ReadingHistoryItem,
-        UpdateReadingProgressRequest
+        UpdateReadingProgressRequest,
+        WorkExportStatusResponse,
+        ExportQueuedResponse
     )),
 
     tags(

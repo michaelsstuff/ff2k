@@ -858,21 +858,21 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
     let fetched_pdf = storage.fetch_export(&pdf_key).await.unwrap();
     assert!(fetched_pdf.starts_with(b"%PDF-1.4"));
 
-    // 5. Test Redis Generation Quota limit (10 per day)
-    let today = chrono::Utc::now().format("%Y%m%d").to_string();
-    let quota_key = format!("quota:export:{}:{}", user_id, today);
-    let mut redis_conn = redis.get().await.unwrap();
-
-    for i in 1..=10 {
-        let count: i64 = redis_conn.incr(&quota_key, 1).await.unwrap();
-        assert_eq!(count, i);
+    // 5. Test Redis Generation Quota limit helper (10 per day)
+    let quota_test_user = Uuid::new_v4();
+    for _ in 1..=10 {
+        let res = shared::export::check_and_increment_export_quota(&redis, quota_test_user).await;
+        assert!(res.is_ok(), "First 10 generations should succeed");
     }
 
-    let over_quota: i64 = redis_conn.incr(&quota_key, 1).await.unwrap();
-    assert_eq!(over_quota, 11);
-    assert!(over_quota > 10, "11th generation exceeds daily quota of 10");
+    let quota_exceeded =
+        shared::export::check_and_increment_export_quota(&redis, quota_test_user).await;
+    assert!(quota_exceeded.is_err(), "11th generation must exceed quota");
 
     // Cleanup
+    let today = chrono::Utc::now().format("%Y%m%d").to_string();
+    let quota_key = format!("quota:export:{}:{}", quota_test_user, today);
+    let mut redis_conn = redis.get().await.unwrap();
     let _: () = redis_conn.del(&quota_key).await.unwrap_or(());
     let _ = sqlx::query("DELETE FROM work_authors WHERE work_id = $1")
         .bind(work_id)

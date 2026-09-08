@@ -334,41 +334,10 @@ pub async fn get_work_web(
     template.into_response()
 }
 
-const DAILY_EXPORT_GENERATION_QUOTA: i64 = 10;
-
 async fn check_and_increment_export_quota(state: &AppState, user_id: Uuid) -> Result<(), String> {
-    let today = chrono::Utc::now().format("%Y%m%d").to_string();
-    let redis_key = format!("quota:export:{}:{}", user_id, today);
-
-    let mut conn = state
-        .redis()
-        .get()
+    shared::export::check_and_increment_export_quota(state.redis(), user_id)
         .await
-        .map_err(|e| format!("Redis connection error: {}", e))?;
-
-    let count: i64 = deadpool_redis::redis::cmd("INCR")
-        .arg(&redis_key)
-        .query_async(&mut conn)
-        .await
-        .map_err(|e| format!("Redis error: {}", e))?;
-
-    if count == 1 {
-        let _: () = deadpool_redis::redis::cmd("EXPIRE")
-            .arg(&redis_key)
-            .arg(86400)
-            .query_async(&mut conn)
-            .await
-            .unwrap_or(());
-    }
-
-    if count > DAILY_EXPORT_GENERATION_QUOTA {
-        return Err(format!(
-            "Daily export generation quota limit reached ({}/day). Please try again tomorrow.",
-            DAILY_EXPORT_GENERATION_QUOTA
-        ));
-    }
-
-    Ok(())
+        .map_err(|e| e.to_string())
 }
 
 pub async fn download_epub_web(

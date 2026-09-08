@@ -37,6 +37,16 @@ pub fn router() -> Router<AppState> {
         .route("/works/:work_id/chapters", post(works::create_chapter))
         .route("/works/:work_id/chapters/:seq", get(works::get_chapter))
         .route(
+            "/works/:work_id/export/status",
+            get(works::get_work_export_status),
+        )
+        .route(
+            "/works/:work_id/export/:format",
+            post(works::queue_work_export_api),
+        )
+        .route("/works/:work_id/export/epub", get(works::download_epub_api))
+        .route("/works/:work_id/export/pdf", get(works::download_pdf_api))
+        .route(
             "/works/:work_id/progress",
             get(reading_progress::get_work_progress).delete(reading_progress::delete_work_progress),
         )

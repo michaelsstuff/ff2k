@@ -24,6 +24,41 @@ pub struct ChapterExportData {
     pub content_html: String,
 }
 
+pub const DAILY_EXPORT_GENERATION_QUOTA: i64 = 10;
+
+pub async fn check_and_increment_export_quota(
+    redis_pool: &deadpool_redis::Pool,
+    user_id: Uuid,
+) -> Result<(), crate::AppError> {
+    let today = chrono::Utc::now().format("%Y%m%d").to_string();
+    let redis_key = format!("quota:export:{}:{}", user_id, today);
+
+    let mut conn = redis_pool.get().await.map_err(|e| {
+        crate::AppError::InternalServerError(format!("Redis connection error: {}", e))
+    })?;
+
+    let count: i64 = deadpool_redis::redis::cmd("INCR")
+        .arg(&redis_key)
+        .query_async(&mut conn)
+        .await
+        .map_err(crate::AppError::RedisError)?;
+
+    if count == 1 {
+        let _: () = deadpool_redis::redis::cmd("EXPIRE")
+            .arg(&redis_key)
+            .arg(86400)
+            .query_async(&mut conn)
+            .await
+            .unwrap_or(());
+    }
+
+    if count > DAILY_EXPORT_GENERATION_QUOTA {
+        return Err(crate::AppError::RateLimitExceeded);
+    }
+
+    Ok(())
+}
+
 pub async fn load_work_export_data(
     db: &sqlx::PgPool,
     storage: &crate::BlobStorageClient,
