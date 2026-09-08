@@ -998,6 +998,59 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
          ON CONFLICT (user_id, work_id) DO NOTHING"
     ).bind(reader2_id).bind(w6_id).bind(ch6_2_id).execute(&pool).await?;
 
+    // 7. Calculate Dynamic Bayesian Constants & Align All Seeded Works
+    println!("📊 Calculating initial Bayesian constants from seeded works...");
+    let (confidence_c, global_ratio): (f64, f64) = sqlx::query_as(
+        r#"
+        SELECT 
+            COALESCE(SUM(likes_count)::FLOAT8 / NULLIF(SUM(views_count)::FLOAT8, 0), 0.0) AS global_ratio,
+            GREATEST(
+                COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY views_count::FLOAT8), 50.0),
+                50.0
+            ) AS confidence_c
+        FROM works
+        WHERE status = 'published' AND views_count > 0
+        "#,
+    )
+    .fetch_one(&pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        INSERT INTO site_scoring_constants (id, confidence_c, global_ratio_r, updated_at)
+        VALUES (1, $1, $2, NOW())
+        ON CONFLICT (id) DO UPDATE
+        SET confidence_c = EXCLUDED.confidence_c,
+            global_ratio_r = EXCLUDED.global_ratio_r,
+            updated_at = NOW()
+        "#,
+    )
+    .bind(confidence_c)
+    .bind(global_ratio)
+    .execute(&pool)
+    .await?;
+
+    let aligned_count = sqlx::query(
+        r#"
+        UPDATE works
+        SET bayesian_score = (
+            (likes_count::FLOAT8 + ($1::FLOAT8 * $2::FLOAT8)) /
+            (views_count::FLOAT8 + $1::FLOAT8)
+        )
+        WHERE status = 'published'
+        "#,
+    )
+    .bind(confidence_c)
+    .bind(global_ratio)
+    .execute(&pool)
+    .await?
+    .rows_affected();
+
+    println!(
+        "   Derived Global Ratio R: {:.4}, Confidence Constant C: {:.1} (Aligned {} works)",
+        global_ratio, confidence_c, aligned_count
+    );
+
     println!("✅ FF2K Comprehensive Seeder Completed Successfully!");
     println!("\n🔑 Quick QA Accounts (All passwords: Password123!):");
     println!("  - Admin:      admin1 (admin1@example.com) [18+ Verified]");
@@ -1044,12 +1097,28 @@ async fn seed_work(
     likes_count: i32,
     completion_status: CompletionStatus,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let views_count = (likes_count * 12).max(100);
+    let c = 50.0;
+    let r = 0.08;
+    let bayesian_score = (likes_count as f64 + (c * r)) / (views_count as f64 + c);
+
     sqlx::query(
-        "INSERT INTO works (id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, status, completion_status)
-         VALUES ($1, $2, $3, $4, $5, $6, \x27en\x27, $7, $8, $9, \x27published\x27::work_status, $10)
-         ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, likes_count = EXCLUDED.likes_count, word_count = EXCLUDED.word_count, chapter_count = EXCLUDED.chapter_count, completion_status = EXCLUDED.completion_status"
+        "INSERT INTO works (id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status)
+         VALUES ($1, $2, $3, $4, $5, $6, 'en', $7, $8, $9, $10, $11, 'published'::work_status, $12)
+         ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, likes_count = EXCLUDED.likes_count, views_count = EXCLUDED.views_count, bayesian_score = EXCLUDED.bayesian_score, word_count = EXCLUDED.word_count, chapter_count = EXCLUDED.chapter_count, completion_status = EXCLUDED.completion_status"
     )
-    .bind(id).bind(title).bind(slug).bind(summary).bind(authors_note).bind(rating).bind(word_count).bind(chapter_count).bind(likes_count).bind(completion_status)
+    .bind(id)
+    .bind(title)
+    .bind(slug)
+    .bind(summary)
+    .bind(authors_note)
+    .bind(rating)
+    .bind(word_count)
+    .bind(chapter_count)
+    .bind(likes_count)
+    .bind(views_count)
+    .bind(bayesian_score)
+    .bind(completion_status)
     .execute(pool).await?;
     Ok(())
 }
