@@ -23,12 +23,22 @@ pub async fn record_work_view(state: &AppState, work_id: Uuid, client_ip: &str) 
     let is_new: i64 = redis_conn.sadd(&view_key, &subnet).await.unwrap_or(0);
 
     if is_new == 1 {
-        // Ensure 24-hour expiration on the subnet set to prevent memory leaks
-        let _: () = redis_conn.expire(&view_key, 86400).await.unwrap_or(());
+        // Ensure 24-hour expiration on the subnet set to prevent memory leaks.
+        // Using NX flag guarantees the TTL is only applied upon key creation, avoiding sliding window leaks.
+        let _: () = deadpool_redis::redis::cmd("EXPIRE")
+            .arg(&view_key)
+            .arg(86400)
+            .arg("NX")
+            .query_async(&mut redis_conn)
+            .await
+            .unwrap_or(());
 
-        // Increment the pending views buffer to be batch-flushed to Postgres
-        let _: () = redis_conn
-            .hincr(REDIS_PENDING_VIEWS_KEY, work_id.to_string(), 1)
+        // Increment the pending views buffer via explicit HINCRBY command
+        let _: () = deadpool_redis::redis::cmd("HINCRBY")
+            .arg(REDIS_PENDING_VIEWS_KEY)
+            .arg(work_id.to_string())
+            .arg(1)
+            .query_async(&mut redis_conn)
             .await
             .unwrap_or(());
 

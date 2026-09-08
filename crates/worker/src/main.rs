@@ -60,7 +60,7 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
             _ = constants_calc_interval.tick() => {
-                if let Err(e) = handlers::scoring::handle_calculate_bayesian_scores(&db).await {
+                if let Err(e) = handlers::scoring::handle_calculate_bayesian_scores(&db, &redis_pool).await {
                     tracing::error!("Periodic Bayesian scoring calculation failed: {:?}", e);
                 }
             }
@@ -149,7 +149,7 @@ async fn poll_and_execute_job(
             handlers::views::handle_flush_views(db, redis_pool).await?;
         }
         BackgroundJob::CalculateBayesianScores => {
-            handlers::scoring::handle_calculate_bayesian_scores(db).await?;
+            handlers::scoring::handle_calculate_bayesian_scores(db, redis_pool).await?;
         }
     }
 

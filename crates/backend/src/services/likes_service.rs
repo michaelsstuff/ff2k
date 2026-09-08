@@ -7,6 +7,20 @@ use shared::{
 };
 use uuid::Uuid;
 
+async fn fetch_cached_scoring_constants(redis_conn: &mut deadpool_redis::Connection) -> (f64, f64) {
+    let vals: Vec<Option<f64>> = deadpool_redis::redis::cmd("HMGET")
+        .arg("ff2k:scoring:constants")
+        .arg("c")
+        .arg("r")
+        .query_async(redis_conn)
+        .await
+        .unwrap_or(vec![None, None]);
+
+    let c = vals.first().copied().flatten().unwrap_or(50.0);
+    let r = vals.get(1).copied().flatten().unwrap_or(0.0);
+    (c, r)
+}
+
 pub async fn record_work_like(
     state: &AppState,
     work_id: Uuid,
@@ -19,6 +33,8 @@ pub async fn record_work_like(
         .get()
         .await
         .map_err(|e| AppError::InternalServerError(e.to_string()))?;
+
+    let (c, r) = fetch_cached_scoring_constants(&mut redis_conn).await;
 
     // 1. Authenticated User Like Flow
     if let Some(user) = user_opt {
@@ -36,21 +52,15 @@ pub async fn record_work_like(
         if insert_res.rows_affected() > 0 {
             let new_count: i32 = sqlx::query_scalar(
                 r#"
-                UPDATE works w
-                SET likes_count = w.likes_count + 1,
-                    bayesian_score = (
-                        ((w.likes_count + 1)::float8 + (k.confidence_c * k.global_ratio_r)) /
-                        (w.views_count::float8 + k.confidence_c)
-                    )
-                FROM (
-                    SELECT confidence_c, global_ratio_r 
-                    FROM site_scoring_constants 
-                    WHERE id = 1
-                ) k
-                WHERE w.id = $1 
-                RETURNING w.likes_count
+                UPDATE works
+                SET likes_count = likes_count + 1,
+                    bayesian_score = (likes_count + 1 + ($1::float8 * $2::float8)) / (views_count::float8 + $1::float8)
+                WHERE id = $3
+                RETURNING likes_count
                 "#,
             )
+            .bind(c)
+            .bind(r)
             .bind(work_id)
             .fetch_one(&mut *tx)
             .await
@@ -121,21 +131,15 @@ pub async fn record_work_like(
 
     let new_count: i32 = sqlx::query_scalar(
         r#"
-        UPDATE works w
-        SET likes_count = w.likes_count + 1,
-            bayesian_score = (
-                ((w.likes_count + 1)::float8 + (k.confidence_c * k.global_ratio_r)) /
-                (w.views_count::float8 + k.confidence_c)
-            )
-        FROM (
-            SELECT confidence_c, global_ratio_r 
-            FROM site_scoring_constants 
-            WHERE id = 1
-        ) k
-        WHERE w.id = $1 
-        RETURNING w.likes_count
+        UPDATE works
+        SET likes_count = likes_count + 1,
+            bayesian_score = (likes_count + 1 + ($1::float8 * $2::float8)) / (views_count::float8 + $1::float8)
+        WHERE id = $3
+        RETURNING likes_count
         "#,
     )
+    .bind(c)
+    .bind(r)
     .bind(work_id)
     .fetch_one(state.db())
     .await
@@ -159,6 +163,14 @@ pub async fn record_api_work_like(
     work_id: Uuid,
     user: &User,
 ) -> AppResult<(i32, bool)> {
+    let mut redis_conn = state
+        .redis()
+        .get()
+        .await
+        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
+
+    let (c, r) = fetch_cached_scoring_constants(&mut redis_conn).await;
+
     let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
 
     let insert_res = sqlx::query(
@@ -173,27 +185,25 @@ pub async fn record_api_work_like(
     if insert_res.rows_affected() > 0 {
         let new_count: i32 = sqlx::query_scalar(
             r#"
-            UPDATE works w
-            SET likes_count = w.likes_count + 1,
-                bayesian_score = (
-                    ((w.likes_count + 1)::float8 + (k.confidence_c * k.global_ratio_r)) /
-                    (w.views_count::float8 + k.confidence_c)
-                )
-            FROM (
-                SELECT confidence_c, global_ratio_r 
-                FROM site_scoring_constants 
-                WHERE id = 1
-            ) k
-            WHERE w.id = $1 
-            RETURNING w.likes_count
+            UPDATE works
+            SET likes_count = likes_count + 1,
+                bayesian_score = (likes_count + 1 + ($1::float8 * $2::float8)) / (views_count::float8 + $1::float8)
+            WHERE id = $3
+            RETURNING likes_count
             "#,
         )
+        .bind(c)
+        .bind(r)
         .bind(work_id)
         .fetch_one(&mut *tx)
         .await
         .map_err(AppError::DatabaseError)?;
 
         tx.commit().await.map_err(AppError::DatabaseError)?;
+
+        let redis_key = format!("work:{}:likes_count", work_id);
+        let _: () = redis_conn.set(&redis_key, new_count).await.unwrap_or(());
+
         Ok((new_count, true))
     } else {
         tx.rollback().await.map_err(AppError::DatabaseError)?;

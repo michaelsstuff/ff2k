@@ -5,6 +5,7 @@ use sqlx::{PgPool, Row};
 /// Run periodically (every 12–24h) to avoid MVCC churn while ensuring inactive stories re-align.
 pub async fn handle_calculate_bayesian_scores(
     db: &PgPool,
+    redis_pool: &deadpool_redis::Pool,
 ) -> Result<(f64, f64, u64), anyhow::Error> {
     tracing::info!(
         "Calculating dynamic Bayesian site constants and re-aligning published works..."
@@ -37,7 +38,7 @@ pub async fn handle_calculate_bayesian_scores(
         None => (0.0, 50.0),
     };
 
-    // 2. Persist new site scoring constants
+    // 2. Persist new site scoring constants in DB
     sqlx::query(
         r#"
         INSERT INTO site_scoring_constants (id, confidence_c, global_ratio_r, updated_at)
@@ -52,6 +53,19 @@ pub async fn handle_calculate_bayesian_scores(
     .bind(global_ratio)
     .execute(db)
     .await?;
+
+    // Also cache scoring constants in Redis for low-latency Like operations
+    if let Ok(mut conn) = redis_pool.get().await {
+        let _: () = deadpool_redis::redis::cmd("HSET")
+            .arg("ff2k:scoring:constants")
+            .arg("c")
+            .arg(confidence_c)
+            .arg("r")
+            .arg(global_ratio)
+            .query_async(&mut conn)
+            .await
+            .unwrap_or(());
+    }
 
     // 3. Full-table update on published works so dormant/inactive stories re-align with new baseline
     let rows_affected = sqlx::query(
