@@ -139,49 +139,51 @@
     {% endif %}
 
     <!-- Proof-of-Reading Engagement Gate & Like Component -->
-    <div x-data="{
-        liked: localStorage.getItem('ff2k_liked_{{ work_slug }}') === 'true',
-        timeElapsed: false,
-        scrolled: false
-    }"
-    x-init="
-        setTimeout(() => {
-            timeElapsed = true;
-            if (scrolled) $dispatch('load-like-btn');
-        }, 20000);
-        let observer = new IntersectionObserver((entries) => {
-            if (entries[0].isIntersecting) {
-                scrolled = true;
-                if (timeElapsed) $dispatch('load-like-btn');
-            }
-        });
-        observer.observe($refs.tracker);
-    "
-    id="like-container"
-    style="margin: 2rem 0; text-align: center;">
+    <div style="margin: 2rem 0; text-align: center;">
+        <div x-data="{
+            liked: localStorage.getItem('ff2k_liked_{{ work_slug }}') === 'true',
+            timeElapsed: false,
+            scrolled: false
+        }"
+        x-init="
+            setTimeout(() => {
+                timeElapsed = true;
+                if (scrolled) $dispatch('load-like-btn');
+            }, 20000);
+            let observer = new IntersectionObserver((entries) => {
+                if (entries[0].isIntersecting) {
+                    scrolled = true;
+                    if (timeElapsed) $dispatch('load-like-btn');
+                }
+            });
+            observer.observe($refs.tracker);
+        "
+        id="like-container"
+        style="display: inline-block;">
 
-        <!-- Scroll Tracking Sentinel -->
-        <div x-ref="tracker" style="height: 1px; width: 100%;"></div>
+            <!-- Scroll Tracking Sentinel -->
+            <div x-ref="tracker" style="height: 1px; width: 100%;"></div>
 
-        <!-- State A: Already liked in this browser -->
-        <template x-if="liked">
-            <button class="btn" disabled style="background-color: #be185d; color: white; cursor: default;">
-                ❤️ Liked!
-            </button>
-        </template>
-
-        <!-- State B: Pending reading engagement -->
-        <template x-if="!liked">
-            <div @load-like-btn.window="$dispatch('trigger-htmx')">
-                <button class="btn" style="background-color: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-color); cursor: default;" title="Finish reading to like this story">
-                    🤍 Like Story
+            <!-- State A: Already liked in this browser -->
+            <template x-if="liked">
+                <button class="btn" disabled style="background-color: #be185d; color: white; cursor: default;">
+                    ❤️ Liked! (<span id="likes-count">{{ likes_count }}</span>)
                 </button>
-                <div hx-get="/works/{{ work_slug }}/like-button"
-                     hx-trigger="trigger-htmx from:body"
-                     hx-target="#like-container"
-                     hx-swap="outerHTML"></div>
-            </div>
-        </template>
+            </template>
+
+            <!-- State B: Pending reading engagement -->
+            <template x-if="!liked">
+                <div @load-like-btn.window="$dispatch('trigger-htmx')">
+                    <button class="btn" style="background-color: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-color); cursor: default;" title="Finish reading to like this story">
+                        🤍 Like (<span id="likes-count">{{ likes_count }}</span>)
+                    </button>
+                    <div hx-get="/works/{{ work_slug }}/like-button"
+                         hx-trigger="trigger-htmx from:body"
+                         hx-target="#like-container"
+                         hx-swap="outerHTML"></div>
+                </div>
+            </template>
+        </div>
     </div>
 
     <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 2rem; flex-wrap: wrap; gap: 0.5rem;">

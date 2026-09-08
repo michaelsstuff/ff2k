@@ -1,4 +1,4 @@
-<div id="like-container" x-init="localStorage.setItem('ff2k_liked_{{ work_slug }}', 'true')">
+<div id="like-container" style="display: inline-block;" x-init="localStorage.setItem('ff2k_liked_{{ work_slug }}', 'true')">
     <button class="btn" disabled style="background-color: #be185d; color: white; cursor: default;">
         ❤️ Liked! (<span id="likes-count">{{ likes_count }}</span>)
     </button>
