@@ -84,7 +84,9 @@ To prevent tag explosion and maintain high-speed query indexing:
 - Clean URLs serve age-restricted content through edge-validated HMAC tokens and session verification (`AgeGateContext`).
 - Serves machine-readable `/age-de.xml` for international and German youth media compliance (JMStV / FSM).
 
-
+### 2.5 Shared Service-Oriented Architecture
+- Both SSR Web (`routes/web/`) and REST API (`routes/api/v1/`) act as lightweight transport layers.
+- Business rules, database queries (`sqlx`), Redis caching/buffering, and MinIO storage interactions are encapsulated in reusable, decoupled domain services under `crates/backend/src/services/` (`work_service`, `export_service`, `user_service`, `tag_service`, `likes_service`, `reading_progress_service`, `auth_service`, `token_service`).
 
 ---
 
@@ -104,18 +106,31 @@ ff2k/
 │   │       ├── crypto.rs       # Peppered HMAC ban hashing, Argon2id, Age tokens
 │   │       ├── db.rs           # PostgreSQL & Redis pool management
 │   │       ├── errors.rs       # AppError hierarchy with IntoResponse
+│   │       ├── export.rs       # EPUB & PDF rendering engines
+│   │       ├── fingerprint.rs  # MinHash / LSH similarity analysis
 │   │       └── models/         # Relational database models and enums
 │   ├── backend/                # Axum web server and API monolith
 │   │   ├── src/
 │   │   │   ├── main.rs         # Server setup, TCP listener, and graceful shutdown
-│   │   │   ├── state.rs        # AppState (DB + Redis + Config)
+│   │   │   ├── state.rs        # AppState (DB + Redis + S3/MinIO + Config)
 │   │   │   ├── extractors/     # SessionAuth, ApiAuth, EdgeGeo, AgeGateContext
-│   │   │   └── routes/
-│   │   │       ├── web/        # SSR handlers (Home, Legal, age-de.xml)
-│   │   │       └── api/v1/     # REST API (health, works, tags, users) & OpenAPI
+│   │   │   ├── routes/
+│   │   │   │   ├── web/        # SSR handlers (Home, Works, Fandoms, Studio, Profile, Legal, age-de.xml)
+│   │   │   │   └── api/v1/     # REST API (health, works, exports, progress, tags, users) & OpenAPI
+│   │   │   └── services/       # Decoupled domain services & business logic
+│   │   │       ├── auth_service.rs             # Registration, login, identity ban checks
+│   │   │       ├── export_service.rs           # EPUB/PDF status, download & worker queue dispatch
+│   │   │       ├── likes_service.rs            # Authenticated & guest reading-proof story likes
+│   │   │       ├── reading_progress_service.rs # Chapter progress, reading shelf & stats
+│   │   │       ├── tag_service.rs              # Taxonomy, fandoms & canonical aliasing
+│   │   │       ├── token_service.rs            # Scoped Personal Access Tokens (PATs)
+│   │   │       ├── user_service.rs             # Profiles, identities & author metrics
+│   │   │       └── work_service.rs             # Dynamic query builder, chapter CRUD, publishing
 │   │   └── templates/          # Askama HTML templates (index, legal, errors)
 │   └── worker/                 # Background worker daemon
-│       └── src/main.rs         # Redis queue consumer scaffold
+│       └── src/
+│           ├── handlers/       # Queue handlers (export, abandonment, plagiarism, scoring)
+│           └── main.rs         # Redis queue consumer daemon
 ```
 
 ---
@@ -145,11 +160,15 @@ Confidential reports should be sent to:
 | Method | Route | Description | Auth Requirement |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/` | Home page & recent published works | Public |
-| `GET` | `/works` | Browse all published works | Public |
+| `GET` | `/works` | Browse all published works with filter & search | Public |
 | `GET` | `/works/:slug` | Work summary, structured tags, author's note, and chapter list | Age Gate on adult works |
 | `GET` | `/works/:slug/like-button` | Ephemeral signed like button (Proof-of-Reading gate) | Public (10-min HMAC) |
 | `POST` | `/works/:slug/like` | Submit story like (Subnet limiting & LocalStorage persistence) | Ephemeral Token or Session |
 | `GET` | `/works/:slug/chapters/:seq` | Chapter reader with sanitized HTML | Age Gate on adult works |
+| `GET` | `/works/:slug/export/epub` | Direct EPUB download (serves cached or queues worker) | Public / Rate-limited |
+| `GET` | `/works/:slug/export/pdf` | Direct PDF download (serves cached or queues worker) | Public / Rate-limited |
+| `POST` | `/works/:slug/export/:format/generate` | Trigger EPUB/PDF compile worker job | Authenticated |
+| `GET` | `/works/:slug/export-status` | HTMX endpoint for polling export compilation status | Public |
 | `GET` | `/fandoms` | Browse catalog of fandoms | Public |
 | `GET` | `/fandoms/:slug` | Fandom universe overview and story index | Public |
 | `GET` / `POST` | `/login` | User login form & session generation | Public |
@@ -161,6 +180,15 @@ Confidential reports should be sent to:
 | `POST` | `/profile/clear-reading-history` | Clears user's entire reading history | Authenticated |
 | `POST` | `/author/become-author` | Promotes reader account to author privileges | Authenticated |
 | `GET` | `/author/dashboard` | Author Studio dashboard with stats & works | Author / Admin |
+| `GET` / `POST` | `/author/works/new` | Create draft work | Author / Admin |
+| `GET` / `POST` | `/author/works/:id/edit` | Edit story metadata, tags, and rating | Author / Owner |
+| `POST` | `/author/works/:id/delete` | Delete story | Author / Owner |
+| `GET` | `/author/works/:id/chapters` | Author Studio chapter list | Author / Owner |
+| `GET` / `POST` | `/author/works/:id/chapters/new` | Add new chapter & upload payload | Author / Owner |
+| `GET` / `POST` | `/author/works/:id/chapters/:seq/edit` | Edit chapter title & content | Author / Owner |
+| `POST` | `/author/works/:id/chapters/:seq/delete` | Delete chapter | Author / Owner |
+| `GET` | `/moderator/dashboard` | Reports triage & moderation interface | Moderator / Admin |
+| `GET` | `/admin/dashboard` | System administration dashboard | Admin |
 | `GET` | `/legal/privacy` | Privacy Policy (GDPR / Ban List disclosure) | Public |
 | `GET` | `/legal/tos` | Terms of Service (Plagiarism / Tags policy) | Public |
 | `GET` | `/age-de.xml` | Machine-readable age classification XML | Public |
@@ -182,6 +210,10 @@ Confidential reports should be sent to:
 | `POST` | `/api/v1/works/:id/like` | Submit authenticated work like (**Anonymous disabled**) | **Bearer Token (`write:likes`)** |
 | `POST` | `/api/v1/works/:id/chapters` | Add chapter & upload HTML to MinIO | Author / Owner |
 | `GET` | `/api/v1/works/:id/chapters/:seq` | Fetch chapter metadata & S3 HTML body | Age Gate on adult works |
+| `GET` | `/api/v1/works/:id/export/status` | Check EPUB & PDF compilation status | Public |
+| `POST` | `/api/v1/works/:id/export/:format` | Queue EPUB or PDF compilation background job | Authenticated (Rate-limited) |
+| `GET` | `/api/v1/works/:id/export/epub` | Download compiled EPUB binary | Public |
+| `GET` | `/api/v1/works/:id/export/pdf` | Download compiled PDF binary | Public |
 | `GET` / `DELETE` | `/api/v1/works/:id/progress` | Get or delete reading progress & time estimates for work | Authenticated |
 | `PUT` | `/api/v1/works/:id/chapters/:seq/progress` | Update chapter reading progress (Redis buffered) | Authenticated |
 | `GET` | `/api/v1/tags/taxonomy` | List global tags & fandoms | Public |

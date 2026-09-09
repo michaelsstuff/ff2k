@@ -800,6 +800,144 @@ pub async fn fetch_work_author_chapters(
 
     Ok(chapters)
 }
+pub async fn fetch_published_chapters(state: &AppState, work_id: Uuid) -> AppResult<Vec<Chapter>> {
+    let chapters = sqlx::query_as::<_, Chapter>(
+        r#"
+        SELECT id, work_id, sequence_number, title, s3_blob_path, word_count,
+               authors_note_before, authors_note_after, published_at, created_at, updated_at
+        FROM chapters
+        WHERE work_id = $1 AND published_at IS NOT NULL
+        ORDER BY sequence_number ASC
+        "#,
+    )
+    .bind(work_id)
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    Ok(chapters)
+}
+
+pub async fn fetch_work_tag_ids(
+    state: &AppState,
+    work_id: Uuid,
+) -> AppResult<(Vec<Uuid>, Vec<Uuid>)> {
+    let fandom_ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT fandom_id FROM work_fandoms WHERE work_id = $1")
+            .bind(work_id)
+            .fetch_all(state.db())
+            .await
+            .map_err(AppError::DatabaseError)?;
+
+    let global_tag_ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT tag_id FROM work_global_tags WHERE work_id = $1")
+            .bind(work_id)
+            .fetch_all(state.db())
+            .await
+            .map_err(AppError::DatabaseError)?;
+
+    Ok((fandom_ids, global_tag_ids))
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct ListWorksFilter {
+    pub fandom_id: Option<Uuid>,
+    pub fandom_slug: Option<String>,
+    pub query: Option<String>,
+    pub sort: Option<shared::models::WorkSortOrder>,
+    pub is_adult_verified: bool,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+pub async fn list_published_works(
+    state: &AppState,
+    filter: ListWorksFilter,
+) -> AppResult<Vec<Work>> {
+    let limit = filter.limit.clamp(1, 100);
+    let offset = filter.offset.max(0);
+
+    let mut builder = sqlx::QueryBuilder::<sqlx::Postgres>::new(
+        r#"
+        SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating,
+               w.language, w.word_count, w.chapter_count, w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status,
+               w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
+        FROM works w
+        "#,
+    );
+
+    if filter
+        .fandom_slug
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+    {
+        builder.push(
+            " JOIN work_fandoms wf ON w.id = wf.work_id JOIN fandoms f ON wf.fandom_id = f.id ",
+        );
+    } else if filter.fandom_id.is_some() {
+        builder.push(" JOIN work_fandoms wf ON w.id = wf.work_id ");
+    }
+
+    builder.push(" WHERE w.status = 'published' ");
+
+    if !filter.is_adult_verified {
+        builder.push(" AND w.rating != 'explicit' ");
+    }
+
+    if let Some(fandom_slug) = filter
+        .fandom_slug
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        builder.push(" AND f.slug = ").push_bind(fandom_slug.trim());
+    } else if let Some(fandom_id) = filter.fandom_id {
+        builder.push(" AND wf.fandom_id = ").push_bind(fandom_id);
+    }
+
+    if let Some(q) = filter.query.as_deref() {
+        let q_clean = q.trim();
+        if !q_clean.is_empty() {
+            let pattern = format!("%{}%", q_clean);
+            builder
+                .push(" AND (w.title ILIKE ")
+                .push_bind(pattern.clone())
+                .push(" OR w.summary ILIKE ")
+                .push_bind(pattern)
+                .push(") ");
+        }
+    }
+
+    let sort = filter.sort.unwrap_or_default();
+    match sort {
+        shared::models::WorkSortOrder::DateUpdated => {
+            builder.push(" ORDER BY w.updated_at DESC ");
+        }
+        shared::models::WorkSortOrder::HighestRated => {
+            builder.push(" ORDER BY w.bayesian_score DESC, w.updated_at DESC ");
+        }
+        shared::models::WorkSortOrder::MostPopular => {
+            builder.push(" ORDER BY w.likes_count DESC, w.updated_at DESC ");
+        }
+        shared::models::WorkSortOrder::MostRead => {
+            builder.push(" ORDER BY w.views_count DESC, w.updated_at DESC ");
+        }
+    }
+
+    builder
+        .push(" LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
+
+    let works: Vec<Work> = builder
+        .build_query_as::<Work>()
+        .fetch_all(state.db())
+        .await
+        .map_err(AppError::DatabaseError)?;
+
+    Ok(works)
+}
 
 pub async fn fetch_work_by_id(state: &AppState, work_id: Uuid) -> AppResult<Work> {
     let work = sqlx::query_as::<_, Work>(

@@ -14,7 +14,7 @@ use axum::{
 use serde::Deserialize;
 use shared::{
     crypto::{hash_identity_peppered, hash_password},
-    models::{ReadingHistoryItem, User, UserRole, Work},
+    models::{ReadingHistoryItem, UserRole},
 };
 use uuid::Uuid;
 
@@ -126,12 +126,7 @@ pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAu
         None => return Redirect::to("/login").into_response(),
     };
 
-    let user_db: User = match sqlx::query_as::<_, User>(
-        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE id = $1"
-    )
-    .bind(user.id)
-    .fetch_one(state.db())
-    .await {
+    let user_db = match crate::services::user_service::get_user_by_id(&state, user.id).await {
         Ok(u) => u,
         Err(_) => return Redirect::to("/login").into_response(),
     };
@@ -291,54 +286,32 @@ pub async fn profile_submit(
 
     // 4. Save updates to database if no error
     if error_msg.is_empty() {
-        let mut tx = match state.db().begin().await {
-            Ok(t) => t,
-            Err(_) => return Redirect::to("/profile").into_response(),
-        };
-
-        let update_res = sqlx::query(
-            "UPDATE users SET email = $1, bio = $2, adult_content_enabled = $3, likes_list_public = $4, reading_history_enabled = $5, reading_list_public = $6, reading_speed_wpm = $7, updated_at = NOW() WHERE id = $8"
+        match crate::services::user_service::update_user_profile(
+            &state,
+            user.id,
+            crate::services::user_service::UpdateUserParams {
+                email: Some(new_email),
+                bio: Some(new_bio),
+                avatar_url: None,
+                adult_content_enabled: Some(new_adult_enabled),
+                likes_list_public: Some(new_likes_public),
+                reading_history_enabled: Some(new_reading_history_enabled),
+                reading_list_public: Some(new_reading_list_public),
+                reading_speed_wpm: Some(new_reading_speed),
+                new_password_hash,
+            },
         )
-        .bind(&new_email)
-        .bind(&new_bio)
-        .bind(new_adult_enabled)
-        .bind(new_likes_public)
-        .bind(new_reading_history_enabled)
-        .bind(new_reading_list_public)
-        .bind(new_reading_speed)
-        .bind(user.id)
-        .execute(&mut *tx)
-        .await;
-
-        if let Err(e) = update_res {
-            error_msg = format!("Database update failed: {}", e);
-        } else {
-            if let Some(pwd_hash) = new_password_hash {
-                let _ = sqlx::query(
-                    "UPDATE user_identities SET password_hash = $1, updated_at = NOW() WHERE user_id = $2 AND provider = 'email'"
-                )
-                .bind(pwd_hash)
-                .bind(user.id)
-                .execute(&mut *tx)
-                .await;
-            }
-
-            if tx.commit().await.is_ok() {
-                success_msg = "Profile updated successfully!".to_string();
-            } else {
-                error_msg = "Failed to commit profile updates.".to_string();
-            }
+        .await
+        {
+            Ok(_) => success_msg = "Profile updated successfully!".to_string(),
+            Err(e) => error_msg = format!("Failed to update profile: {}", e),
         }
     }
 
     // Load fresh user data
-    let user_db: User = sqlx::query_as::<_, User>(
-        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE id = $1"
-    )
-    .bind(user.id)
-    .fetch_one(state.db())
-    .await
-    .unwrap_or(user);
+    let user_db = crate::services::user_service::get_user_by_id(&state, user.id)
+        .await
+        .unwrap_or(user);
 
     let is_author = matches!(
         user_db.role,
@@ -421,10 +394,7 @@ pub async fn become_author(State(state): State<AppState>, session_auth: SessionA
         None => return Redirect::to("/login").into_response(),
     };
 
-    let _ = sqlx::query("UPDATE users SET role = 'author'::user_role WHERE id = $1")
-        .bind(user.id)
-        .execute(state.db())
-        .await;
+    let _ = crate::services::user_service::set_user_role(&state, user.id, UserRole::Author).await;
 
     Redirect::to("/author/dashboard").into_response()
 }
@@ -438,35 +408,14 @@ pub async fn author_dashboard(
         None => return Redirect::to("/login").into_response(),
     };
 
-    // Query author's works
-    let works: Vec<Work> = sqlx::query_as::<_, Work>(
-        r#"
-        SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
-               w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
-        FROM works w
-        JOIN work_authors wa ON w.id = wa.work_id
-        WHERE wa.user_id = $1
-        ORDER BY w.created_at DESC
-        "#
-    )
-    .bind(user.id)
-    .fetch_all(state.db())
-    .await
-    .unwrap_or_default();
+    let dashboard_data =
+        match crate::services::user_service::get_author_dashboard_data(&state, user.id).await {
+            Ok(d) => d,
+            Err(_) => return Redirect::to("/profile").into_response(),
+        };
 
-    let total_words: i32 = works.iter().map(|w| w.word_count).sum();
-    let total_chapters: i32 = works.iter().map(|w| w.chapter_count).sum();
-    let works_count = works.len();
-
-    let subscribers_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM subscriptions WHERE target_type = 'author' AND target_id = $1",
-    )
-    .bind(user.id)
-    .fetch_one(state.db())
-    .await
-    .unwrap_or(0);
-
-    let work_items = works
+    let work_items = dashboard_data
+        .works
         .into_iter()
         .map(|w| {
             let status_str = match w.status {
@@ -494,10 +443,10 @@ pub async fn author_dashboard(
         current_username: user.username,
         current_user_role,
         author_stats: AuthorStatsItem {
-            works_count,
-            total_words,
-            chapters_count: total_chapters,
-            subscribers_count,
+            works_count: dashboard_data.works_count,
+            total_words: dashboard_data.total_words,
+            chapters_count: dashboard_data.total_chapters,
+            subscribers_count: dashboard_data.subscribers_count,
         },
         works: work_items,
     };
@@ -549,15 +498,11 @@ pub async fn public_likes_page(
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
 
-    let target_user: User = match sqlx::query_as::<_, User>(
-        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE LOWER(username) = LOWER($1)"
-    )
-    .bind(&username)
-    .fetch_optional(state.db())
-    .await {
-        Ok(Some(u)) => u,
-        _ => return Redirect::to("/works").into_response(),
-    };
+    let target_user =
+        match crate::services::user_service::get_user_by_username(&state, &username).await {
+            Ok(u) => u,
+            Err(_) => return Redirect::to("/works").into_response(),
+        };
 
     let is_owner = session_auth.user.as_ref().map(|u| u.id) == Some(target_user.id);
     if !target_user.likes_list_public && !is_owner {
@@ -614,15 +559,11 @@ pub async fn public_reading_list_page(
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
 
-    let target_user: User = match sqlx::query_as::<_, User>(
-        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE LOWER(username) = LOWER($1)"
-    )
-    .bind(&username)
-    .fetch_optional(state.db())
-    .await {
-        Ok(Some(u)) => u,
-        _ => return Redirect::to("/works").into_response(),
-    };
+    let target_user =
+        match crate::services::user_service::get_user_by_username(&state, &username).await {
+            Ok(u) => u,
+            Err(_) => return Redirect::to("/works").into_response(),
+        };
 
     let is_owner = session_auth.user.as_ref().map(|u| u.id) == Some(target_user.id);
     if !target_user.reading_list_public && !is_owner {

@@ -130,38 +130,35 @@ pub struct ChapterFormPayload {
 
 // Helpers
 async fn load_fandom_options(state: &AppState, selected_ids: &[Uuid]) -> Vec<FandomOption> {
-    let rows: Vec<(Uuid, String)> =
-        sqlx::query_as("SELECT id, name FROM fandoms ORDER BY name ASC")
-            .fetch_all(state.db())
-            .await
-            .unwrap_or_default();
+    let fandoms = crate::services::tag_service::list_all_fandoms(state)
+        .await
+        .unwrap_or_default();
 
-    rows.into_iter()
-        .map(|(id, name)| FandomOption {
-            id,
-            name,
-            selected: selected_ids.contains(&id),
+    fandoms
+        .into_iter()
+        .map(|f| FandomOption {
+            id: f.id,
+            name: f.name,
+            selected: selected_ids.contains(&f.id),
         })
         .collect()
 }
 
 async fn load_global_tag_options(state: &AppState, selected_ids: &[Uuid]) -> Vec<GlobalTagOption> {
-    let rows: Vec<(Uuid, String, shared::models::GlobalTagType)> =
-        sqlx::query_as("SELECT id, name, tag_type FROM global_tags ORDER BY tag_type, name ASC")
-            .fetch_all(state.db())
-            .await
-            .unwrap_or_default();
+    let tags = crate::services::tag_service::list_all_global_tags(state)
+        .await
+        .unwrap_or_default();
 
-    rows.into_iter()
-        .map(|(id, name, tt)| GlobalTagOption {
-            id,
-            name,
-            tag_type: match tt {
+    tags.into_iter()
+        .map(|gt| GlobalTagOption {
+            id: gt.id,
+            name: gt.name,
+            tag_type: match gt.tag_type {
                 shared::models::GlobalTagType::Category => "Category".to_string(),
                 shared::models::GlobalTagType::Warning => "Warning".to_string(),
                 shared::models::GlobalTagType::Flavor => "Flavor".to_string(),
             },
-            selected: selected_ids.contains(&id),
+            selected: selected_ids.contains(&gt.id),
         })
         .collect()
 }
@@ -326,17 +323,8 @@ pub async fn edit_work_page(
         Err(e) => return render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
 
-    let selected_fandom_ids: Vec<Uuid> =
-        sqlx::query_scalar("SELECT fandom_id FROM work_fandoms WHERE work_id = $1")
-            .bind(work_id)
-            .fetch_all(state.db())
-            .await
-            .unwrap_or_default();
-
-    let selected_global_tag_ids: Vec<Uuid> =
-        sqlx::query_scalar("SELECT tag_id FROM work_global_tags WHERE work_id = $1")
-            .bind(work_id)
-            .fetch_all(state.db())
+    let (selected_fandom_ids, selected_global_tag_ids) =
+        work_service::fetch_work_tag_ids(&state, work_id)
             .await
             .unwrap_or_default();
 

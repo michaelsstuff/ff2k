@@ -129,7 +129,7 @@ We strictly enforce **Conventional Commits 1.0.0** across all commits and Pull R
 | `chore` | Maintenance and housekeeping | None | `chore: update .gitignore rules` |
 
 ### Recommended Scopes:
-- `backend`, `worker`, `shared`, `api`, `auth`, `db`, `s3`, `search`, `deps`, `infra`, `release`
+- `backend`, `worker`, `shared`, `api`, `auth`, `services`, `export`, `tags`, `progress`, `db`, `s3`, `search`, `deps`, `infra`, `release`
 
 ### Breaking Changes:
 - Append `!` before the colon:
@@ -146,7 +146,34 @@ We strictly enforce **Conventional Commits 1.0.0** across all commits and Pull R
 
 ---
 
-## 4. Testing & Code Quality
+## 4. Architectural Conventions: Controller-Service Decoupling
+
+When contributing features or fixes to `crates/backend`, adhere to our decoupled architecture:
+
+### 4.1 Thin Controllers
+- **SSR Web Handlers (`routes/web/`)** and **REST API Handlers (`routes/api/v1/`)** are strictly transport adapters.
+- Controllers are responsible for:
+  - Extracting session or bearer tokens (`SessionAuth`, `ApiAuth`, `AgeGateContext`).
+  - Parsing path parameters, query strings, and form/JSON payloads.
+  - Calling domain services.
+  - Rendering Askama HTML templates (Web) or returning JSON responses (API).
+- **Controllers must never execute raw SQL queries (`sqlx::query!`, `sqlx::query_as!`) or manipulate Redis/S3 directly.**
+
+### 4.2 Reusable Domain Services (`crates/backend/src/services/`)
+- All database queries, Redis caching/buffering, S3 interactions, validation, and business rules belong in the domain service layer:
+  - `auth_service`: User registration, credential checks, peppered ban lists.
+  - `export_service`: EPUB & PDF download checks, daily quotas, worker job dispatching.
+  - `likes_service`: Story likes (both authenticated users and guest reading-proof tokens).
+  - `reading_progress_service`: Reading progress tracking, chapter completion, reading list management.
+  - `tag_service`: Global tags, fandom taxonomies, canonical alias resolution.
+  - `token_service`: Personal Access Token (PAT) generation, hashing, and revocation.
+  - `user_service`: User profile updates, role elevation, author statistics.
+  - `work_service`: Work search/filtering, chapter CRUD, publishing lifecycle.
+- Return `Result<T, AppError>` from service methods so errors propagate cleanly to Axum handlers.
+
+---
+
+## 5. Testing & Code Quality
 
 Before opening a Pull Request, please ensure all tests pass:
 
@@ -161,7 +188,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ---
 
-## 5. Automated Versioning & Releases
+## 6. Automated Versioning & Releases
 
 - **Alpha Pre-Releases (`develop`)**: Every push or merge to `develop` automatically increments the pre-release version (e.g. `0.1.0-alpha.1` $\to$ `0.1.0-alpha.2`) and tags the commit.
 - **Production Releases (`main`)**: Merging `develop` into `main` automatically calculates the next production SemVer version, generates `CHANGELOG.md` via `git-cliff`, tags the release (`vX.Y.Z`), and creates a GitHub Release.

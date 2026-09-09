@@ -6,7 +6,6 @@ use crate::{
 use askama::Template;
 use askama_axum::IntoResponse;
 use axum::extract::State;
-use shared::models::Work;
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -53,18 +52,18 @@ pub async fn index_handler(
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
 
-    let works: Vec<Work> = sqlx::query_as::<_, Work>(
-        r#"
-        SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
-               is_locked, cover_image_url, minhash_signature, created_at, updated_at
-        FROM works
-        WHERE status = 'published' AND rating != 'explicit'
-        ORDER BY created_at DESC
-        LIMIT 20
-        "#,
+    let works = work_service::list_published_works(
+        &state,
+        work_service::ListWorksFilter {
+            fandom_id: None,
+            fandom_slug: None,
+            query: None,
+            sort: None,
+            is_adult_verified: false,
+            limit: 20,
+            offset: 0,
+        },
     )
-    .fetch_all(state.db())
     .await
     .unwrap_or_default();
 

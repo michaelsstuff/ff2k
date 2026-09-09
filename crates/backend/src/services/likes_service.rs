@@ -21,12 +21,37 @@ async fn fetch_cached_scoring_constants(redis_conn: &mut deadpool_redis::Connect
     (c, r)
 }
 
-pub async fn record_work_like(
+/// Updates the work's likes count and bayesian score, returning the new likes count.
+async fn increment_work_like_and_scoring(
+    executor: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    work_id: Uuid,
+    c: f64,
+    r: f64,
+) -> AppResult<i32> {
+    let new_count: i32 = sqlx::query_scalar(
+        r#"
+        UPDATE works
+        SET likes_count = likes_count + 1,
+            bayesian_score = (likes_count + 1 + ($1::float8 * $2::float8)) / (views_count::float8 + $1::float8)
+        WHERE id = $3
+        RETURNING likes_count
+        "#,
+    )
+    .bind(c)
+    .bind(r)
+    .bind(work_id)
+    .fetch_one(&mut **executor)
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    Ok(new_count)
+}
+
+/// Records a like from an authenticated user.
+pub async fn record_user_like(
     state: &AppState,
     work_id: Uuid,
-    user_opt: Option<&User>,
-    client_ip: &str,
-    token_opt: Option<&str>,
+    user_id: Uuid,
 ) -> AppResult<(i32, bool)> {
     let mut redis_conn = state
         .redis()
@@ -36,60 +61,45 @@ pub async fn record_work_like(
 
     let (c, r) = fetch_cached_scoring_constants(&mut redis_conn).await;
 
-    // 1. Authenticated User Like Flow
-    if let Some(user) = user_opt {
-        let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
+    let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
 
-        let insert_res = sqlx::query(
-            "INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        )
-        .bind(work_id)
-        .bind(user.id)
-        .execute(&mut *tx)
-        .await
-        .map_err(AppError::DatabaseError)?;
+    let insert_res = sqlx::query(
+        "INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(work_id)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::DatabaseError)?;
 
-        if insert_res.rows_affected() > 0 {
-            let new_count: i32 = sqlx::query_scalar(
-                r#"
-                UPDATE works
-                SET likes_count = likes_count + 1,
-                    bayesian_score = (likes_count + 1 + ($1::float8 * $2::float8)) / (views_count::float8 + $1::float8)
-                WHERE id = $3
-                RETURNING likes_count
-                "#,
-            )
-            .bind(c)
-            .bind(r)
+    if insert_res.rows_affected() > 0 {
+        let new_count = increment_work_like_and_scoring(&mut tx, work_id, c, r).await?;
+
+        tx.commit().await.map_err(AppError::DatabaseError)?;
+
+        let redis_key = format!("work:{}:likes_count", work_id);
+        let _: () = redis_conn.set(&redis_key, new_count).await.unwrap_or(());
+
+        Ok((new_count, true))
+    } else {
+        tx.rollback().await.map_err(AppError::DatabaseError)?;
+        let current_count: i32 = sqlx::query_scalar("SELECT likes_count FROM works WHERE id = $1")
             .bind(work_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(state.db())
             .await
             .map_err(AppError::DatabaseError)?;
 
-            tx.commit().await.map_err(AppError::DatabaseError)?;
-
-            let redis_key = format!("work:{}:likes_count", work_id);
-            let _: () = redis_conn.set(&redis_key, new_count).await.unwrap_or(());
-
-            return Ok((new_count, true));
-        } else {
-            tx.rollback().await.map_err(AppError::DatabaseError)?;
-            let current_count: i32 =
-                sqlx::query_scalar("SELECT likes_count FROM works WHERE id = $1")
-                    .bind(work_id)
-                    .fetch_one(state.db())
-                    .await
-                    .map_err(AppError::DatabaseError)?;
-
-            return Ok((current_count, false));
-        }
+        Ok((current_count, false))
     }
+}
 
-    // 2. Anonymous / Guest Like Flow
-    let token = token_opt.ok_or_else(|| {
-        AppError::BadRequest("Reading engagement proof token required for guest likes".to_string())
-    })?;
-
+/// Records a like from an anonymous/guest reader after verifying proof of engagement.
+pub async fn record_guest_like(
+    state: &AppState,
+    work_id: Uuid,
+    client_ip: &str,
+    token: &str,
+) -> AppResult<(i32, bool)> {
     let secret = &state.config().edge_hmac_secret;
     if !verify_ephemeral_like_token(token, &work_id, secret) {
         return Err(AppError::BadRequest(
@@ -97,6 +107,12 @@ pub async fn record_work_like(
                 .to_string(),
         ));
     }
+
+    let mut redis_conn = state
+        .redis()
+        .get()
+        .await
+        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
 
     let subnet = mask_ip_to_subnet(client_ip);
     let work_subnets_key = format!("work:{}:subnets", work_id);
@@ -129,21 +145,11 @@ pub async fn record_work_like(
         return Err(AppError::RateLimitExceeded);
     }
 
-    let new_count: i32 = sqlx::query_scalar(
-        r#"
-        UPDATE works
-        SET likes_count = likes_count + 1,
-            bayesian_score = (likes_count + 1 + ($1::float8 * $2::float8)) / (views_count::float8 + $1::float8)
-        WHERE id = $3
-        RETURNING likes_count
-        "#,
-    )
-    .bind(c)
-    .bind(r)
-    .bind(work_id)
-    .fetch_one(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?;
+    let (c, r) = fetch_cached_scoring_constants(&mut redis_conn).await;
+    let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
+
+    let new_count = increment_work_like_and_scoring(&mut tx, work_id, c, r).await?;
+    tx.commit().await.map_err(AppError::DatabaseError)?;
 
     let _: () = redis_conn
         .sadd(&work_subnets_key, &subnet)
@@ -158,61 +164,22 @@ pub async fn record_work_like(
     Ok((new_count, true))
 }
 
-pub async fn record_api_work_like(
+pub async fn record_work_like(
     state: &AppState,
     work_id: Uuid,
-    user: &User,
+    user_opt: Option<&User>,
+    client_ip: &str,
+    token_opt: Option<&str>,
 ) -> AppResult<(i32, bool)> {
-    let mut redis_conn = state
-        .redis()
-        .get()
-        .await
-        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
-
-    let (c, r) = fetch_cached_scoring_constants(&mut redis_conn).await;
-
-    let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
-
-    let insert_res = sqlx::query(
-        "INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-    )
-    .bind(work_id)
-    .bind(user.id)
-    .execute(&mut *tx)
-    .await
-    .map_err(AppError::DatabaseError)?;
-
-    if insert_res.rows_affected() > 0 {
-        let new_count: i32 = sqlx::query_scalar(
-            r#"
-            UPDATE works
-            SET likes_count = likes_count + 1,
-                bayesian_score = (likes_count + 1 + ($1::float8 * $2::float8)) / (views_count::float8 + $1::float8)
-            WHERE id = $3
-            RETURNING likes_count
-            "#,
-        )
-        .bind(c)
-        .bind(r)
-        .bind(work_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(AppError::DatabaseError)?;
-
-        tx.commit().await.map_err(AppError::DatabaseError)?;
-
-        let redis_key = format!("work:{}:likes_count", work_id);
-        let _: () = redis_conn.set(&redis_key, new_count).await.unwrap_or(());
-
-        Ok((new_count, true))
+    if let Some(user) = user_opt {
+        record_user_like(state, work_id, user.id).await
     } else {
-        tx.rollback().await.map_err(AppError::DatabaseError)?;
-        let current_count: i32 = sqlx::query_scalar("SELECT likes_count FROM works WHERE id = $1")
-            .bind(work_id)
-            .fetch_one(state.db())
-            .await
-            .map_err(AppError::DatabaseError)?;
-        Ok((current_count, false))
+        let token = token_opt.ok_or_else(|| {
+            AppError::BadRequest(
+                "Reading engagement proof token required for guest likes".to_string(),
+            )
+        })?;
+        record_guest_like(state, work_id, client_ip, token).await
     }
 }
 

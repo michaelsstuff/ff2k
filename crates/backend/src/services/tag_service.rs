@@ -1,5 +1,8 @@
 use crate::state::AppState;
-use shared::{models::ScopedTagType, AppError, AppResult};
+use shared::{
+    models::{Fandom, GlobalTag, ScopedTag, ScopedTagType},
+    AppError, AppResult,
+};
 
 use uuid::Uuid;
 
@@ -160,6 +163,69 @@ pub async fn resolve_or_create_scoped_tags(
     }
 
     Ok(resolved_ids)
+}
+
+pub async fn list_all_global_tags(state: &AppState) -> AppResult<Vec<GlobalTag>> {
+    sqlx::query_as::<_, GlobalTag>(
+        "SELECT id, tag_type, name, slug, description, created_at FROM global_tags ORDER BY tag_type, name ASC"
+    )
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)
+}
+
+pub async fn list_all_fandoms(state: &AppState) -> AppResult<Vec<Fandom>> {
+    sqlx::query_as::<_, Fandom>(
+        "SELECT id, name, slug, parent_fandom_id, description, created_at FROM fandoms ORDER BY name ASC"
+    )
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)
+}
+
+pub async fn get_fandom_by_slug(state: &AppState, slug: &str) -> AppResult<Fandom> {
+    sqlx::query_as::<_, Fandom>(
+        "SELECT id, name, slug, parent_fandom_id, description, created_at FROM fandoms WHERE slug = $1"
+    )
+    .bind(slug)
+    .fetch_optional(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?
+    .ok_or_else(|| AppError::NotFound(format!("Fandom '{}' not found", slug)))
+}
+
+pub async fn list_fandom_scoped_tags(
+    state: &AppState,
+    fandom_id: Uuid,
+) -> AppResult<Vec<ScopedTag>> {
+    sqlx::query_as::<_, ScopedTag>(
+        r#"
+        SELECT id, fandom_id, tag_type, canonical_name, slug,
+               is_canonical, canonical_tag_id, created_at
+        FROM scoped_tags
+        WHERE fandom_id = $1 AND is_canonical = TRUE
+        ORDER BY canonical_name ASC
+        "#,
+    )
+    .bind(fandom_id)
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)
+}
+
+pub async fn list_fandom_canonical_characters(
+    state: &AppState,
+    fandom_id: Uuid,
+    limit: i64,
+) -> AppResult<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT canonical_name FROM scoped_tags WHERE fandom_id = $1 AND tag_type = 'character' AND is_canonical = TRUE ORDER BY canonical_name ASC LIMIT $2"
+    )
+    .bind(fandom_id)
+    .bind(limit)
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)
 }
 
 #[cfg(test)]

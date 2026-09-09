@@ -1,7 +1,11 @@
 pub mod auth_service;
+pub mod export_service;
+
 pub mod likes_service;
 pub mod reading_progress_service;
 pub mod tag_service;
 pub mod token_service;
+pub mod user_service;
+
 pub mod views_service;
 pub mod work_service;

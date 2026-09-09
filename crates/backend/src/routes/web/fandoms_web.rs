@@ -11,7 +11,6 @@ use axum::{
     http::StatusCode,
     response::Response,
 };
-use shared::models::{Fandom, Work};
 use uuid::Uuid;
 
 pub struct FandomViewItem {
@@ -48,12 +47,9 @@ pub async fn list_fandoms_web(
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
 
-    let fandoms: Vec<Fandom> = sqlx::query_as::<_, Fandom>(
-        "SELECT id, name, slug, parent_fandom_id, description, created_at FROM fandoms ORDER BY name ASC"
-    )
-    .fetch_all(state.db())
-    .await
-    .unwrap_or_default();
+    let fandoms = crate::services::tag_service::list_all_fandoms(&state)
+        .await
+        .unwrap_or_default();
 
     let fandom_items = fandoms
         .into_iter()
@@ -82,17 +78,9 @@ pub async fn get_fandom_web(
     let current_user_role = session_auth.role_str();
 
     // Query fandom strictly by human-readable slug
-    let fandom: Option<Fandom> = sqlx::query_as::<_, Fandom>(
-        "SELECT id, name, slug, parent_fandom_id, description, created_at FROM fandoms WHERE slug = $1"
-    )
-    .bind(&slug_or_id)
-    .fetch_optional(state.db())
-    .await
-    .unwrap_or(None);
-
-    let fandom = match fandom {
-        Some(f) => f,
-        None => {
+    let fandom = match crate::services::tag_service::get_fandom_by_slug(&state, &slug_or_id).await {
+        Ok(f) => f,
+        Err(_) => {
             return render_html_error(
                 StatusCode::NOT_FOUND,
                 format!("Fandom '{}' not found", slug_or_id),
@@ -101,39 +89,20 @@ pub async fn get_fandom_web(
     };
 
     // Query published works in this fandom
-    let works: Vec<Work> = if age_ctx.is_adult_verified {
-        sqlx::query_as::<_, Work>(
-            r#"
-            SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
-                   w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
-            FROM works w
-            JOIN work_fandoms wf ON w.id = wf.work_id
-            WHERE wf.fandom_id = $1 AND w.status = 'published'
-            ORDER BY w.created_at DESC
-            LIMIT 50
-            "#
-        )
-        .bind(fandom.id)
-        .fetch_all(state.db())
-        .await
-        .unwrap_or_default()
-    } else {
-        sqlx::query_as::<_, Work>(
-            r#"
-            SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
-                   w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
-            FROM works w
-            JOIN work_fandoms wf ON w.id = wf.work_id
-            WHERE wf.fandom_id = $1 AND w.status = 'published' AND w.rating != 'explicit'
-            ORDER BY w.created_at DESC
-            LIMIT 50
-            "#
-        )
-        .bind(fandom.id)
-        .fetch_all(state.db())
-        .await
-        .unwrap_or_default()
-    };
+    let works = crate::services::work_service::list_published_works(
+        &state,
+        crate::services::work_service::ListWorksFilter {
+            fandom_id: Some(fandom.id),
+            fandom_slug: None,
+            query: None,
+            sort: None,
+            is_adult_verified: age_ctx.is_adult_verified,
+            limit: 50,
+            offset: 0,
+        },
+    )
+    .await
+    .unwrap_or_default();
 
     let mut work_items = Vec::with_capacity(works.len());
     for w in works {
@@ -165,13 +134,10 @@ pub async fn get_fandom_web(
     }
 
     // Query character tags in this fandom
-    let characters: Vec<String> = sqlx::query_scalar(
-        "SELECT canonical_name FROM scoped_tags WHERE fandom_id = $1 AND tag_type = 'character' AND is_canonical = TRUE ORDER BY canonical_name ASC LIMIT 20"
-    )
-    .bind(fandom.id)
-    .fetch_all(state.db())
-    .await
-    .unwrap_or_default();
+    let characters =
+        crate::services::tag_service::list_fandom_canonical_characters(&state, fandom.id, 20)
+            .await
+            .unwrap_or_default();
 
     let template = FandomDetailTemplate {
         current_username,

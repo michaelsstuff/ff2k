@@ -19,10 +19,9 @@ use axum::{
 use serde::Deserialize;
 use shared::{
     models::{
-        calculate_reading_time_minutes, format_reading_time, Chapter, ContentRating, Work,
-        WorkProgressResponse,
+        calculate_reading_time_minutes, format_reading_time, ContentRating, WorkProgressResponse,
     },
-    queue::BackgroundJob,
+    AppError,
 };
 use uuid::Uuid;
 
@@ -137,69 +136,20 @@ pub async fn list_works_web(
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
 
-    let mut builder = sqlx::QueryBuilder::<sqlx::Postgres>::new(
-        r#"
-        SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
-               w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status,
-               w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
-        FROM works w
-        "#,
-    );
-
-    if query.fandom.is_some() {
-        builder.push(
-            " JOIN work_fandoms wf ON w.id = wf.work_id JOIN fandoms f ON wf.fandom_id = f.id ",
-        );
-    }
-
-    builder.push(" WHERE w.status = 'published' ");
-
-    if !age_ctx.is_adult_verified {
-        builder.push(" AND w.rating != 'explicit' ");
-    }
-
-    if let Some(fandom_slug) = query.fandom.as_deref() {
-        if !fandom_slug.trim().is_empty() {
-            builder.push(" AND f.slug = ").push_bind(fandom_slug.trim());
-        }
-    }
-
-    if let Some(q) = query.q.as_deref() {
-        let q_clean = q.trim();
-        if !q_clean.is_empty() {
-            let pattern = format!("%{}%", q_clean);
-            builder
-                .push(" AND (w.title ILIKE ")
-                .push_bind(pattern.clone())
-                .push(" OR w.summary ILIKE ")
-                .push_bind(pattern)
-                .push(") ");
-        }
-    }
-
-    let sort = query.sort.unwrap_or_default();
-    match sort {
-        shared::models::WorkSortOrder::DateUpdated => {
-            builder.push(" ORDER BY w.updated_at DESC ");
-        }
-        shared::models::WorkSortOrder::HighestRated => {
-            builder.push(" ORDER BY w.bayesian_score DESC, w.updated_at DESC ");
-        }
-        shared::models::WorkSortOrder::MostPopular => {
-            builder.push(" ORDER BY w.likes_count DESC, w.updated_at DESC ");
-        }
-        shared::models::WorkSortOrder::MostRead => {
-            builder.push(" ORDER BY w.views_count DESC, w.updated_at DESC ");
-        }
-    }
-
-    builder.push(" LIMIT 50 ");
-
-    let works: Vec<Work> = builder
-        .build_query_as::<Work>()
-        .fetch_all(state.db())
-        .await
-        .unwrap_or_default();
+    let works = work_service::list_published_works(
+        &state,
+        work_service::ListWorksFilter {
+            fandom_id: None,
+            fandom_slug: query.fandom.clone(),
+            query: query.q.clone(),
+            sort: query.sort,
+            is_adult_verified: age_ctx.is_adult_verified,
+            limit: 50,
+            offset: 0,
+        },
+    )
+    .await
+    .unwrap_or_default();
 
     let mut work_items = Vec::with_capacity(works.len());
     for w in works {
@@ -231,7 +181,7 @@ pub async fn list_works_web(
     }
 
     let current_q = query.q.unwrap_or_default();
-    let current_sort = sort.as_str().to_string();
+    let current_sort = query.sort.unwrap_or_default().as_str().to_string();
 
     WorksListTemplate {
         current_username,
@@ -275,30 +225,15 @@ pub async fn get_work_web(
         Err(e) => return render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
 
-    let chapters = sqlx::query_as::<_, Chapter>(
-        r#"
-        SELECT id, work_id, sequence_number, title, s3_blob_path, word_count,
-               authors_note_before, authors_note_after, published_at, created_at, updated_at
-        FROM chapters
-        WHERE work_id = $1 AND published_at IS NOT NULL
-        ORDER BY sequence_number ASC
-        "#,
-    )
-    .bind(work.id)
-    .fetch_all(state.db())
-    .await
-    .unwrap_or_default();
+    let chapters = work_service::fetch_published_chapters(&state, work.id)
+        .await
+        .unwrap_or_default();
 
     // Query user's completed chapters if logged in
-    let completed_sequences: Vec<i32> = if let Some(ref user) = session_auth.user {
-        sqlx::query_scalar(
-            "SELECT sequence_number FROM user_chapter_progress WHERE user_id = $1 AND work_id = $2 AND is_completed = TRUE"
-        )
-        .bind(user.id)
-        .bind(work.id)
-        .fetch_all(state.db())
-        .await
-        .unwrap_or_default()
+    let completed_sequences = if let Some(ref user) = session_auth.user {
+        reading_progress_service::get_completed_chapter_sequences(&state, user.id, work.id)
+            .await
+            .unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -336,27 +271,13 @@ pub async fn get_work_web(
         format_reading_time(calculate_reading_time_minutes(work.word_count, wpm));
 
     let is_logged_in = session_auth.user.is_some();
-    let epub_key = format!("exports/{}/export.epub", work.id);
-    let pdf_key = format!("exports/{}/export.pdf", work.id);
-
-    let epub_available = if is_logged_in {
-        state
-            .storage()
-            .export_exists(&epub_key)
-            .await
-            .unwrap_or(false)
+    let (epub_available, pdf_available) = if is_logged_in {
+        match crate::services::export_service::get_work_export_status(&state, work.id).await {
+            Ok(status) => (status.epub_available, status.pdf_available),
+            Err(_) => (false, false),
+        }
     } else {
-        false
-    };
-
-    let pdf_available = if is_logged_in {
-        state
-            .storage()
-            .export_exists(&pdf_key)
-            .await
-            .unwrap_or(false)
-    } else {
-        false
+        (false, false)
     };
 
     let is_generating = query.export_queued.is_some();
@@ -389,12 +310,6 @@ pub async fn get_work_web(
     template.into_response()
 }
 
-async fn check_and_increment_export_quota(state: &AppState, user_id: Uuid) -> Result<(), String> {
-    shared::export::check_and_increment_export_quota(state.redis(), user_id)
-        .await
-        .map_err(|e| e.to_string())
-}
-
 pub async fn download_epub_web(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -418,36 +333,39 @@ pub async fn download_epub_web(
         );
     }
 
-    let key = format!("exports/{}/export.epub", work.id);
-    let exists = state.storage().export_exists(&key).await.unwrap_or(false);
-
-    if exists {
-        match state.storage().fetch_export(&key).await {
-            Ok(bytes) => (
-                [
-                    (header::CONTENT_TYPE, "application/epub+zip"),
-                    (
-                        header::CONTENT_DISPOSITION,
-                        &format!("attachment; filename=\"{}.epub\"", work.slug),
-                    ),
-                    (header::CACHE_CONTROL, "private, no-cache"),
-                ],
-                Body::from(bytes),
-            )
-                .into_response(),
-            Err(e) => render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    match crate::services::export_service::request_export(
+        &state,
+        user.id,
+        work.id,
+        &work.slug,
+        crate::services::export_service::ExportFormat::Epub,
+    )
+    .await
+    {
+        Ok(crate::services::export_service::ExportResult::Ready {
+            bytes,
+            content_type,
+            filename,
+        }) => (
+            [
+                (header::CONTENT_TYPE, content_type),
+                (
+                    header::CONTENT_DISPOSITION,
+                    &format!("attachment; filename=\"{}\"", filename),
+                ),
+                (header::CACHE_CONTROL, "private, no-cache"),
+            ],
+            Body::from(bytes),
+        )
+            .into_response(),
+        Ok(crate::services::export_service::ExportResult::Queued) => {
+            Redirect::to(&format!("/works/{}?export_queued=epub", work.slug)).into_response()
         }
-    } else {
-        if let Err(quota_err) = check_and_increment_export_quota(&state, user.id).await {
-            return render_html_error(StatusCode::TOO_MANY_REQUESTS, quota_err);
-        }
-
-        let _ = state
-            .dispatcher()
-            .dispatch(BackgroundJob::CompileEpub { work_id: work.id })
-            .await;
-
-        Redirect::to(&format!("/works/{}?export_queued=epub", work.slug)).into_response()
+        Err(AppError::RateLimitExceeded) => render_html_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Daily export quota exceeded. Please try again tomorrow.".to_string(),
+        ),
+        Err(e) => render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
@@ -474,36 +392,39 @@ pub async fn download_pdf_web(
         );
     }
 
-    let key = format!("exports/{}/export.pdf", work.id);
-    let exists = state.storage().export_exists(&key).await.unwrap_or(false);
-
-    if exists {
-        match state.storage().fetch_export(&key).await {
-            Ok(bytes) => (
-                [
-                    (header::CONTENT_TYPE, "application/pdf"),
-                    (
-                        header::CONTENT_DISPOSITION,
-                        &format!("attachment; filename=\"{}.pdf\"", work.slug),
-                    ),
-                    (header::CACHE_CONTROL, "private, no-cache"),
-                ],
-                Body::from(bytes),
-            )
-                .into_response(),
-            Err(e) => render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    match crate::services::export_service::request_export(
+        &state,
+        user.id,
+        work.id,
+        &work.slug,
+        crate::services::export_service::ExportFormat::Pdf,
+    )
+    .await
+    {
+        Ok(crate::services::export_service::ExportResult::Ready {
+            bytes,
+            content_type,
+            filename,
+        }) => (
+            [
+                (header::CONTENT_TYPE, content_type),
+                (
+                    header::CONTENT_DISPOSITION,
+                    &format!("attachment; filename=\"{}\"", filename),
+                ),
+                (header::CACHE_CONTROL, "private, no-cache"),
+            ],
+            Body::from(bytes),
+        )
+            .into_response(),
+        Ok(crate::services::export_service::ExportResult::Queued) => {
+            Redirect::to(&format!("/works/{}?export_queued=pdf", work.slug)).into_response()
         }
-    } else {
-        if let Err(quota_err) = check_and_increment_export_quota(&state, user.id).await {
-            return render_html_error(StatusCode::TOO_MANY_REQUESTS, quota_err);
-        }
-
-        let _ = state
-            .dispatcher()
-            .dispatch(BackgroundJob::CompilePdf { work_id: work.id })
-            .await;
-
-        Redirect::to(&format!("/works/{}?export_queued=pdf", work.slug)).into_response()
+        Err(AppError::RateLimitExceeded) => render_html_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Daily export quota exceeded. Please try again tomorrow.".to_string(),
+        ),
+        Err(e) => render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
@@ -535,25 +456,24 @@ pub async fn generate_export_web(
         Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
     };
 
-    let epub_key = format!("exports/{}/export.epub", work.id);
-    let pdf_key = format!("exports/{}/export.pdf", work.id);
-    let epub_available = state
-        .storage()
-        .export_exists(&epub_key)
+    let export_fmt = match crate::services::export_service::ExportFormat::parse(&format_type) {
+        Ok(f) => f,
+        Err(_) => return (StatusCode::BAD_REQUEST, "Unsupported export format").into_response(),
+    };
+
+    let status = crate::services::export_service::get_work_export_status(&state, work.id)
         .await
-        .unwrap_or(false);
-    let pdf_available = state
-        .storage()
-        .export_exists(&pdf_key)
-        .await
-        .unwrap_or(false);
+        .unwrap_or(crate::services::export_service::WorkExportStatus {
+            epub_available: false,
+            pdf_available: false,
+        });
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
         return ExportButtonsTemplate {
             is_logged_in: true,
             work_slug: work.slug,
-            epub_available,
-            pdf_available,
+            epub_available: status.epub_available,
+            pdf_available: status.pdf_available,
             is_generating: false,
             poll_epub: false,
             poll_pdf: false,
@@ -565,47 +485,32 @@ pub async fn generate_export_web(
         .into_response();
     }
 
-    let is_epub = format_type.to_lowercase() == "epub";
-    let is_pdf = format_type.to_lowercase() == "pdf";
-
-    if !is_epub && !is_pdf {
-        return (StatusCode::BAD_REQUEST, "Unsupported export format").into_response();
-    }
-
-    if let Err(quota_err) = check_and_increment_export_quota(&state, user.id).await {
+    if let Err(e) =
+        crate::services::export_service::queue_export(&state, user.id, work.id, export_fmt).await
+    {
         return ExportButtonsTemplate {
             is_logged_in: true,
             work_slug: work.slug,
-            epub_available,
-            pdf_available,
+            epub_available: status.epub_available,
+            pdf_available: status.pdf_available,
             is_generating: false,
             poll_epub: false,
             poll_pdf: false,
-            message: Some(format!("⚠️ {}", quota_err)),
+            message: Some(format!("⚠️ {}", e)),
         }
         .into_response();
     }
 
-    if is_epub {
-        let _ = state
-            .dispatcher()
-            .dispatch(BackgroundJob::CompileEpub { work_id: work.id })
-            .await;
-    } else {
-        let _ = state
-            .dispatcher()
-            .dispatch(BackgroundJob::CompilePdf { work_id: work.id })
-            .await;
-    }
-
+    let is_epub = export_fmt == crate::services::export_service::ExportFormat::Epub;
+    let is_pdf = export_fmt == crate::services::export_service::ExportFormat::Pdf;
     let poll_epub = is_epub;
     let poll_pdf = is_pdf;
 
     let template = ExportButtonsTemplate {
         is_logged_in: true,
         work_slug: work.slug,
-        epub_available,
-        pdf_available,
+        epub_available: status.epub_available,
+        pdf_available: status.pdf_available,
         is_generating: true,
         poll_epub,
         poll_pdf,
@@ -630,25 +535,13 @@ pub async fn get_export_status_web(
         Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
     };
 
-    let epub_key = format!("exports/{}/export.epub", work.id);
-    let pdf_key = format!("exports/{}/export.pdf", work.id);
-    let epub_available = if is_logged_in {
-        state
-            .storage()
-            .export_exists(&epub_key)
-            .await
-            .unwrap_or(false)
+    let (epub_available, pdf_available) = if is_logged_in {
+        match crate::services::export_service::get_work_export_status(&state, work.id).await {
+            Ok(s) => (s.epub_available, s.pdf_available),
+            Err(_) => (false, false),
+        }
     } else {
-        false
-    };
-    let pdf_available = if is_logged_in {
-        state
-            .storage()
-            .export_exists(&pdf_key)
-            .await
-            .unwrap_or(false)
-    } else {
-        false
+        (false, false)
     };
 
     let poll_epub = query.poll_epub.unwrap_or(false);

@@ -1,0 +1,193 @@
+use crate::state::AppState;
+use shared::{
+    models::{User, UserRole, Work},
+    AppError, AppResult,
+};
+use uuid::Uuid;
+
+pub async fn get_user_by_id(state: &AppState, user_id: Uuid) -> AppResult<User> {
+    sqlx::query_as::<_, User>(
+        r#"
+        SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
+               country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled,
+               reading_list_public, reading_speed_wpm, created_at, updated_at
+        FROM users
+        WHERE id = $1
+        "#,
+    )
+    .bind(user_id)
+    .fetch_optional(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?
+    .ok_or_else(|| AppError::NotFound("User not found".to_string()))
+}
+
+pub async fn get_user_by_username(state: &AppState, username: &str) -> AppResult<User> {
+    sqlx::query_as::<_, User>(
+        r#"
+        SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
+               country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled,
+               reading_list_public, reading_speed_wpm, created_at, updated_at
+        FROM users
+        WHERE LOWER(username) = LOWER($1)
+        "#,
+    )
+    .bind(username)
+    .fetch_optional(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?
+    .ok_or_else(|| AppError::NotFound("User not found".to_string()))
+}
+
+#[derive(Debug, Default)]
+pub struct UpdateUserParams {
+    pub email: Option<String>,
+    pub bio: Option<String>,
+    pub avatar_url: Option<String>,
+    pub adult_content_enabled: Option<bool>,
+    pub likes_list_public: Option<bool>,
+    pub reading_history_enabled: Option<bool>,
+    pub reading_list_public: Option<bool>,
+    pub reading_speed_wpm: Option<i32>,
+    pub new_password_hash: Option<String>,
+}
+
+pub async fn update_user_profile(
+    state: &AppState,
+    user_id: Uuid,
+    params: UpdateUserParams,
+) -> AppResult<User> {
+    let current_user = get_user_by_id(state, user_id).await?;
+
+    let adult_enabled = params
+        .adult_content_enabled
+        .unwrap_or(current_user.adult_content_enabled);
+
+    if adult_enabled && !current_user.is_age_verified {
+        return Err(AppError::AgeVerificationRequired);
+    }
+
+    let email = params.email.or(current_user.email);
+    let bio = params.bio.or(current_user.bio);
+    let avatar_url = params.avatar_url.or(current_user.avatar_url);
+    let likes_public = params
+        .likes_list_public
+        .unwrap_or(current_user.likes_list_public);
+    let reading_history = params
+        .reading_history_enabled
+        .unwrap_or(current_user.reading_history_enabled);
+    let reading_public = params
+        .reading_list_public
+        .unwrap_or(current_user.reading_list_public);
+    let reading_speed = params
+        .reading_speed_wpm
+        .unwrap_or(current_user.reading_speed_wpm)
+        .clamp(50, 1000);
+
+    let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
+
+    let updated_user = sqlx::query_as::<_, User>(
+        r#"
+        UPDATE users
+        SET email = $1,
+            bio = $2,
+            avatar_url = $3,
+            adult_content_enabled = $4,
+            likes_list_public = $5,
+            reading_history_enabled = $6,
+            reading_list_public = $7,
+            reading_speed_wpm = $8,
+            updated_at = NOW()
+        WHERE id = $9
+        RETURNING id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
+                  country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled,
+                  reading_list_public, reading_speed_wpm, created_at, updated_at
+        "#,
+    )
+    .bind(email)
+    .bind(bio)
+    .bind(avatar_url)
+    .bind(adult_enabled)
+    .bind(likes_public)
+    .bind(reading_history)
+    .bind(reading_public)
+    .bind(reading_speed)
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    if let Some(pwd_hash) = params.new_password_hash {
+        sqlx::query(
+            "UPDATE user_identities SET password_hash = $1, updated_at = NOW() WHERE user_id = $2 AND provider = 'email'"
+        )
+        .bind(pwd_hash)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::DatabaseError)?;
+    }
+
+    tx.commit().await.map_err(AppError::DatabaseError)?;
+
+    Ok(updated_user)
+}
+
+pub async fn set_user_role(state: &AppState, user_id: Uuid, role: UserRole) -> AppResult<()> {
+    sqlx::query("UPDATE users SET role = $1, updated_at = NOW() WHERE id = $2")
+        .bind(role)
+        .bind(user_id)
+        .execute(state.db())
+        .await
+        .map_err(AppError::DatabaseError)?;
+
+    Ok(())
+}
+
+pub struct AuthorDashboardData {
+    pub works: Vec<Work>,
+    pub total_words: i32,
+    pub total_chapters: i32,
+    pub works_count: usize,
+    pub subscribers_count: i64,
+}
+
+pub async fn get_author_dashboard_data(
+    state: &AppState,
+    author_id: Uuid,
+) -> AppResult<AuthorDashboardData> {
+    let works: Vec<Work> = sqlx::query_as::<_, Work>(
+        r#"
+        SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
+               w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
+        FROM works w
+        JOIN work_authors wa ON w.id = wa.work_id
+        WHERE wa.user_id = $1
+        ORDER BY w.created_at DESC
+        "#,
+    )
+    .bind(author_id)
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    let total_words: i32 = works.iter().map(|w| w.word_count).sum();
+    let total_chapters: i32 = works.iter().map(|w| w.chapter_count).sum();
+    let works_count = works.len();
+
+    let subscribers_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM subscriptions WHERE target_type = 'author' AND target_id = $1",
+    )
+    .bind(author_id)
+    .fetch_one(state.db())
+    .await
+    .unwrap_or(0);
+
+    Ok(AuthorDashboardData {
+        works,
+        total_words,
+        total_chapters,
+        works_count,
+        subscribers_count,
+    })
+}

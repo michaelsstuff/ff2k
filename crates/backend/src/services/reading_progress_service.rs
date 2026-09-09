@@ -5,7 +5,7 @@ use shared::{
     models::{
         calculate_reading_time_minutes, calculate_remaining_time_minutes, format_reading_time,
         format_remaining_time, Chapter, CompletionStatus, ReadingHistoryItem, ReadingTimeEstimate,
-        UpdateReadingProgressRequest, User, UserReadingState, Work, WorkProgressResponse,
+        UpdateReadingProgressRequest, User, UserReadingState, WorkProgressResponse,
     },
     AppError, AppResult,
 };
@@ -39,18 +39,7 @@ pub async fn record_chapter_progress_buffered(
         return get_work_reading_progress(state, Some(user), work_id, sequence_number).await;
     }
 
-    let work: Work = sqlx::query_as::<_, Work>(
-        r#"
-        SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
-               is_locked, cover_image_url, minhash_signature, created_at, updated_at
-        FROM works WHERE id = $1
-        "#,
-    )
-    .bind(work_id)
-    .fetch_optional(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?
-    .ok_or_else(|| AppError::NotFound("Work not found".to_string()))?;
+    let work = crate::services::work_service::fetch_work_by_id(state, work_id).await?;
 
     let chapter: Option<Chapter> = sqlx::query_as::<_, Chapter>(
         r#"
@@ -188,18 +177,7 @@ pub async fn get_work_reading_progress(
     work_id: Uuid,
     sequence_number: i32,
 ) -> AppResult<WorkProgressResponse> {
-    let work: Work = sqlx::query_as::<_, Work>(
-        r#"
-        SELECT id, title, slug, summary, authors_note, rating, language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
-               is_locked, cover_image_url, minhash_signature, created_at, updated_at
-        FROM works WHERE id = $1
-        "#,
-    )
-    .bind(work_id)
-    .fetch_optional(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?
-    .ok_or_else(|| AppError::NotFound("Work not found".to_string()))?;
+    let work = crate::services::work_service::fetch_work_by_id(state, work_id).await?;
 
     let chapter: Option<Chapter> = sqlx::query_as::<_, Chapter>(
         r#"
@@ -718,4 +696,20 @@ pub async fn flush_dirty_progress_batch(state: &AppState, batch_size: usize) -> 
     .map_err(AppError::DatabaseError)?;
 
     Ok(count)
+}
+pub async fn get_completed_chapter_sequences(
+    state: &AppState,
+    user_id: Uuid,
+    work_id: Uuid,
+) -> AppResult<Vec<i32>> {
+    let seqs: Vec<i32> = sqlx::query_scalar(
+        "SELECT sequence_number FROM user_chapter_progress WHERE user_id = $1 AND work_id = $2 AND is_completed = TRUE"
+    )
+    .bind(user_id)
+    .bind(work_id)
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    Ok(seqs)
 }

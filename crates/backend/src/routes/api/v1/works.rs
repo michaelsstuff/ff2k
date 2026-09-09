@@ -93,72 +93,19 @@ pub async fn list_works(
     Query(query): Query<ListWorksQuery>,
     age_ctx: AgeGateContext,
 ) -> AppResult<Json<Vec<WorkResponse>>> {
-    let limit = query.limit.unwrap_or(20).clamp(1, 100);
-    let offset = query.offset.unwrap_or(0).max(0);
-
-    let mut builder = sqlx::QueryBuilder::<sqlx::Postgres>::new(
-        r#"
-        SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating,
-               w.language, w.word_count, w.chapter_count, w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status,
-               w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
-        FROM works w
-        "#,
-    );
-
-    if query.fandom_id.is_some() {
-        builder.push(" JOIN work_fandoms wf ON w.id = wf.work_id ");
-    }
-
-    builder.push(" WHERE w.status = 'published' ");
-
-    if !age_ctx.is_adult_verified {
-        builder.push(" AND w.rating != 'explicit' ");
-    }
-
-    if let Some(fandom_id) = query.fandom_id {
-        builder.push(" AND wf.fandom_id = ").push_bind(fandom_id);
-    }
-
-    if let Some(q) = query.q.as_deref() {
-        let q_clean = q.trim();
-        if !q_clean.is_empty() {
-            let pattern = format!("%{}%", q_clean);
-            builder
-                .push(" AND (w.title ILIKE ")
-                .push_bind(pattern.clone())
-                .push(" OR w.summary ILIKE ")
-                .push_bind(pattern)
-                .push(") ");
-        }
-    }
-
-    let sort = query.sort.unwrap_or_default();
-    match sort {
-        shared::models::WorkSortOrder::DateUpdated => {
-            builder.push(" ORDER BY w.updated_at DESC ");
-        }
-        shared::models::WorkSortOrder::HighestRated => {
-            builder.push(" ORDER BY w.bayesian_score DESC, w.updated_at DESC ");
-        }
-        shared::models::WorkSortOrder::MostPopular => {
-            builder.push(" ORDER BY w.likes_count DESC, w.updated_at DESC ");
-        }
-        shared::models::WorkSortOrder::MostRead => {
-            builder.push(" ORDER BY w.views_count DESC, w.updated_at DESC ");
-        }
-    }
-
-    builder
-        .push(" LIMIT ")
-        .push_bind(limit)
-        .push(" OFFSET ")
-        .push_bind(offset);
-
-    let works: Vec<Work> = builder
-        .build_query_as::<Work>()
-        .fetch_all(state.db())
-        .await
-        .map_err(AppError::DatabaseError)?;
+    let works = work_service::list_published_works(
+        &state,
+        work_service::ListWorksFilter {
+            fandom_id: query.fandom_id,
+            fandom_slug: None,
+            query: query.q,
+            sort: query.sort,
+            is_adult_verified: age_ctx.is_adult_verified,
+            limit: query.limit.unwrap_or(20),
+            offset: query.offset.unwrap_or(0),
+        },
+    )
+    .await?;
 
     let response = works.into_iter().map(WorkResponse::from).collect();
     Ok(Json(response))
@@ -169,20 +116,7 @@ pub async fn get_work(
     Path(work_id): Path<Uuid>,
     age_ctx: AgeGateContext,
 ) -> AppResult<impl IntoResponse> {
-    let work: Work = sqlx::query_as::<_, Work>(
-        r#"
-        SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
-               is_locked, cover_image_url, minhash_signature, created_at, updated_at
-        FROM works
-        WHERE id = $1
-        "#,
-    )
-    .bind(work_id)
-    .fetch_optional(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?
-    .ok_or_else(|| AppError::NotFound("Work not found".to_string()))?;
+    let work = work_service::fetch_work_by_id(&state, work_id).await?;
 
     // Check Age Verification if Mature or Explicit
     if work.rating.is_adult() {
@@ -219,20 +153,7 @@ pub async fn get_chapter(
     Path((work_id, seq)): Path<(Uuid, i32)>,
     age_ctx: AgeGateContext,
 ) -> AppResult<impl IntoResponse> {
-    let work: Work = sqlx::query_as::<_, Work>(
-        r#"
-        SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
-               is_locked, cover_image_url, minhash_signature, created_at, updated_at
-        FROM works
-        WHERE id = $1
-        "#,
-    )
-    .bind(work_id)
-    .fetch_optional(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?
-    .ok_or_else(|| AppError::NotFound("Work not found".to_string()))?;
+    let work = work_service::fetch_work_by_id(&state, work_id).await?;
 
     if work.rating.is_adult() {
         age_ctx.require_adult_access()?;
@@ -250,7 +171,7 @@ pub async fn like_work_api(
 ) -> AppResult<impl IntoResponse> {
     auth.require_scope("write:likes")?;
     let (likes_count, liked) =
-        crate::services::likes_service::record_api_work_like(&state, work_id, &auth.user).await?;
+        crate::services::likes_service::record_user_like(&state, work_id, auth.user.id).await?;
     Ok((
         StatusCode::OK,
         Json(serde_json::json!({
@@ -278,38 +199,12 @@ pub async fn get_work_export_status(
     State(state): State<AppState>,
     Path(work_id): Path<Uuid>,
 ) -> AppResult<Json<WorkExportStatusResponse>> {
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM works WHERE id = $1 AND status = 'published')",
-    )
-    .bind(work_id)
-    .fetch_one(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?;
-
-    if !exists {
-        return Err(AppError::NotFound(
-            "Work not found or not published".to_string(),
-        ));
-    }
-
-    let epub_key = format!("exports/{}/export.epub", work_id);
-    let pdf_key = format!("exports/{}/export.pdf", work_id);
-
-    let epub_available = state
-        .storage()
-        .export_exists(&epub_key)
-        .await
-        .unwrap_or(false);
-    let pdf_available = state
-        .storage()
-        .export_exists(&pdf_key)
-        .await
-        .unwrap_or(false);
+    let status = crate::services::export_service::get_work_export_status(&state, work_id).await?;
 
     Ok(Json(WorkExportStatusResponse {
         work_id,
-        epub_available,
-        pdf_available,
+        epub_available: status.epub_available,
+        pdf_available: status.pdf_available,
     }))
 }
 
@@ -339,48 +234,19 @@ pub async fn queue_work_export_api(
     Path((work_id, format)): Path<(Uuid, String)>,
 ) -> AppResult<impl IntoResponse> {
     let user = session_auth.require_user()?;
-
-    let work: Work = sqlx::query_as::<_, Work>(
-        r#"
-        SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
-               is_locked, cover_image_url, minhash_signature, created_at, updated_at
-        FROM works
-        WHERE id = $1 AND status = 'published'
-        "#,
-    )
-    .bind(work_id)
-    .fetch_optional(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?
-    .ok_or_else(|| AppError::NotFound("Work not found".to_string()))?;
+    let work = work_service::fetch_work_by_id(&state, work_id).await?;
+    if work.status != WorkStatus::Published {
+        return Err(AppError::NotFound(
+            "Work not found or not published".to_string(),
+        ));
+    }
 
     if work.rating.is_adult() {
         age_ctx.require_adult_access()?;
     }
 
-    let is_epub = format.to_lowercase() == "epub";
-    let is_pdf = format.to_lowercase() == "pdf";
-
-    if !is_epub && !is_pdf {
-        return Err(AppError::ValidationError(
-            "Supported export formats are 'epub' and 'pdf'".to_string(),
-        ));
-    }
-
-    shared::export::check_and_increment_export_quota(state.redis(), user.id).await?;
-
-    if is_epub {
-        state
-            .dispatcher()
-            .dispatch(shared::queue::BackgroundJob::CompileEpub { work_id })
-            .await?;
-    } else {
-        state
-            .dispatcher()
-            .dispatch(shared::queue::BackgroundJob::CompilePdf { work_id })
-            .await?;
-    }
+    let export_fmt = crate::services::export_service::ExportFormat::parse(&format)?;
+    crate::services::export_service::queue_export(&state, user.id, work_id, export_fmt).await?;
 
     Ok((
         StatusCode::ACCEPTED,
@@ -421,35 +287,33 @@ pub async fn download_epub_api(
     Path(work_id): Path<Uuid>,
 ) -> AppResult<axum::response::Response> {
     let user = session_auth.require_user()?;
-
-    let work: Work = sqlx::query_as::<_, Work>(
-        r#"
-        SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
-               is_locked, cover_image_url, minhash_signature, created_at, updated_at
-        FROM works
-        WHERE id = $1 AND status = 'published'
-        "#,
-    )
-    .bind(work_id)
-    .fetch_optional(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?
-    .ok_or_else(|| AppError::NotFound("Work not found".to_string()))?;
+    let work = work_service::fetch_work_by_id(&state, work_id).await?;
+    if work.status != WorkStatus::Published {
+        return Err(AppError::NotFound(
+            "Work not found or not published".to_string(),
+        ));
+    }
 
     if work.rating.is_adult() {
         age_ctx.require_adult_access()?;
     }
 
-    let key = format!("exports/{}/export.epub", work_id);
-    let exists = state.storage().export_exists(&key).await.unwrap_or(false);
-
-    if exists {
-        let bytes = state.storage().fetch_export(&key).await?;
-        let filename = format!("{}.epub", work.slug);
-        Ok((
+    match crate::services::export_service::request_export(
+        &state,
+        user.id,
+        work_id,
+        &work.slug,
+        crate::services::export_service::ExportFormat::Epub,
+    )
+    .await?
+    {
+        crate::services::export_service::ExportResult::Ready {
+            bytes,
+            content_type,
+            filename,
+        } => Ok((
             [
-                (axum::http::header::CONTENT_TYPE, "application/epub+zip"),
+                (axum::http::header::CONTENT_TYPE, content_type),
                 (
                     axum::http::header::CONTENT_DISPOSITION,
                     &format!("attachment; filename=\"{}\"", filename),
@@ -458,14 +322,8 @@ pub async fn download_epub_api(
             ],
             axum::body::Body::from(bytes),
         )
-            .into_response())
-    } else {
-        shared::export::check_and_increment_export_quota(state.redis(), user.id).await?;
-        state
-            .dispatcher()
-            .dispatch(shared::queue::BackgroundJob::CompileEpub { work_id })
-            .await?;
-        Ok((
+            .into_response()),
+        crate::services::export_service::ExportResult::Queued => Ok((
             StatusCode::ACCEPTED,
             Json(ExportQueuedResponse {
                 status: "queued",
@@ -474,7 +332,7 @@ pub async fn download_epub_api(
                 message: "EPUB export not found in cache. Compilation job queued.".to_string(),
             }),
         )
-            .into_response())
+            .into_response()),
     }
 }
 
@@ -503,35 +361,33 @@ pub async fn download_pdf_api(
     Path(work_id): Path<Uuid>,
 ) -> AppResult<axum::response::Response> {
     let user = session_auth.require_user()?;
-
-    let work: Work = sqlx::query_as::<_, Work>(
-        r#"
-        SELECT id, title, slug, summary, authors_note, rating,
-               language, word_count, chapter_count, likes_count, views_count, bayesian_score, status, completion_status,
-               is_locked, cover_image_url, minhash_signature, created_at, updated_at
-        FROM works
-        WHERE id = $1 AND status = 'published'
-        "#,
-    )
-    .bind(work_id)
-    .fetch_optional(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?
-    .ok_or_else(|| AppError::NotFound("Work not found".to_string()))?;
+    let work = work_service::fetch_work_by_id(&state, work_id).await?;
+    if work.status != WorkStatus::Published {
+        return Err(AppError::NotFound(
+            "Work not found or not published".to_string(),
+        ));
+    }
 
     if work.rating.is_adult() {
         age_ctx.require_adult_access()?;
     }
 
-    let key = format!("exports/{}/export.pdf", work_id);
-    let exists = state.storage().export_exists(&key).await.unwrap_or(false);
-
-    if exists {
-        let bytes = state.storage().fetch_export(&key).await?;
-        let filename = format!("{}.pdf", work.slug);
-        Ok((
+    match crate::services::export_service::request_export(
+        &state,
+        user.id,
+        work_id,
+        &work.slug,
+        crate::services::export_service::ExportFormat::Pdf,
+    )
+    .await?
+    {
+        crate::services::export_service::ExportResult::Ready {
+            bytes,
+            content_type,
+            filename,
+        } => Ok((
             [
-                (axum::http::header::CONTENT_TYPE, "application/pdf"),
+                (axum::http::header::CONTENT_TYPE, content_type),
                 (
                     axum::http::header::CONTENT_DISPOSITION,
                     &format!("attachment; filename=\"{}\"", filename),
@@ -540,14 +396,8 @@ pub async fn download_pdf_api(
             ],
             axum::body::Body::from(bytes),
         )
-            .into_response())
-    } else {
-        shared::export::check_and_increment_export_quota(state.redis(), user.id).await?;
-        state
-            .dispatcher()
-            .dispatch(shared::queue::BackgroundJob::CompilePdf { work_id })
-            .await?;
-        Ok((
+            .into_response()),
+        crate::services::export_service::ExportResult::Queued => Ok((
             StatusCode::ACCEPTED,
             Json(ExportQueuedResponse {
                 status: "queued",
@@ -556,6 +406,6 @@ pub async fn download_pdf_api(
                 message: "PDF export not found in cache. Compilation job queued.".to_string(),
             }),
         )
-            .into_response())
+            .into_response()),
     }
 }

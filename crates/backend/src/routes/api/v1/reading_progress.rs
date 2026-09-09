@@ -12,8 +12,7 @@ use axum::{
 use serde::Deserialize;
 use shared::{
     models::{
-        ReadingHistoryItem, UpdateReadingProgressRequest, User, UserReadingState,
-        WorkProgressResponse,
+        ReadingHistoryItem, UpdateReadingProgressRequest, UserReadingState, WorkProgressResponse,
     },
     AppError, AppResult,
 };
@@ -108,14 +107,8 @@ pub async fn get_public_reading_list(
     session_auth: SessionAuth,
     Path(username): Path<String>,
 ) -> AppResult<Json<Vec<ReadingHistoryItem>>> {
-    let target_user: User = sqlx::query_as::<_, User>(
-        "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE LOWER(username) = LOWER($1)"
-    )
-    .bind(&username)
-    .fetch_optional(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?
-    .ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
+    let target_user =
+        crate::services::user_service::get_user_by_username(&state, &username).await?;
 
     let is_owner = session_auth.user.as_ref().map(|u| u.id) == Some(target_user.id);
     if !target_user.reading_list_public && !is_owner {
