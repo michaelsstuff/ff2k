@@ -5,18 +5,60 @@ on:
     branches:
       - develop
       - main
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".githooks/**"
+      - ".gitignore"
+      - "LICENSE*"
+      - ".vscode/**"
+      - "cliff.toml"
   pull_request:
     branches:
       - develop
       - main
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".githooks/**"
+      - ".gitignore"
+      - "LICENSE*"
+      - ".vscode/**"
+      - "cliff.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
 
 jobs:
+  lint:
+    name: "Lint & Format Checks"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check Code Formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy Linter
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
   unit-tests:
     name: "Unit Tests"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -29,7 +71,7 @@ jobs:
 
   integration-tests:
     name: "Integration Tests"
-    needs: unit-tests
+    needs: [lint, unit-tests]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -62,7 +104,7 @@ jobs:
       AWS_SECRET_ACCESS_KEY: minioadmin
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -94,23 +136,133 @@ jobs:
       - name: Run Integration Tests
         run: cargo test --test '*'
 
-  bump-and-deploy-test:
-    name: "Bump Version & Deploy Staging"
+  dev-release:
+    name: "Tag Alpha Pre-Release"
     needs: integration-tests
     if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
     steps:
-      - name: Version Bump Script
-        run: echo "Executing automated version bump script for develop branch..."
+      - name: Checkout Code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Deploy to Test/Staging Environment
-        run: echo "Deploying artifacts to Test/Staging environment..."
+      - name: Set up Git User
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch --tags origin
 
-  deploy-prod:
-    name: "Deploy Production"
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Bump Pre-Release Version
+        id: bump
+        run: |
+          chmod +x scripts/bump-version.sh
+          NEW_VER=$(./scripts/bump-version.sh --dev)
+          echo "version=$NEW_VER" >> "$GITHUB_OUTPUT"
+          echo "New dev version is $NEW_VER"
+
+      - name: Commit Version Bump & Tag
+        run: |
+          NEW_VER="${{ steps.bump.outputs.version }}"
+          TAG="v$NEW_VER"
+          
+          git add Cargo.toml
+          git commit -m "chore(release): bump dev version to $NEW_VER [skip ci]" || echo "No changes to commit"
+          git tag -a "$TAG" -m "Development Alpha Release $TAG"
+          
+          git push origin develop --follow-tags
+
+  dev-deploy:
+    name: "Deploy Alpha to Development Environment"
+    needs: dev-release
+    if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Deploy Placeholder
+        run: |
+          echo "🚀 Deploying FF2K Alpha Pre-Release ${{ needs.dev-release.outputs.version }} to dev/staging..."
+          # Insert Docker build/push or remote deployment steps here
+
+  prod-release:
+    name: "Calculate SemVer, Changelog & Tag"
     needs: integration-tests
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
     steps:
-      - name: Deploy to Production Environment
-        run: echo "Deploying production release to Production environment..."
+      - name: Checkout Code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Git User
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch --tags origin
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install git-cliff
+        uses: taiki-e/install-action@git-cliff
+
+      - name: Calculate & Bump Production Version
+        id: bump
+        run: |
+          chmod +x scripts/bump-version.sh
+          NEW_VER=$(./scripts/bump-version.sh --prod)
+          echo "version=$NEW_VER" >> "$GITHUB_OUTPUT"
+          echo "Production release target: $NEW_VER"
+
+      - name: Generate Changelog
+        run: |
+          NEW_VER="${{ steps.bump.outputs.version }}"
+          git-cliff --tag "v$NEW_VER" --output CHANGELOG.md
+
+      - name: Commit & Tag Release
+        run: |
+          NEW_VER="${{ steps.bump.outputs.version }}"
+          TAG="v$NEW_VER"
+          
+          git add Cargo.toml CHANGELOG.md
+          git commit -m "chore(release): release version $TAG [skip ci]" || echo "No changes to commit"
+          git tag -a "$TAG" -m "Production Release $TAG"
+          
+          git push origin main --follow-tags
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: "v${{ steps.bump.outputs.version }}"
+          name: "FF2K v${{ steps.bump.outputs.version }}"
+          body_path: CHANGELOG.md
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  prod-deploy:
+    name: "Deploy Production Release"
+    needs: prod-release
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Production Deployment Step
+        run: |
+          echo "🚀 Deploying FF2K Production Release ${{ needs.prod-release.outputs.version }} to production..."
+          # Insert production deployment / CD steps here
