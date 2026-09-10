@@ -1,13 +1,7 @@
-mod error;
-mod extractors;
-mod routes;
-mod services;
-mod state;
-
+use backend::{routes, services, state::AppState};
 use deadpool_redis::{Config as RedisConfig, Runtime};
 use shared::config::AppConfig;
 use sqlx::postgres::PgPoolOptions;
-use state::AppState;
 use std::time::Duration;
 use tower_http::{
     compression::CompressionLayer,

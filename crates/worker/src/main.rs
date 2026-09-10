@@ -1,4 +1,4 @@
-mod handlers;
+use worker::handlers;
 
 use deadpool_redis::{redis::AsyncCommands, Config as RedisConfig, Runtime};
 use shared::{config::AppConfig, queue::REDIS_JOB_QUEUE, BackgroundJob, BlobStorageClient};

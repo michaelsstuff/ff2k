@@ -1,0 +1,103 @@
+name: "CI/CD Pipeline"
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+  pull_request:
+    branches:
+      - develop
+      - main
+
+jobs:
+  unit-tests:
+    name: "Unit Tests"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Fast Unit Tests
+        run: cargo test --lib --bins
+
+  integration-tests:
+    name: "Integration Tests"
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: ff2k_user
+          POSTGRES_PASSWORD: ff2k_password
+          POSTGRES_DB: ff2k_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://ff2k_user:ff2k_password@localhost:5432/ff2k_test
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@main
+
+      - name: Install SQLx CLI
+        run: cargo binstall sqlx-cli --no-confirm
+
+      - name: Setup Database
+        run: |
+          sqlx database create
+          sqlx migrate run
+
+      - name: Run Integration Tests
+        run: cargo test --test '*'
+
+  bump-and-deploy-test:
+    name: "Bump Version & Deploy Staging"
+    needs: integration-tests
+    if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Version Bump Script
+        run: echo "Executing automated version bump script for develop branch..."
+
+      - name: Deploy to Test/Staging Environment
+        run: echo "Deploying artifacts to Test/Staging environment..."
+
+  deploy-prod:
+    name: "Deploy Production"
+    needs: integration-tests
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to Production Environment
+        run: echo "Deploying production release to Production environment..."
