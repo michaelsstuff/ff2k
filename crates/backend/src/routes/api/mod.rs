@@ -1,32 +1,105 @@
 pub mod v1;
 
 use crate::{
-    routes::api::v1::works::{
-        __path_download_epub_api, __path_download_pdf_api, __path_get_work_export_status,
-        __path_queue_work_export_api, ExportQueuedResponse, ExportReadyResponse,
-        ExportStatusQueuedResponse, WorkExportStatusResponse,
+    routes::api::v1::{
+        auth::{
+            __path_hard_delete_account, __path_login, __path_logout, __path_orphan_account,
+            __path_register,
+        },
+        health::{__path_health_check, HealthResponse},
+        reading_progress::{
+            __path_clear_reading_history, __path_delete_work_progress,
+            __path_get_my_reading_history, __path_get_public_reading_list,
+            __path_get_work_progress, __path_update_chapter_progress_session,
+        },
+        tags::{__path_list_fandom_scoped_tags, __path_list_taxonomy, TagTaxonomyResponse},
+        tokens::{
+            __path_create_personal_access_token, __path_list_personal_access_tokens,
+            __path_revoke_personal_access_token,
+        },
+        users::{__path_get_current_user, __path_update_user_preferences, UserProfileResponse},
+        works::{
+            __path_create_chapter, __path_create_work, __path_download_epub_api,
+            __path_download_pdf_api, __path_get_chapter, __path_get_work,
+            __path_get_work_export_status, __path_like_work_api, __path_list_works,
+            __path_queue_work_export_api, ExportQueuedResponse, ExportReadyResponse,
+            ExportStatusQueuedResponse, LikeWorkResponse, WorkExportStatusResponse, WorkResponse,
+        },
     },
     state::AppState,
 };
 use axum::Router;
 use shared::models::{
-    AuthResponse, ChapterDetailsResponse, CreateChapterRequest, CreatePatRequest,
-    CreateWorkRequest, LoginRequest, PatCreatedResponse, PatListItem, ReadingHistoryItem,
-    ReadingTimeEstimate, RegisterRequest, UpdatePreferencesRequest, UpdateReadingProgressRequest,
-    UserReadingState, WorkProgressResponse,
+    AuthResponse, ChapterDetailsResponse, CompletionStatus, ContentRating, CreateChapterRequest,
+    CreatePatRequest, CreateWorkRequest, Fandom, GlobalTag, GlobalTagType, LoginRequest,
+    PatCreatedResponse, PatListItem, ReadingHistoryItem, ReadingTimeEstimate, RegisterRequest,
+    ScopedTag, ScopedTagType, UpdatePreferencesRequest, UpdateReadingProgressRequest,
+    UserReadingState, UserRole, UserStatus, WorkProgressResponse, WorkSortOrder, WorkStatus,
 };
 
-use utoipa::OpenApi;
+use utoipa::{
+    openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme},
+    Modify, OpenApi,
+};
+
+struct SecurityAddon;
+
+impl Modify for SecurityAddon {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        if let Some(components) = openapi.components.as_mut() {
+            components.add_security_scheme(
+                "session_cookie",
+                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("ff2k_session"))),
+            );
+            components.add_security_scheme(
+                "bearer_auth",
+                SecurityScheme::Http(
+                    HttpBuilder::new()
+                        .scheme(HttpAuthScheme::Bearer)
+                        .bearer_format("PAT")
+                        .build(),
+                ),
+            );
+        }
+    }
+}
 
 #[derive(OpenApi)]
 #[openapi(
+    modifiers(&SecurityAddon),
     paths(
+        health_check,
+        register,
+        login,
+        logout,
+        orphan_account,
+        hard_delete_account,
+        create_personal_access_token,
+        list_personal_access_tokens,
+        revoke_personal_access_token,
+        list_works,
+        get_work,
+        create_work,
+        create_chapter,
+        get_chapter,
+        like_work_api,
         get_work_export_status,
         queue_work_export_api,
         download_epub_api,
-        download_pdf_api
+        download_pdf_api,
+        get_work_progress,
+        delete_work_progress,
+        update_chapter_progress_session,
+        get_my_reading_history,
+        clear_reading_history,
+        get_public_reading_list,
+        list_taxonomy,
+        list_fandom_scoped_tags,
+        get_current_user,
+        update_user_preferences
     ),
     components(schemas(
+        HealthResponse,
         RegisterRequest,
         LoginRequest,
         AuthResponse,
@@ -34,9 +107,16 @@ use utoipa::OpenApi;
         PatCreatedResponse,
         PatListItem,
         UpdatePreferencesRequest,
+        UserProfileResponse,
         CreateWorkRequest,
         CreateChapterRequest,
         ChapterDetailsResponse,
+        WorkResponse,
+        LikeWorkResponse,
+        ContentRating,
+        WorkStatus,
+        CompletionStatus,
+        WorkSortOrder,
         UserReadingState,
         ReadingTimeEstimate,
         WorkProgressResponse,
@@ -45,20 +125,100 @@ use utoipa::OpenApi;
         WorkExportStatusResponse,
         ExportQueuedResponse,
         ExportReadyResponse,
-        ExportStatusQueuedResponse
+        ExportStatusQueuedResponse,
+        GlobalTagType,
+        ScopedTagType,
+        GlobalTag,
+        Fandom,
+        ScopedTag,
+        TagTaxonomyResponse,
+        UserRole,
+        UserStatus
     )),
-
     tags(
-        (name = "ff2k", description = "High-performance fanfiction platform REST API")
+        (name = "Health", description = "Service health check"),
+        (name = "Auth", description = "Authentication and session management"),
+        (name = "Tokens", description = "Personal access token management"),
+        (name = "Works", description = "Fanfiction works, chapters, and exports"),
+        (name = "Reading Progress", description = "User reading progress tracking and reading lists"),
+        (name = "Tags", description = "Taxonomy, global tags, and fandom-scoped tags"),
+        (name = "Users", description = "User profile and preference operations")
     ),
     info(
         title = "FF2K Developer API",
         version = "1.0.0",
-        description = "Open API for reading works, tags, fandoms, managing user profiles and personal access tokens."
+        description = "OpenAPI documentation for FF2K fanfiction platform REST API."
     )
 )]
 pub struct ApiDoc;
 
 pub fn router() -> Router<AppState> {
     Router::new().nest("/v1", v1::router())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_openapi_spec_generation() {
+        let openapi = ApiDoc::openapi();
+
+        // Verify security schemes
+        let components = openapi.components.as_ref().expect("components present");
+        assert!(components.security_schemes.contains_key("session_cookie"));
+        assert!(components.security_schemes.contains_key("bearer_auth"));
+
+        // Verify expected paths
+        let paths = &openapi.paths.paths;
+        let expected_endpoints = [
+            "/api/v1/health",
+            "/api/v1/auth/register",
+            "/api/v1/auth/login",
+            "/api/v1/auth/logout",
+            "/api/v1/auth/orphan",
+            "/api/v1/auth/account",
+            "/api/v1/tokens",
+            "/api/v1/tokens/{token_id}",
+            "/api/v1/works",
+            "/api/v1/works/{work_id}",
+            "/api/v1/works/{work_id}/like",
+            "/api/v1/works/{work_id}/chapters",
+            "/api/v1/works/{work_id}/chapters/{seq}",
+            "/api/v1/works/{work_id}/export/status",
+            "/api/v1/works/{work_id}/export/{format}",
+            "/api/v1/works/{work_id}/export/epub",
+            "/api/v1/works/{work_id}/export/pdf",
+            "/api/v1/works/{work_id}/progress",
+            "/api/v1/works/{work_id}/chapters/{seq}/progress",
+            "/api/v1/tags/taxonomy",
+            "/api/v1/tags/fandoms/{fandom_id}/scoped",
+            "/api/v1/users/me",
+            "/api/v1/users/me/reading-history",
+            "/api/v1/users/{username}/reading-list",
+        ];
+
+        for endpoint in expected_endpoints {
+            assert!(
+                paths.contains_key(endpoint),
+                "Missing endpoint in OpenAPI paths: {}",
+                endpoint
+            );
+        }
+
+        // Verify tags
+        let tags = openapi.tags.as_ref().expect("tags present");
+        let tag_names: Vec<&str> = tags.iter().map(|t| t.name.as_str()).collect();
+        assert!(tag_names.contains(&"Health"));
+        assert!(tag_names.contains(&"Auth"));
+        assert!(tag_names.contains(&"Tokens"));
+        assert!(tag_names.contains(&"Works"));
+        assert!(tag_names.contains(&"Reading Progress"));
+        assert!(tag_names.contains(&"Tags"));
+        assert!(tag_names.contains(&"Users"));
+
+        // Verify JSON serializability
+        let json_str = serde_json::to_string_pretty(&openapi).expect("valid JSON");
+        assert!(!json_str.is_empty());
+    }
 }

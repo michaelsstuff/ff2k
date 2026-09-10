@@ -6,11 +6,25 @@ use axum::{
     Json,
 };
 use shared::{
-    models::{CreatePatRequest, PatListItem},
+    models::{CreatePatRequest, PatCreatedResponse, PatListItem},
     AppResult,
 };
 use uuid::Uuid;
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/tokens",
+    tag = "Tokens",
+    request_body = CreatePatRequest,
+    responses(
+        (status = 201, description = "Personal access token created", body = PatCreatedResponse),
+        (status = 401, description = "Authentication required"),
+        (status = 422, description = "Unprocessable request payload")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn create_personal_access_token(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -21,6 +35,18 @@ pub async fn create_personal_access_token(
     Ok((StatusCode::CREATED, Json(res)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/tokens",
+    tag = "Tokens",
+    responses(
+        (status = 200, description = "List of user's personal access tokens", body = Vec<PatListItem>),
+        (status = 401, description = "Authentication required")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn list_personal_access_tokens(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -30,6 +56,22 @@ pub async fn list_personal_access_tokens(
     Ok(Json(list))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/tokens/{token_id}",
+    tag = "Tokens",
+    params(
+        ("token_id" = Uuid, Path, description = "Token UUID to revoke")
+    ),
+    responses(
+        (status = 200, description = "API token revoked successfully"),
+        (status = 401, description = "Authentication required"),
+        (status = 404, description = "Token not found")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn revoke_personal_access_token(
     State(state): State<AppState>,
     session_auth: SessionAuth,

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Type;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "global_tag_type", rename_all = "snake_case")]
 pub enum GlobalTagType {
@@ -12,7 +12,7 @@ pub enum GlobalTagType {
     Warning,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "scoped_tag_type", rename_all = "snake_case")]
 pub enum ScopedTagType {
@@ -20,7 +20,7 @@ pub enum ScopedTagType {
     Relation,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct GlobalTag {
     pub id: Uuid,
     pub tag_type: GlobalTagType,
@@ -30,7 +30,7 @@ pub struct GlobalTag {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Fandom {
     pub id: Uuid,
     pub name: String,
@@ -40,7 +40,7 @@ pub struct Fandom {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct ScopedTag {
     pub id: Uuid,
     pub fandom_id: Uuid,

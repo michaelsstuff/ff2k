@@ -18,11 +18,26 @@ use shared::{
 };
 use uuid::Uuid;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
 pub struct ReadingHistoryQuery {
     pub state: Option<UserReadingState>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/works/{work_id}/progress",
+    tag = "Reading Progress",
+    params(
+        ("work_id" = Uuid, Path, description = "Work UUID")
+    ),
+    responses(
+        (status = 200, description = "Work reading progress", body = WorkProgressResponse),
+        (status = 404, description = "Work not found")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn get_work_progress(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -56,6 +71,25 @@ pub async fn update_chapter_progress_api(
     Ok(Json(res))
 }
 
+#[utoipa::path(
+    put,
+    path = "/api/v1/works/{work_id}/chapters/{seq}/progress",
+    tag = "Reading Progress",
+    params(
+        ("work_id" = Uuid, Path, description = "Work UUID"),
+        ("seq" = i32, Path, description = "Chapter sequence number (1-based)")
+    ),
+    request_body = UpdateReadingProgressRequest,
+    responses(
+        (status = 200, description = "Updated work reading progress", body = WorkProgressResponse),
+        (status = 401, description = "Authentication required"),
+        (status = 404, description = "Work or chapter not found"),
+        (status = 422, description = "Unprocessable request payload")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn update_chapter_progress_session(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -71,6 +105,21 @@ pub async fn update_chapter_progress_session(
     Ok(Json(res))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/users/me/reading-history",
+    tag = "Reading Progress",
+    params(
+        ReadingHistoryQuery
+    ),
+    responses(
+        (status = 200, description = "Current user's reading history", body = Vec<ReadingHistoryItem>),
+        (status = 401, description = "Authentication required")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn get_my_reading_history(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -83,6 +132,21 @@ pub async fn get_my_reading_history(
     Ok(Json(items))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/works/{work_id}/progress",
+    tag = "Reading Progress",
+    params(
+        ("work_id" = Uuid, Path, description = "Work UUID")
+    ),
+    responses(
+        (status = 204, description = "Work progress deleted"),
+        (status = 401, description = "Authentication required")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn delete_work_progress(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -93,6 +157,18 @@ pub async fn delete_work_progress(
     Ok((StatusCode::NO_CONTENT, ()))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/users/me/reading-history",
+    tag = "Reading Progress",
+    responses(
+        (status = 204, description = "Reading history cleared"),
+        (status = 401, description = "Authentication required")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn clear_reading_history(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -102,6 +178,22 @@ pub async fn clear_reading_history(
     Ok((StatusCode::NO_CONTENT, ()))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/users/{username}/reading-list",
+    tag = "Reading Progress",
+    params(
+        ("username" = String, Path, description = "User's username")
+    ),
+    responses(
+        (status = 200, description = "Public reading list", body = Vec<ReadingHistoryItem>),
+        (status = 403, description = "Reading list is private"),
+        (status = 404, description = "User not found")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn get_public_reading_list(
     State(state): State<AppState>,
     session_auth: SessionAuth,

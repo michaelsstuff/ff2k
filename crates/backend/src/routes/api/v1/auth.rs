@@ -10,10 +10,21 @@ use axum::{
     Json,
 };
 use shared::{
-    models::{LoginRequest, RegisterRequest},
+    models::{AuthResponse, LoginRequest, RegisterRequest},
     AppResult,
 };
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/register",
+    tag = "Auth",
+    request_body = RegisterRequest,
+    responses(
+        (status = 201, description = "User registered successfully", body = AuthResponse),
+        (status = 400, description = "Validation error or username/email already taken"),
+        (status = 422, description = "Unprocessable request payload")
+    )
+)]
 pub async fn register(
     State(state): State<AppState>,
     geo: EdgeGeo,
@@ -33,6 +44,17 @@ pub async fn register(
     Ok((StatusCode::CREATED, headers, Json(auth_res)))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/login",
+    tag = "Auth",
+    request_body = LoginRequest,
+    responses(
+        (status = 200, description = "Logged in successfully", body = AuthResponse),
+        (status = 401, description = "Invalid credentials"),
+        (status = 422, description = "Unprocessable request payload")
+    )
+)]
 pub async fn login(
     State(state): State<AppState>,
     Json(req): Json<LoginRequest>,
@@ -51,6 +73,17 @@ pub async fn login(
     Ok((StatusCode::OK, headers, Json(auth_res)))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/logout",
+    tag = "Auth",
+    responses(
+        (status = 200, description = "Logged out successfully")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn logout(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -69,6 +102,18 @@ pub async fn logout(
     ))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/orphan",
+    tag = "Auth",
+    responses(
+        (status = 200, description = "Account successfully orphaned and pseudonymized"),
+        (status = 401, description = "Authentication required")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn orphan_account(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -90,6 +135,18 @@ pub async fn orphan_account(
     ))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/auth/account",
+    tag = "Auth",
+    responses(
+        (status = 200, description = "Account permanently deleted"),
+        (status = 401, description = "Authentication required")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn hard_delete_account(
     State(state): State<AppState>,
     session_auth: SessionAuth,

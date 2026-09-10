@@ -10,12 +10,20 @@ use shared::{
 };
 use uuid::Uuid;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct TagTaxonomyResponse {
     pub global_tags: Vec<GlobalTag>,
     pub fandoms: Vec<Fandom>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/tags/taxonomy",
+    tag = "Tags",
+    responses(
+        (status = 200, description = "Global tags taxonomy and fandom list", body = TagTaxonomyResponse)
+    )
+)]
 pub async fn list_taxonomy(State(state): State<AppState>) -> AppResult<Json<TagTaxonomyResponse>> {
     let global_tags = tag_service::list_all_global_tags(&state).await?;
     let fandoms = tag_service::list_all_fandoms(&state).await?;
@@ -26,6 +34,18 @@ pub async fn list_taxonomy(State(state): State<AppState>) -> AppResult<Json<TagT
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/tags/fandoms/{fandom_id}/scoped",
+    tag = "Tags",
+    params(
+        ("fandom_id" = Uuid, Path, description = "Fandom UUID")
+    ),
+    responses(
+        (status = 200, description = "Scoped tags for fandom", body = Vec<ScopedTag>),
+        (status = 404, description = "Fandom not found")
+    )
+)]
 pub async fn list_fandom_scoped_tags(
     State(state): State<AppState>,
     Path(fandom_id): Path<Uuid>,

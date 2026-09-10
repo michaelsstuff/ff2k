@@ -7,7 +7,7 @@ use shared::{
 };
 use uuid::Uuid;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct UserProfileResponse {
     pub id: Uuid,
     pub username: String,
@@ -48,6 +48,20 @@ impl From<User> for UserProfileResponse {
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/users/me",
+    tag = "Users",
+    responses(
+        (status = 200, description = "Current authenticated user profile", body = UserProfileResponse),
+        (status = 401, description = "Authentication required"),
+        (status = 403, description = "Missing read:user scope")
+    ),
+    security(
+        ("bearer_auth" = []),
+        ("session_cookie" = [])
+    )
+)]
 pub async fn get_current_user(
     State(_state): State<AppState>,
     auth: ApiAuth,
@@ -56,6 +70,22 @@ pub async fn get_current_user(
     Ok(Json(UserProfileResponse::from(auth.user)))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/users/me",
+    tag = "Users",
+    request_body = UpdatePreferencesRequest,
+    responses(
+        (status = 200, description = "Updated user profile", body = UserProfileResponse),
+        (status = 401, description = "Authentication required"),
+        (status = 403, description = "Missing write:user scope"),
+        (status = 422, description = "Unprocessable request payload")
+    ),
+    security(
+        ("bearer_auth" = []),
+        ("session_cookie" = [])
+    )
+)]
 pub async fn update_user_preferences(
     State(state): State<AppState>,
     auth: ApiAuth,

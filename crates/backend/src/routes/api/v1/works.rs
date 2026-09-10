@@ -12,7 +12,8 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use shared::{
     models::{
-        CompletionStatus, ContentRating, CreateChapterRequest, CreateWorkRequest, Work, WorkStatus,
+        ChapterDetailsResponse, CompletionStatus, ContentRating, CreateChapterRequest,
+        CreateWorkRequest, Work, WorkStatus,
     },
     AppError, AppResult,
 };
@@ -100,6 +101,25 @@ pub struct WorkExportStatusResponse {
     pub pdf_available: bool,
 }
 
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct LikeWorkResponse {
+    pub work_id: Uuid,
+    pub likes_count: i32,
+    pub user_id: Uuid,
+    pub liked: bool,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/works",
+    tag = "Works",
+    params(
+        ListWorksQuery
+    ),
+    responses(
+        (status = 200, description = "List published works", body = Vec<WorkResponse>)
+    )
+)]
 pub async fn list_works(
     State(state): State<AppState>,
     Query(query): Query<ListWorksQuery>,
@@ -123,6 +143,19 @@ pub async fn list_works(
     Ok(Json(response))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/works/{work_id}",
+    tag = "Works",
+    params(
+        ("work_id" = Uuid, Path, description = "Work UUID")
+    ),
+    responses(
+        (status = 200, description = "Work details", body = WorkResponse),
+        (status = 403, description = "Adult content age verification required"),
+        (status = 404, description = "Work not found")
+    )
+)]
 pub async fn get_work(
     State(state): State<AppState>,
     Path(work_id): Path<Uuid>,
@@ -139,6 +172,20 @@ pub async fn get_work(
     Ok(Json(response))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/works",
+    tag = "Works",
+    request_body = CreateWorkRequest,
+    responses(
+        (status = 201, description = "Work created successfully", body = WorkResponse),
+        (status = 401, description = "Authentication required"),
+        (status = 422, description = "Unprocessable request payload")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn create_work(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -149,6 +196,25 @@ pub async fn create_work(
     Ok((StatusCode::CREATED, Json(WorkResponse::from(work))))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/works/{work_id}/chapters",
+    tag = "Works",
+    params(
+        ("work_id" = Uuid, Path, description = "Work UUID")
+    ),
+    request_body = CreateChapterRequest,
+    responses(
+        (status = 201, description = "Chapter created successfully", body = ChapterDetailsResponse),
+        (status = 401, description = "Authentication required"),
+        (status = 403, description = "Forbidden - not author of this work"),
+        (status = 404, description = "Work not found"),
+        (status = 422, description = "Unprocessable request payload")
+    ),
+    security(
+        ("session_cookie" = [])
+    )
+)]
 pub async fn create_chapter(
     State(state): State<AppState>,
     session_auth: SessionAuth,
@@ -160,6 +226,20 @@ pub async fn create_chapter(
     Ok((StatusCode::CREATED, Json(chapter)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/works/{work_id}/chapters/{seq}",
+    tag = "Works",
+    params(
+        ("work_id" = Uuid, Path, description = "Work UUID"),
+        ("seq" = i32, Path, description = "Chapter sequence number (1-based)")
+    ),
+    responses(
+        (status = 200, description = "Chapter details", body = ChapterDetailsResponse),
+        (status = 403, description = "Adult content age verification required"),
+        (status = 404, description = "Work or chapter not found")
+    )
+)]
 pub async fn get_chapter(
     State(state): State<AppState>,
     Path((work_id, seq)): Path<(Uuid, i32)>,
@@ -176,6 +256,24 @@ pub async fn get_chapter(
     Ok(Json(chapter))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/works/{work_id}/like",
+    tag = "Works",
+    params(
+        ("work_id" = Uuid, Path, description = "Work UUID")
+    ),
+    responses(
+        (status = 200, description = "Work liked or unliked", body = LikeWorkResponse),
+        (status = 401, description = "Authentication required"),
+        (status = 403, description = "Missing write:likes scope"),
+        (status = 404, description = "Work not found")
+    ),
+    security(
+        ("bearer_auth" = []),
+        ("session_cookie" = [])
+    )
+)]
 pub async fn like_work_api(
     State(state): State<AppState>,
     auth: crate::extractors::ApiAuth,
@@ -198,7 +296,7 @@ pub async fn like_work_api(
 #[utoipa::path(
     get,
     path = "/api/v1/works/{work_id}/export/status",
-    tag = "works",
+    tag = "Works",
     responses(
         (status = 200, description = "Export availability status", body = WorkExportStatusResponse),
         (status = 404, description = "Work not found")
@@ -228,7 +326,7 @@ pub async fn get_work_export_status(
 #[utoipa::path(
     post,
     path = "/api/v1/works/{work_id}/export/{format}",
-    tag = "works",
+    tag = "Works",
     responses(
         (status = 202, description = "Export compilation job queued", body = ExportQueuedResponse),
         (status = 400, description = "Unsupported format"),
@@ -241,7 +339,7 @@ pub async fn get_work_export_status(
         ("format" = String, Path, description = "Export format (epub or pdf)")
     ),
     security(
-        ("session" = [])
+        ("session_cookie" = [])
     )
 )]
 pub async fn queue_work_export_api(
@@ -289,7 +387,7 @@ pub async fn queue_work_export_api(
 #[utoipa::path(
     get,
     path = "/api/v1/works/{work_id}/export/epub",
-    tag = "works",
+    tag = "Works",
     responses(
         (status = 200, description = "EPUB presigned download URL", body = ExportReadyResponse),
         (status = 202, description = "Export not ready yet; compilation job queued", body = ExportStatusQueuedResponse),
@@ -301,7 +399,7 @@ pub async fn queue_work_export_api(
         ("work_id" = Uuid, Path, description = "Work UUID")
     ),
     security(
-        ("session" = [])
+        ("session_cookie" = [])
     )
 )]
 pub async fn download_epub_api(
@@ -356,7 +454,7 @@ pub async fn download_epub_api(
 #[utoipa::path(
     get,
     path = "/api/v1/works/{work_id}/export/pdf",
-    tag = "works",
+    tag = "Works",
     responses(
         (status = 200, description = "PDF presigned download URL", body = ExportReadyResponse),
         (status = 202, description = "Export not ready yet; compilation job queued", body = ExportStatusQueuedResponse),
@@ -368,7 +466,7 @@ pub async fn download_epub_api(
         ("work_id" = Uuid, Path, description = "Work UUID")
     ),
     security(
-        ("session" = [])
+        ("session_cookie" = [])
     )
 )]
 pub async fn download_pdf_api(
