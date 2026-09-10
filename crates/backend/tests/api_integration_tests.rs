@@ -7,6 +7,7 @@ use shared::{
 };
 use sqlx::postgres::PgPoolOptions;
 use std::time::Duration;
+use tower::ServiceExt;
 use uuid::Uuid;
 
 async fn get_test_pool(config: &AppConfig) -> Option<sqlx::PgPool> {
@@ -842,6 +843,26 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
     let pdf_bytes = shared::export::build_pdf_buffer(&work_export_data).unwrap();
     assert!(pdf_bytes.starts_with(b"%PDF-1.4"));
 
+    let dispatcher = shared::queue::JobDispatcher::new(redis.clone());
+
+    // 4a. Test request_export before compile -> Queued
+    let req_before = shared::services::export_service::request_export(
+        &storage,
+        &redis,
+        &dispatcher,
+        user_id,
+        work_id,
+        &slug,
+        shared::services::export_service::ExportFormat::Epub,
+    )
+    .await
+    .expect("request_export before compile should succeed");
+
+    match req_before {
+        shared::services::export_service::ExportStatus::Queued => {}
+        _ => panic!("Expected ExportStatus::Queued before file compiled"),
+    }
+
     // 4. Test compiling and uploading EPUB & PDF exports directly against DB and S3
     shared::export::handle_compile_epub(&db, &storage, work_id)
         .await
@@ -849,6 +870,128 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
     shared::export::handle_compile_pdf(&db, &storage, work_id)
         .await
         .expect("Compile PDF failed");
+
+    // 4b. Test request_export after compile -> Ready with 10-minute Presigned URL
+    let req_after = shared::services::export_service::request_export(
+        &storage,
+        &redis,
+        &dispatcher,
+        user_id,
+        work_id,
+        &slug,
+        shared::services::export_service::ExportFormat::Epub,
+    )
+    .await
+    .expect("request_export after compile should succeed");
+
+    match req_after {
+        shared::services::export_service::ExportStatus::Ready {
+            download_url,
+            expires_in_seconds,
+        } => {
+            assert_eq!(expires_in_seconds, 600);
+            assert!(
+                download_url.contains(&format!("{}.epub", slug)),
+                "URL should contain attachment filename"
+            );
+            assert!(
+                download_url.contains("X-Amz-Signature="),
+                "URL should be presigned with AWS signature"
+            );
+        }
+        _ => panic!("Expected ExportStatus::Ready after file compiled"),
+    }
+
+    // 4c. Test HTTP API endpoint (API consumer -> 200 OK with JSON, no redirect)
+    let state = backend::state::AppState::new(
+        db.clone(),
+        redis.clone(),
+        config.clone(),
+        storage.clone(),
+    );
+    let mut redis_conn = redis.get().await.unwrap();
+    let session_id = format!("test_session_{}", Uuid::new_v4().simple());
+    let _: () = redis_conn
+        .set_ex(
+            format!("session:{}", session_id),
+            user_id.to_string(),
+            3600,
+        )
+        .await
+        .unwrap();
+
+    let app = backend::routes::create_router(state.clone());
+    let api_req = axum::http::Request::builder()
+        .uri(format!("/api/v1/works/{}/export/epub", work_id))
+        .header(
+            axum::http::header::COOKIE,
+            format!("ff2k_session={}", session_id),
+        )
+        .body(axum::body::Body::empty())
+        .unwrap();
+
+    let api_res = app.clone().oneshot(api_req).await.unwrap();
+    assert_eq!(api_res.status(), axum::http::StatusCode::OK);
+    let api_body_bytes = axum::body::to_bytes(api_res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let api_json: serde_json::Value = serde_json::from_slice(&api_body_bytes).unwrap();
+    assert_eq!(api_json["status"], "ready");
+    assert_eq!(api_json["expires_in_seconds"], 600);
+    assert!(api_json["download_url"]
+        .as_str()
+        .unwrap()
+        .contains(&format!("{}.epub", slug)));
+
+    // 4d. Test HTTP Web endpoint (Browser consumer -> 307 Temporary Redirect with strict anti-cache headers)
+    let web_req = axum::http::Request::builder()
+        .uri(format!("/works/{}/export/epub", slug))
+        .header(
+            axum::http::header::COOKIE,
+            format!("ff2k_session={}", session_id),
+        )
+        .body(axum::body::Body::empty())
+        .unwrap();
+
+    let web_res = app.oneshot(web_req).await.unwrap();
+    assert_eq!(
+        web_res.status(),
+        axum::http::StatusCode::TEMPORARY_REDIRECT
+    );
+    let location = web_res
+        .headers()
+        .get(axum::http::header::LOCATION)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(location.contains(&format!("{}.epub", slug)));
+    assert_eq!(
+        web_res
+            .headers()
+            .get(axum::http::header::CACHE_CONTROL)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "no-store, no-cache, must-revalidate"
+    );
+    assert_eq!(
+        web_res
+            .headers()
+            .get(axum::http::header::PRAGMA)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "no-cache"
+    );
+    assert_eq!(
+        web_res
+            .headers()
+            .get(axum::http::header::EXPIRES)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "0"
+    );
 
     let epub_key = format!("exports/{}/export.epub", work_id);
     let pdf_key = format!("exports/{}/export.pdf", work_id);

@@ -86,7 +86,7 @@ To prevent tag explosion and maintain high-speed query indexing:
 
 ### 2.5 Shared Service-Oriented Architecture
 - Both SSR Web (`routes/web/`) and REST API (`routes/api/v1/`) act as lightweight transport layers.
-- Business rules, database queries (`sqlx`), Redis caching/buffering, and MinIO storage interactions are encapsulated in reusable, decoupled domain services under `crates/backend/src/services/` (`work_service`, `export_service`, `user_service`, `tag_service`, `likes_service`, `reading_progress_service`, `auth_service`, `token_service`).
+- Business rules, database queries (`sqlx`), Redis caching/buffering, and MinIO storage interactions are encapsulated in reusable, decoupled domain services under `crates/backend/src/services/` (transport & backend orchestration) and `crates/shared/src/services/` (`export_service` shared across backend and worker nodes).
 
 ---
 
@@ -108,7 +108,11 @@ ff2k/
 │   │       ├── errors.rs       # AppError hierarchy with IntoResponse
 │   │       ├── export.rs       # EPUB & PDF rendering engines
 │   │       ├── fingerprint.rs  # MinHash / LSH similarity analysis
-│   │       └── models/         # Relational database models and enums
+│   │       ├── models/         # Relational database models and enums
+│   │       ├── queue.rs        # Redis background job dispatching
+│   │       ├── services/       # Cross-crate shared domain services
+│   │       │   └── export_service.rs # EPUB/PDF status, quota & S3 presigned downloads
+│   │       └── storage.rs      # S3/MinIO dual-client blob storage abstraction
 │   ├── backend/                # Axum web server and API monolith
 │   │   ├── src/
 │   │   │   ├── main.rs         # Server setup, TCP listener, and graceful shutdown
@@ -119,7 +123,6 @@ ff2k/
 │   │   │   │   └── api/v1/     # REST API (health, works, exports, progress, tags, users) & OpenAPI
 │   │   │   └── services/       # Decoupled domain services & business logic
 │   │   │       ├── auth_service.rs             # Registration, login, identity ban checks
-│   │   │       ├── export_service.rs           # EPUB/PDF status, download & worker queue dispatch
 │   │   │       ├── likes_service.rs            # Authenticated & guest reading-proof story likes
 │   │   │       ├── reading_progress_service.rs # Chapter progress, reading shelf & stats
 │   │   │       ├── tag_service.rs              # Taxonomy, fandoms & canonical aliasing
@@ -165,8 +168,8 @@ Confidential reports should be sent to:
 | `GET` | `/works/:slug/like-button` | Ephemeral signed like button (Proof-of-Reading gate) | Public (10-min HMAC) |
 | `POST` | `/works/:slug/like` | Submit story like (Subnet limiting & LocalStorage persistence) | Ephemeral Token or Session |
 | `GET` | `/works/:slug/chapters/:seq` | Chapter reader with sanitized HTML | Age Gate on adult works |
-| `GET` | `/works/:slug/export/epub` | Direct EPUB download (serves cached or queues worker) | Public / Rate-limited |
-| `GET` | `/works/:slug/export/pdf` | Direct PDF download (serves cached or queues worker) | Public / Rate-limited |
+| `GET` | `/works/:slug/export/epub` | HTTP 307 redirect to 10-min S3 presigned URL (or queues worker) | Public / Rate-limited |
+| `GET` | `/works/:slug/export/pdf` | HTTP 307 redirect to 10-min S3 presigned URL (or queues worker) | Public / Rate-limited |
 | `POST` | `/works/:slug/export/:format/generate` | Trigger EPUB/PDF compile worker job | Authenticated |
 | `GET` | `/works/:slug/export-status` | HTMX endpoint for polling export compilation status | Public |
 | `GET` | `/fandoms` | Browse catalog of fandoms | Public |
@@ -212,8 +215,8 @@ Confidential reports should be sent to:
 | `GET` | `/api/v1/works/:id/chapters/:seq` | Fetch chapter metadata & S3 HTML body | Age Gate on adult works |
 | `GET` | `/api/v1/works/:id/export/status` | Check EPUB & PDF compilation status | Public |
 | `POST` | `/api/v1/works/:id/export/:format` | Queue EPUB or PDF compilation background job | Authenticated (Rate-limited) |
-| `GET` | `/api/v1/works/:id/export/epub` | Download compiled EPUB binary | Public |
-| `GET` | `/api/v1/works/:id/export/pdf` | Download compiled PDF binary | Public |
+| `GET` | `/api/v1/works/:id/export/epub` | Get 10-min S3 presigned EPUB download URL (or 202 queued) | Public |
+| `GET` | `/api/v1/works/:id/export/pdf` | Get 10-min S3 presigned PDF download URL (or 202 queued) | Public |
 | `GET` / `DELETE` | `/api/v1/works/:id/progress` | Get or delete reading progress & time estimates for work | Authenticated |
 | `PUT` | `/api/v1/works/:id/chapters/:seq/progress` | Update chapter reading progress (Redis buffered) | Authenticated |
 | `GET` | `/api/v1/tags/taxonomy` | List global tags & fandoms | Public |

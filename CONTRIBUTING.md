@@ -159,16 +159,18 @@ When contributing features or fixes to `crates/backend`, adhere to our decoupled
   - Rendering Askama HTML templates (Web) or returning JSON responses (API).
 - **Controllers must never execute raw SQL queries (`sqlx::query!`, `sqlx::query_as!`) or manipulate Redis/S3 directly.**
 
-### 4.2 Reusable Domain Services (`crates/backend/src/services/`)
+### 4.2 Reusable Domain Services
 - All database queries, Redis caching/buffering, S3 interactions, validation, and business rules belong in the domain service layer:
-  - `auth_service`: User registration, credential checks, peppered ban lists.
-  - `export_service`: EPUB & PDF download checks, daily quotas, worker job dispatching.
-  - `likes_service`: Story likes (both authenticated users and guest reading-proof tokens).
-  - `reading_progress_service`: Reading progress tracking, chapter completion, reading list management.
-  - `tag_service`: Global tags, fandom taxonomies, canonical alias resolution.
-  - `token_service`: Personal Access Token (PAT) generation, hashing, and revocation.
-  - `user_service`: User profile updates, role elevation, author statistics.
-  - `work_service`: Work search/filtering, chapter CRUD, publishing lifecycle.
+  - **`crates/shared/src/services/` (Shared across backend & worker)**:
+    - `export_service`: EPUB & PDF download checks, daily quotas, S3 presigned URL generation, and worker job dispatching.
+  - **`crates/backend/src/services/` (Backend domain orchestration)**:
+    - `auth_service`: User registration, credential checks, peppered ban lists.
+    - `likes_service`: Story likes (both authenticated users and guest reading-proof tokens).
+    - `reading_progress_service`: Reading progress tracking, chapter completion, reading list management.
+    - `tag_service`: Global tags, fandom taxonomies, canonical alias resolution.
+    - `token_service`: Personal Access Token (PAT) generation, hashing, and revocation.
+    - `user_service`: User profile updates, role elevation, author statistics.
+    - `work_service`: Work search/filtering, chapter CRUD, publishing lifecycle.
 - Return `Result<T, AppError>` from service methods so errors propagate cleanly to Axum handlers.
 
 ---

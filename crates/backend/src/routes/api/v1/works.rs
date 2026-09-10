@@ -82,6 +82,18 @@ pub struct ExportQueuedResponse {
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct ExportReadyResponse {
+    pub status: &'static str,
+    pub download_url: String,
+    pub expires_in_seconds: u64,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct ExportStatusQueuedResponse {
+    pub status: &'static str,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct WorkExportStatusResponse {
     pub work_id: Uuid,
     pub epub_available: bool,
@@ -199,7 +211,12 @@ pub async fn get_work_export_status(
     State(state): State<AppState>,
     Path(work_id): Path<Uuid>,
 ) -> AppResult<Json<WorkExportStatusResponse>> {
-    let status = crate::services::export_service::get_work_export_status(&state, work_id).await?;
+    let status = shared::services::export_service::get_work_export_status(
+        state.db(),
+        state.storage(),
+        work_id,
+    )
+    .await?;
 
     Ok(Json(WorkExportStatusResponse {
         work_id,
@@ -245,8 +262,15 @@ pub async fn queue_work_export_api(
         age_ctx.require_adult_access()?;
     }
 
-    let export_fmt = crate::services::export_service::ExportFormat::parse(&format)?;
-    crate::services::export_service::queue_export(&state, user.id, work_id, export_fmt).await?;
+    let export_fmt = shared::services::export_service::ExportFormat::parse(&format)?;
+    shared::services::export_service::queue_export(
+        state.redis(),
+        state.dispatcher(),
+        user.id,
+        work_id,
+        export_fmt,
+    )
+    .await?;
 
     Ok((
         StatusCode::ACCEPTED,
@@ -267,8 +291,8 @@ pub async fn queue_work_export_api(
     path = "/api/v1/works/{work_id}/export/epub",
     tag = "works",
     responses(
-        (status = 200, description = "EPUB binary file download", content_type = "application/epub+zip"),
-        (status = 202, description = "Export not ready yet; compilation job queued", body = ExportQueuedResponse),
+        (status = 200, description = "EPUB presigned download URL", body = ExportReadyResponse),
+        (status = 202, description = "Export not ready yet; compilation job queued", body = ExportStatusQueuedResponse),
         (status = 401, description = "Authentication required"),
         (status = 403, description = "Age verification required"),
         (status = 404, description = "Work not found")
@@ -298,39 +322,32 @@ pub async fn download_epub_api(
         age_ctx.require_adult_access()?;
     }
 
-    match crate::services::export_service::request_export(
-        &state,
+    match shared::services::export_service::request_export(
+        state.storage(),
+        state.redis(),
+        state.dispatcher(),
         user.id,
         work_id,
         &work.slug,
-        crate::services::export_service::ExportFormat::Epub,
+        shared::services::export_service::ExportFormat::Epub,
     )
     .await?
     {
-        crate::services::export_service::ExportResult::Ready {
-            bytes,
-            content_type,
-            filename,
+        shared::services::export_service::ExportStatus::Ready {
+            download_url,
+            expires_in_seconds,
         } => Ok((
-            [
-                (axum::http::header::CONTENT_TYPE, content_type),
-                (
-                    axum::http::header::CONTENT_DISPOSITION,
-                    &format!("attachment; filename=\"{}\"", filename),
-                ),
-                (axum::http::header::CACHE_CONTROL, "private, no-cache"),
-            ],
-            axum::body::Body::from(bytes),
+            StatusCode::OK,
+            Json(ExportReadyResponse {
+                status: "ready",
+                download_url,
+                expires_in_seconds,
+            }),
         )
             .into_response()),
-        crate::services::export_service::ExportResult::Queued => Ok((
+        shared::services::export_service::ExportStatus::Queued => Ok((
             StatusCode::ACCEPTED,
-            Json(ExportQueuedResponse {
-                status: "queued",
-                format: "epub".to_string(),
-                work_id,
-                message: "EPUB export not found in cache. Compilation job queued.".to_string(),
-            }),
+            Json(ExportStatusQueuedResponse { status: "queued" }),
         )
             .into_response()),
     }
@@ -341,8 +358,8 @@ pub async fn download_epub_api(
     path = "/api/v1/works/{work_id}/export/pdf",
     tag = "works",
     responses(
-        (status = 200, description = "PDF binary file download", content_type = "application/pdf"),
-        (status = 202, description = "Export not ready yet; compilation job queued", body = ExportQueuedResponse),
+        (status = 200, description = "PDF presigned download URL", body = ExportReadyResponse),
+        (status = 202, description = "Export not ready yet; compilation job queued", body = ExportStatusQueuedResponse),
         (status = 401, description = "Authentication required"),
         (status = 403, description = "Age verification required"),
         (status = 404, description = "Work not found")
@@ -372,39 +389,32 @@ pub async fn download_pdf_api(
         age_ctx.require_adult_access()?;
     }
 
-    match crate::services::export_service::request_export(
-        &state,
+    match shared::services::export_service::request_export(
+        state.storage(),
+        state.redis(),
+        state.dispatcher(),
         user.id,
         work_id,
         &work.slug,
-        crate::services::export_service::ExportFormat::Pdf,
+        shared::services::export_service::ExportFormat::Pdf,
     )
     .await?
     {
-        crate::services::export_service::ExportResult::Ready {
-            bytes,
-            content_type,
-            filename,
+        shared::services::export_service::ExportStatus::Ready {
+            download_url,
+            expires_in_seconds,
         } => Ok((
-            [
-                (axum::http::header::CONTENT_TYPE, content_type),
-                (
-                    axum::http::header::CONTENT_DISPOSITION,
-                    &format!("attachment; filename=\"{}\"", filename),
-                ),
-                (axum::http::header::CACHE_CONTROL, "private, no-cache"),
-            ],
-            axum::body::Body::from(bytes),
+            StatusCode::OK,
+            Json(ExportReadyResponse {
+                status: "ready",
+                download_url,
+                expires_in_seconds,
+            }),
         )
             .into_response()),
-        crate::services::export_service::ExportResult::Queued => Ok((
+        shared::services::export_service::ExportStatus::Queued => Ok((
             StatusCode::ACCEPTED,
-            Json(ExportQueuedResponse {
-                status: "queued",
-                format: "pdf".to_string(),
-                work_id,
-                message: "PDF export not found in cache. Compilation job queued.".to_string(),
-            }),
+            Json(ExportStatusQueuedResponse { status: "queued" }),
         )
             .into_response()),
     }

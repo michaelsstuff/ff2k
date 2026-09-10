@@ -3,7 +3,8 @@ pub mod v1;
 use crate::{
     routes::api::v1::works::{
         __path_download_epub_api, __path_download_pdf_api, __path_get_work_export_status,
-        __path_queue_work_export_api, ExportQueuedResponse, WorkExportStatusResponse,
+        __path_queue_work_export_api, ExportQueuedResponse, ExportReadyResponse,
+        ExportStatusQueuedResponse, WorkExportStatusResponse,
     },
     state::AppState,
 };
@@ -42,7 +43,9 @@ use utoipa::OpenApi;
         ReadingHistoryItem,
         UpdateReadingProgressRequest,
         WorkExportStatusResponse,
-        ExportQueuedResponse
+        ExportQueuedResponse,
+        ExportReadyResponse,
+        ExportStatusQueuedResponse
     )),
 
     tags(

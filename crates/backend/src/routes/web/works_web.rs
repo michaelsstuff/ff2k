@@ -11,7 +11,6 @@ use crate::{
 use askama::Template;
 use askama_axum::IntoResponse;
 use axum::{
-    body::Body,
     extract::{Path, Query, State},
     http::{header, StatusCode},
     response::{Redirect, Response},
@@ -272,7 +271,13 @@ pub async fn get_work_web(
 
     let is_logged_in = session_auth.user.is_some();
     let (epub_available, pdf_available) = if is_logged_in {
-        match crate::services::export_service::get_work_export_status(&state, work.id).await {
+        match shared::services::export_service::get_work_export_status(
+            state.db(),
+            state.storage(),
+            work.id,
+        )
+        .await
+        {
             Ok(status) => (status.epub_available, status.pdf_available),
             Err(_) => (false, false),
         }
@@ -333,32 +338,34 @@ pub async fn download_epub_web(
         );
     }
 
-    match crate::services::export_service::request_export(
-        &state,
+    match shared::services::export_service::request_export(
+        state.storage(),
+        state.redis(),
+        state.dispatcher(),
         user.id,
         work.id,
         &work.slug,
-        crate::services::export_service::ExportFormat::Epub,
+        shared::services::export_service::ExportFormat::Epub,
     )
     .await
     {
-        Ok(crate::services::export_service::ExportResult::Ready {
-            bytes,
-            content_type,
-            filename,
+        Ok(shared::services::export_service::ExportStatus::Ready {
+            download_url,
+            ..
         }) => (
+            StatusCode::TEMPORARY_REDIRECT,
             [
-                (header::CONTENT_TYPE, content_type),
+                (header::LOCATION, download_url),
                 (
-                    header::CONTENT_DISPOSITION,
-                    &format!("attachment; filename=\"{}\"", filename),
+                    header::CACHE_CONTROL,
+                    "no-store, no-cache, must-revalidate".to_string(),
                 ),
-                (header::CACHE_CONTROL, "private, no-cache"),
+                (header::PRAGMA, "no-cache".to_string()),
+                (header::EXPIRES, "0".to_string()),
             ],
-            Body::from(bytes),
         )
             .into_response(),
-        Ok(crate::services::export_service::ExportResult::Queued) => {
+        Ok(shared::services::export_service::ExportStatus::Queued) => {
             Redirect::to(&format!("/works/{}?export_queued=epub", work.slug)).into_response()
         }
         Err(AppError::RateLimitExceeded) => render_html_error(
@@ -392,32 +399,34 @@ pub async fn download_pdf_web(
         );
     }
 
-    match crate::services::export_service::request_export(
-        &state,
+    match shared::services::export_service::request_export(
+        state.storage(),
+        state.redis(),
+        state.dispatcher(),
         user.id,
         work.id,
         &work.slug,
-        crate::services::export_service::ExportFormat::Pdf,
+        shared::services::export_service::ExportFormat::Pdf,
     )
     .await
     {
-        Ok(crate::services::export_service::ExportResult::Ready {
-            bytes,
-            content_type,
-            filename,
+        Ok(shared::services::export_service::ExportStatus::Ready {
+            download_url,
+            ..
         }) => (
+            StatusCode::TEMPORARY_REDIRECT,
             [
-                (header::CONTENT_TYPE, content_type),
+                (header::LOCATION, download_url),
                 (
-                    header::CONTENT_DISPOSITION,
-                    &format!("attachment; filename=\"{}\"", filename),
+                    header::CACHE_CONTROL,
+                    "no-store, no-cache, must-revalidate".to_string(),
                 ),
-                (header::CACHE_CONTROL, "private, no-cache"),
+                (header::PRAGMA, "no-cache".to_string()),
+                (header::EXPIRES, "0".to_string()),
             ],
-            Body::from(bytes),
         )
             .into_response(),
-        Ok(crate::services::export_service::ExportResult::Queued) => {
+        Ok(shared::services::export_service::ExportStatus::Queued) => {
             Redirect::to(&format!("/works/{}?export_queued=pdf", work.slug)).into_response()
         }
         Err(AppError::RateLimitExceeded) => render_html_error(
@@ -456,17 +465,21 @@ pub async fn generate_export_web(
         Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
     };
 
-    let export_fmt = match crate::services::export_service::ExportFormat::parse(&format_type) {
+    let export_fmt = match shared::services::export_service::ExportFormat::parse(&format_type) {
         Ok(f) => f,
         Err(_) => return (StatusCode::BAD_REQUEST, "Unsupported export format").into_response(),
     };
 
-    let status = crate::services::export_service::get_work_export_status(&state, work.id)
-        .await
-        .unwrap_or(crate::services::export_service::WorkExportStatus {
-            epub_available: false,
-            pdf_available: false,
-        });
+    let status = shared::services::export_service::get_work_export_status(
+        state.db(),
+        state.storage(),
+        work.id,
+    )
+    .await
+    .unwrap_or(shared::services::export_service::WorkExportStatus {
+        epub_available: false,
+        pdf_available: false,
+    });
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
         return ExportButtonsTemplate {
@@ -485,8 +498,14 @@ pub async fn generate_export_web(
         .into_response();
     }
 
-    if let Err(e) =
-        crate::services::export_service::queue_export(&state, user.id, work.id, export_fmt).await
+    if let Err(e) = shared::services::export_service::queue_export(
+        state.redis(),
+        state.dispatcher(),
+        user.id,
+        work.id,
+        export_fmt,
+    )
+    .await
     {
         return ExportButtonsTemplate {
             is_logged_in: true,
@@ -501,8 +520,8 @@ pub async fn generate_export_web(
         .into_response();
     }
 
-    let is_epub = export_fmt == crate::services::export_service::ExportFormat::Epub;
-    let is_pdf = export_fmt == crate::services::export_service::ExportFormat::Pdf;
+    let is_epub = export_fmt == shared::services::export_service::ExportFormat::Epub;
+    let is_pdf = export_fmt == shared::services::export_service::ExportFormat::Pdf;
     let poll_epub = is_epub;
     let poll_pdf = is_pdf;
 
@@ -536,7 +555,13 @@ pub async fn get_export_status_web(
     };
 
     let (epub_available, pdf_available) = if is_logged_in {
-        match crate::services::export_service::get_work_export_status(&state, work.id).await {
+        match shared::services::export_service::get_work_export_status(
+            state.db(),
+            state.storage(),
+            work.id,
+        )
+        .await
+        {
             Ok(s) => (s.epub_available, s.pdf_available),
             Err(_) => (false, false),
         }

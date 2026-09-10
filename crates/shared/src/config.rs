@@ -11,6 +11,7 @@ pub struct AppConfig {
     pub session_secret: String,
     pub edge_hmac_secret: String,
     pub s3_endpoint: Option<String>,
+    pub s3_external_endpoint: Option<String>,
     pub s3_bucket: String,
     pub s3_region: String,
     pub s3_access_key: String,
@@ -42,6 +43,7 @@ impl AppConfig {
                 "default_edge_secret_please_change_in_production_ff2k".to_string()
             }),
             s3_endpoint: env::var("S3_ENDPOINT").ok(),
+            s3_external_endpoint: env::var("S3_EXTERNAL_ENDPOINT").ok(),
             s3_bucket: env::var("S3_BUCKET").unwrap_or_else(|_| "ff2k-chapters".to_string()),
             s3_region: env::var("S3_REGION").unwrap_or_else(|_| "us-east-1".to_string()),
             s3_access_key: env::var("AWS_ACCESS_KEY_ID")
