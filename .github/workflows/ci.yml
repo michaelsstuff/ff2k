@@ -57,6 +57,9 @@ jobs:
     env:
       DATABASE_URL: postgres://ff2k_user:ff2k_password@localhost:5432/ff2k_test
       REDIS_URL: redis://localhost:6379
+      S3_ENDPOINT: http://localhost:9000
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -66,6 +69,16 @@ jobs:
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
+
+      - name: Start MinIO Storage
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            minio/minio server /data
+          for i in {1..15}; do
+            curl -s http://localhost:9000/minio/health/live && break || sleep 1
+          done
 
       - name: Install cargo-binstall
         uses: cargo-bins/cargo-binstall@main
