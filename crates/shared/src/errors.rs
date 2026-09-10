@@ -47,64 +47,74 @@ pub enum AppError {
     StorageError(String),
 }
 
+impl AppError {
+    pub fn status_code(&self) -> StatusCode {
+        match self {
+            AppError::NotFound(_) => StatusCode::NOT_FOUND,
+            AppError::BadRequest(_) => StatusCode::BAD_REQUEST,
+            AppError::ValidationError(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            AppError::Unauthorized(_) => StatusCode::UNAUTHORIZED,
+            AppError::Forbidden(_)
+            | AppError::AgeVerificationRequired
+            | AppError::BannedRegistration => StatusCode::FORBIDDEN,
+            AppError::RateLimitExceeded => StatusCode::TOO_MANY_REQUESTS,
+            AppError::DatabaseError(_)
+            | AppError::RedisError(_)
+            | AppError::StorageError(_)
+            | AppError::InternalServerError(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+
+    pub fn error_code(&self) -> &'static str {
+        match self {
+            AppError::NotFound(_) => "NOT_FOUND",
+            AppError::BadRequest(_) => "BAD_REQUEST",
+            AppError::ValidationError(_) => "VALIDATION_ERROR",
+            AppError::Unauthorized(_) => "UNAUTHORIZED",
+            AppError::Forbidden(_) => "FORBIDDEN",
+            AppError::AgeVerificationRequired => "AGE_VERIFICATION_REQUIRED",
+            AppError::BannedRegistration => "REGISTRATION_REJECTED",
+            AppError::RateLimitExceeded => "RATE_LIMIT_EXCEEDED",
+            AppError::DatabaseError(_) => "DATABASE_ERROR",
+            AppError::RedisError(_) => "REDIS_ERROR",
+            AppError::StorageError(_) => "STORAGE_ERROR",
+            AppError::InternalServerError(_) => "INTERNAL_ERROR",
+        }
+    }
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let (status, error_code, message) = match &self {
-            AppError::NotFound(msg) => (StatusCode::NOT_FOUND, "NOT_FOUND", msg.clone()),
-            AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, "BAD_REQUEST", msg.clone()),
-            AppError::ValidationError(msg) => (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "VALIDATION_ERROR",
-                msg.clone(),
-            ),
-            AppError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED", msg.clone()),
-            AppError::Forbidden(msg) => (StatusCode::FORBIDDEN, "FORBIDDEN", msg.clone()),
-            AppError::AgeVerificationRequired => (
-                StatusCode::FORBIDDEN,
-                "AGE_VERIFICATION_REQUIRED",
-                "Age verification is required to view explicit or adult content.".to_string(),
-            ),
-            AppError::BannedRegistration => (
-                StatusCode::FORBIDDEN,
-                "REGISTRATION_REJECTED",
-                "Unable to complete registration.".to_string(),
-            ),
-            AppError::RateLimitExceeded => (
-                StatusCode::TOO_MANY_REQUESTS,
-                "RATE_LIMIT_EXCEEDED",
-                "Rate limit exceeded. Please try again later.".to_string(),
-            ),
+        let status = self.status_code();
+        let error_code = self.error_code();
+        let message = match &self {
+            AppError::NotFound(msg)
+            | AppError::BadRequest(msg)
+            | AppError::ValidationError(msg)
+            | AppError::Unauthorized(msg)
+            | AppError::Forbidden(msg) => msg.clone(),
+            AppError::AgeVerificationRequired => {
+                "Age verification is required to view explicit or adult content.".to_string()
+            }
+            AppError::BannedRegistration => "Unable to complete registration.".to_string(),
+            AppError::RateLimitExceeded => {
+                "Rate limit exceeded. Please try again later.".to_string()
+            }
             AppError::DatabaseError(e) => {
                 tracing::error!("Database Error: {:?}", e);
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "DATABASE_ERROR",
-                    "Internal database error".to_string(),
-                )
+                "Internal database error".to_string()
             }
             AppError::RedisError(e) => {
                 tracing::error!("Redis Error: {:?}", e);
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "REDIS_ERROR",
-                    "Cache service error".to_string(),
-                )
+                "Cache service error".to_string()
             }
             AppError::StorageError(e) => {
                 tracing::error!("Storage Error: {:?}", e);
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "STORAGE_ERROR",
-                    "Storage service error".to_string(),
-                )
+                "Storage service error".to_string()
             }
             AppError::InternalServerError(e) => {
                 tracing::error!("Internal Error: {:?}", e);
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "INTERNAL_ERROR",
-                    "An unexpected error occurred".to_string(),
-                )
+                "An unexpected error occurred".to_string()
             }
         };
 
@@ -117,5 +127,117 @@ impl IntoResponse for AppError {
         }));
 
         (status, body).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_app_error_status_codes_and_codes() {
+        assert_eq!(
+            AppError::NotFound("item".into()).status_code(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(AppError::NotFound("item".into()).error_code(), "NOT_FOUND");
+
+        assert_eq!(
+            AppError::BadRequest("bad".into()).status_code(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            AppError::BadRequest("bad".into()).error_code(),
+            "BAD_REQUEST"
+        );
+
+        assert_eq!(
+            AppError::ValidationError("invalid".into()).status_code(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            AppError::ValidationError("invalid".into()).error_code(),
+            "VALIDATION_ERROR"
+        );
+
+        assert_eq!(
+            AppError::Unauthorized("denied".into()).status_code(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            AppError::Unauthorized("denied".into()).error_code(),
+            "UNAUTHORIZED"
+        );
+
+        assert_eq!(
+            AppError::Forbidden("forbidden".into()).status_code(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            AppError::Forbidden("forbidden".into()).error_code(),
+            "FORBIDDEN"
+        );
+
+        assert_eq!(
+            AppError::AgeVerificationRequired.status_code(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            AppError::AgeVerificationRequired.error_code(),
+            "AGE_VERIFICATION_REQUIRED"
+        );
+
+        assert_eq!(
+            AppError::BannedRegistration.status_code(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            AppError::BannedRegistration.error_code(),
+            "REGISTRATION_REJECTED"
+        );
+
+        assert_eq!(
+            AppError::RateLimitExceeded.status_code(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(
+            AppError::RateLimitExceeded.error_code(),
+            "RATE_LIMIT_EXCEEDED"
+        );
+
+        assert_eq!(
+            AppError::InternalServerError("crash".into()).status_code(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(
+            AppError::InternalServerError("crash".into()).error_code(),
+            "INTERNAL_ERROR"
+        );
+
+        assert_eq!(
+            AppError::StorageError("s3 failure".into()).status_code(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(
+            AppError::StorageError("s3 failure".into()).error_code(),
+            "STORAGE_ERROR"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_app_error_into_response_structure() {
+        use axum::body::to_bytes;
+
+        let err = AppError::NotFound("Story not found".into());
+        let response = err.into_response();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let body_bytes = to_bytes(response.into_body(), 1024 * 16).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
+
+        assert_eq!(json["error"]["code"], "NOT_FOUND");
+        assert_eq!(json["error"]["message"], "Story not found");
+        assert_eq!(json["error"]["status"], 404);
     }
 }

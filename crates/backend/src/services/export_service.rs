@@ -130,3 +130,26 @@ pub async fn request_export(
         Ok(ExportResult::Queued)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_export_format_parse_and_attributes() {
+        assert_eq!(ExportFormat::parse("epub").unwrap(), ExportFormat::Epub);
+        assert_eq!(ExportFormat::parse("EPUB").unwrap(), ExportFormat::Epub);
+        assert_eq!(ExportFormat::parse("pdf").unwrap(), ExportFormat::Pdf);
+        assert_eq!(ExportFormat::parse("PDF").unwrap(), ExportFormat::Pdf);
+
+        assert!(ExportFormat::parse("mobi").is_err());
+        assert!(ExportFormat::parse("txt").is_err());
+        assert!(ExportFormat::parse("").is_err());
+
+        assert_eq!(ExportFormat::Epub.extension(), "epub");
+        assert_eq!(ExportFormat::Epub.content_type(), "application/epub+zip");
+
+        assert_eq!(ExportFormat::Pdf.extension(), "pdf");
+        assert_eq!(ExportFormat::Pdf.content_type(), "application/pdf");
+    }
+}

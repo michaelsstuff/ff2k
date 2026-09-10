@@ -2,6 +2,45 @@ use sqlx::{PgPool, Row};
 use std::collections::HashSet;
 use uuid::Uuid;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubscriberPreference {
+    pub user_id: Uuid,
+    pub notify_email: bool,
+    pub notify_push: bool,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct NotificationFanoutSummary {
+    pub unique_recipients: usize,
+    pub email_count: usize,
+    pub push_count: usize,
+}
+
+pub fn aggregate_notification_fanout(
+    preferences: impl IntoIterator<Item = SubscriberPreference>,
+) -> NotificationFanoutSummary {
+    let mut deduplicated = HashSet::new();
+    let mut email_count = 0;
+    let mut push_count = 0;
+
+    for pref in preferences {
+        if deduplicated.insert(pref.user_id) {
+            if pref.notify_email {
+                email_count += 1;
+            }
+            if pref.notify_push {
+                push_count += 1;
+            }
+        }
+    }
+
+    NotificationFanoutSummary {
+        unique_recipients: deduplicated.len(),
+        email_count,
+        push_count,
+    }
+}
+
 pub async fn handle_notify_subscribers(
     db: &PgPool,
     work_id: Uuid,
@@ -40,31 +79,25 @@ pub async fn handle_notify_subscribers(
     .fetch_all(db)
     .await?;
 
-    let mut deduplicated_recipients = HashSet::new();
-    let mut email_count = 0;
-    let mut push_count = 0;
+    let preferences = subscribers.into_iter().filter_map(|row| {
+        let user_id: Uuid = row.try_get("user_id").ok()?;
+        let notify_email: bool = row.try_get("notify_email").unwrap_or(false);
+        let notify_push: bool = row.try_get("notify_push").unwrap_or(false);
+        Some(SubscriberPreference {
+            user_id,
+            notify_email,
+            notify_push,
+        })
+    });
 
-    for row in subscribers {
-        let user_id: Uuid = row.try_get("user_id")?;
-        if deduplicated_recipients.insert(user_id) {
-            let notify_email: bool = row.try_get("notify_email").unwrap_or(false);
-            let notify_push: bool = row.try_get("notify_push").unwrap_or(false);
-
-            if notify_email {
-                email_count += 1;
-            }
-            if notify_push {
-                push_count += 1;
-            }
-        }
-    }
+    let summary = aggregate_notification_fanout(preferences);
 
     tracing::info!(
         "Fan-out complete for work '{}': {} unique recipients ({} email, {} push)",
         work_title,
-        deduplicated_recipients.len(),
-        email_count,
-        push_count
+        summary.unique_recipients,
+        summary.email_count,
+        summary.push_count
     );
 
     Ok(())
@@ -75,17 +108,49 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_deduplication_logic() {
-        let mut recipients = HashSet::new();
-        let user1 = Uuid::new_v4();
-        let user2 = Uuid::new_v4();
+    fn test_aggregate_notification_fanout_empty() {
+        let summary = aggregate_notification_fanout(vec![]);
+        assert_eq!(summary.unique_recipients, 0);
+        assert_eq!(summary.email_count, 0);
+        assert_eq!(summary.push_count, 0);
+    }
 
-        assert!(recipients.insert(user1));
-        assert!(recipients.insert(user2));
-        assert!(
-            !recipients.insert(user1),
-            "Duplicate user should be ignored"
-        );
-        assert_eq!(recipients.len(), 2);
+    #[test]
+    fn test_aggregate_notification_fanout_deduplication() {
+        let u1 = Uuid::new_v4();
+        let u2 = Uuid::new_v4();
+        let u3 = Uuid::new_v4();
+
+        let prefs = vec![
+            // u1 subscribed via work
+            SubscriberPreference {
+                user_id: u1,
+                notify_email: true,
+                notify_push: false,
+            },
+            // u1 also subscribed via author (duplicate should be ignored)
+            SubscriberPreference {
+                user_id: u1,
+                notify_email: false,
+                notify_push: true,
+            },
+            // u2 subscribed with both notifications
+            SubscriberPreference {
+                user_id: u2,
+                notify_email: true,
+                notify_push: true,
+            },
+            // u3 subscribed with push only
+            SubscriberPreference {
+                user_id: u3,
+                notify_email: false,
+                notify_push: true,
+            },
+        ];
+
+        let summary = aggregate_notification_fanout(prefs);
+        assert_eq!(summary.unique_recipients, 3);
+        assert_eq!(summary.email_count, 2);
+        assert_eq!(summary.push_count, 2);
     }
 }

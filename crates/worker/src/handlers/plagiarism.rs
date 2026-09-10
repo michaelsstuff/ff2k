@@ -8,6 +8,23 @@ use shared::{
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlagiarismAction {
+    ConfirmedViolation,
+    PendingReview,
+    Pass,
+}
+
+pub fn classify_plagiarism_similarity(similarity: f32) -> PlagiarismAction {
+    if similarity > 0.90 {
+        PlagiarismAction::ConfirmedViolation
+    } else if similarity >= 0.40 {
+        PlagiarismAction::PendingReview
+    } else {
+        PlagiarismAction::Pass
+    }
+}
+
 pub async fn handle_fingerprint_work(
     db: &PgPool,
     storage: &BlobStorageClient,
@@ -62,52 +79,56 @@ pub async fn handle_fingerprint_work(
 
         let similarity = estimate_similarity(&signature, &other_sig);
 
-        if similarity > 0.90 {
-            tracing::warn!(
-                "CRITICAL: High plagiarism detected ({:.2}%) between work {} and work {}. Halting publication.",
-                similarity * 100.0,
-                work_id,
-                other_id
-            );
+        match classify_plagiarism_similarity(similarity) {
+            PlagiarismAction::ConfirmedViolation => {
+                tracing::warn!(
+                    "CRITICAL: High plagiarism detected ({:.2}%) between work {} and work {}. Halting publication.",
+                    similarity * 100.0,
+                    work_id,
+                    other_id
+                );
 
-            // Halt publication
-            sqlx::query("UPDATE works SET status = 'held_for_review' WHERE id = $1")
+                // Halt publication
+                sqlx::query("UPDATE works SET status = 'held_for_review' WHERE id = $1")
+                    .bind(work_id)
+                    .execute(db)
+                    .await?;
+
+                sqlx::query(
+                    r#"
+                    INSERT INTO plagiarism_matches (work_id, matched_work_id, similarity_score, status)
+                    VALUES ($1, $2, $3, 'confirmed_violation')
+                    "#,
+                )
                 .bind(work_id)
+                .bind(other_id)
+                .bind(similarity)
                 .execute(db)
                 .await?;
 
-            sqlx::query(
-                r#"
-                INSERT INTO plagiarism_matches (work_id, matched_work_id, similarity_score, status)
-                VALUES ($1, $2, $3, 'confirmed_violation')
-                "#,
-            )
-            .bind(work_id)
-            .bind(other_id)
-            .bind(similarity)
-            .execute(db)
-            .await?;
+                break;
+            }
+            PlagiarismAction::PendingReview => {
+                tracing::info!(
+                    "Flagged moderate similarity ({:.2}%) between work {} and work {} for moderation queue.",
+                    similarity * 100.0,
+                    work_id,
+                    other_id
+                );
 
-            break;
-        } else if similarity >= 0.40 {
-            tracing::info!(
-                "Flagged moderate similarity ({:.2}%) between work {} and work {} for moderation queue.",
-                similarity * 100.0,
-                work_id,
-                other_id
-            );
-
-            sqlx::query(
-                r#"
-                INSERT INTO plagiarism_matches (work_id, matched_work_id, similarity_score, status)
-                VALUES ($1, $2, $3, 'pending_review')
-                "#,
-            )
-            .bind(work_id)
-            .bind(other_id)
-            .bind(similarity)
-            .execute(db)
-            .await?;
+                sqlx::query(
+                    r#"
+                    INSERT INTO plagiarism_matches (work_id, matched_work_id, similarity_score, status)
+                    VALUES ($1, $2, $3, 'pending_review')
+                    "#,
+                )
+                .bind(work_id)
+                .bind(other_id)
+                .bind(similarity)
+                .execute(db)
+                .await?;
+            }
+            PlagiarismAction::Pass => {}
         }
     }
 
@@ -119,16 +140,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_plagiarism_similarity_thresholds() {
-        let text1 = "A brave knight fought the dragon on top of the fiery mountain.";
-        let text2 = "A brave knight fought the dragon on top of the fiery mountain.";
-        let sig1 = compute_minhash_signature(text1, DEFAULT_NUM_HASHES);
-        let sig2 = compute_minhash_signature(text2, DEFAULT_NUM_HASHES);
-
-        let sim = estimate_similarity(&sig1, &sig2);
-        assert!(
-            sim > 0.90,
-            "Identical texts should exceed 90% plagiarism threshold"
+    fn test_classify_plagiarism_similarity() {
+        // High similarity (>0.90) triggers automatic hold
+        assert_eq!(
+            classify_plagiarism_similarity(0.95),
+            PlagiarismAction::ConfirmedViolation
         );
+        assert_eq!(
+            classify_plagiarism_similarity(0.9001),
+            PlagiarismAction::ConfirmedViolation
+        );
+
+        // Boundary at 0.90 is PendingReview (only > 0.90 is ConfirmedViolation)
+        assert_eq!(
+            classify_plagiarism_similarity(0.90),
+            PlagiarismAction::PendingReview
+        );
+
+        // Moderate similarity (0.40 to 0.90) flags for human review
+        assert_eq!(
+            classify_plagiarism_similarity(0.65),
+            PlagiarismAction::PendingReview
+        );
+        assert_eq!(
+            classify_plagiarism_similarity(0.40),
+            PlagiarismAction::PendingReview
+        );
+
+        // Low similarity (< 0.40) passes without flagging
+        assert_eq!(
+            classify_plagiarism_similarity(0.399),
+            PlagiarismAction::Pass
+        );
+        assert_eq!(classify_plagiarism_similarity(0.0), PlagiarismAction::Pass);
     }
 }

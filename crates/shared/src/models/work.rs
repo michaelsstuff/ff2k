@@ -393,4 +393,146 @@ mod tests {
             WorkSortOrder::DateUpdated
         );
     }
+
+    #[test]
+    fn test_content_rating_display_and_css() {
+        assert_eq!(ContentRating::General.display_name(), "General Audiences");
+        assert_eq!(ContentRating::General.css_class(), "general");
+
+        assert_eq!(ContentRating::Teen.display_name(), "Teen And Up");
+        assert_eq!(ContentRating::Teen.css_class(), "teen");
+
+        assert_eq!(ContentRating::Mature.display_name(), "Mature");
+        assert_eq!(ContentRating::Mature.css_class(), "mature");
+
+        assert_eq!(ContentRating::Explicit.display_name(), "Explicit (18+)");
+        assert_eq!(ContentRating::Explicit.css_class(), "explicit");
+    }
+
+    #[test]
+    fn test_completion_status_formatting_and_display() {
+        assert_eq!(CompletionStatus::default(), CompletionStatus::InProgress);
+
+        assert_eq!(CompletionStatus::InProgress.label(), "In Progress");
+        assert_eq!(
+            CompletionStatus::InProgress.badge_class(),
+            "badge-in-progress"
+        );
+        assert_eq!(format!("{}", CompletionStatus::InProgress), "In Progress");
+
+        assert_eq!(CompletionStatus::Complete.label(), "Complete");
+        assert_eq!(CompletionStatus::Complete.badge_class(), "badge-complete");
+        assert_eq!(format!("{}", CompletionStatus::Complete), "Complete");
+
+        assert_eq!(CompletionStatus::Abandoned.label(), "Abandoned");
+        assert_eq!(CompletionStatus::Abandoned.badge_class(), "badge-abandoned");
+        assert_eq!(format!("{}", CompletionStatus::Abandoned), "Abandoned");
+    }
+
+    #[test]
+    fn test_work_sort_order_display_and_as_str() {
+        assert_eq!(WorkSortOrder::DateUpdated.as_str(), "date_updated");
+        assert_eq!(WorkSortOrder::DateUpdated.display_label(), "Date Updated");
+
+        assert_eq!(WorkSortOrder::HighestRated.as_str(), "highest_rated");
+        assert_eq!(WorkSortOrder::HighestRated.display_label(), "Highest Rated");
+
+        assert_eq!(WorkSortOrder::MostPopular.as_str(), "most_popular");
+        assert_eq!(WorkSortOrder::MostPopular.display_label(), "Most Popular");
+
+        assert_eq!(WorkSortOrder::MostRead.as_str(), "most_read");
+        assert_eq!(WorkSortOrder::MostRead.display_label(), "Most Read");
+    }
+
+    #[test]
+    fn test_create_work_and_chapter_validation() {
+        use validator::Validate;
+
+        let valid_chapter = CreateChapterRequest {
+            title: "Chapter 1: The Beginning".into(),
+            content: "<p>Once upon a time in a galaxy far away...</p>".into(),
+            authors_note_before: None,
+            authors_note_after: None,
+            publish: Some(true),
+        };
+        assert!(valid_chapter.validate().is_ok());
+
+        let invalid_empty_title_chapter = CreateChapterRequest {
+            title: "".into(),
+            content: "Content".into(),
+            authors_note_before: None,
+            authors_note_after: None,
+            publish: None,
+        };
+        assert!(invalid_empty_title_chapter.validate().is_err());
+
+        let invalid_empty_content_chapter = CreateChapterRequest {
+            title: "Title".into(),
+            content: "".into(),
+            authors_note_before: None,
+            authors_note_after: None,
+            publish: None,
+        };
+        assert!(invalid_empty_content_chapter.validate().is_err());
+
+        let valid_work = CreateWorkRequest {
+            title: "My Epic Journey".into(),
+            summary: "An adventurous tale.".into(),
+            authors_note: None,
+            rating: ContentRating::Teen,
+            completion_status: Some(CompletionStatus::InProgress),
+            language: Some("en".into()),
+            fandom_ids: vec![Uuid::new_v4()],
+            global_tag_ids: None,
+            character_tags: None,
+            relation_tags: None,
+        };
+        assert!(valid_work.validate().is_ok());
+
+        let invalid_work_title = CreateWorkRequest {
+            title: "".into(),
+            summary: "An adventurous tale.".into(),
+            authors_note: None,
+            rating: ContentRating::General,
+            completion_status: None,
+            language: None,
+            fandom_ids: vec![Uuid::new_v4()],
+            global_tag_ids: None,
+            character_tags: None,
+            relation_tags: None,
+        };
+        assert!(invalid_work_title.validate().is_err());
+
+        let invalid_work_long_summary = CreateWorkRequest {
+            title: "Valid Work Title".into(),
+            summary: "x".repeat(5001),
+            authors_note: None,
+            rating: ContentRating::General,
+            completion_status: None,
+            language: None,
+            fandom_ids: vec![Uuid::new_v4()],
+            global_tag_ids: None,
+            character_tags: None,
+            relation_tags: None,
+        };
+        assert!(invalid_work_long_summary.validate().is_err());
+
+        let valid_update_chapter = UpdateChapterRequest {
+            title: "Updated Chapter".into(),
+            content: "Updated content".into(),
+            authors_note_before: None,
+            authors_note_after: None,
+            publish: Some(true),
+        };
+        assert!(valid_update_chapter.validate().is_ok());
+
+        let invalid_update_chapter = UpdateChapterRequest {
+            title: "".into(),
+            content: "".into(),
+            authors_note_before: None,
+            authors_note_after: None,
+            publish: None,
+        };
+        assert!(invalid_update_chapter.validate().is_err());
+    }
 }

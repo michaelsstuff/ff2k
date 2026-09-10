@@ -1080,3 +1080,35 @@ pub async fn fetch_work_full_metadata(state: &AppState, work: Work) -> AppResult
         updated_at: work.updated_at,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_generate_slug_from_title() {
+        let dummy_id = Uuid::parse_str("12345678-1234-1234-1234-123456789abc").unwrap();
+
+        // Standard alphanumeric title
+        assert_eq!(
+            generate_slug_from_title("The Lord of the Rings", dummy_id),
+            "the-lord-of-the-rings"
+        );
+
+        // Punctuation and special characters
+        assert_eq!(
+            generate_slug_from_title("Hello, World! (A Story)", dummy_id),
+            "hello-world-a-story"
+        );
+
+        // Multiple consecutive hyphens or spaces collapsed
+        assert_eq!(
+            generate_slug_from_title("   multiple   ---  spaces   ", dummy_id),
+            "multiple-spaces"
+        );
+
+        // Pure punctuation or empty falls back to first 8 chars of UUID
+        assert_eq!(generate_slug_from_title("!@#$%^&*()", dummy_id), "12345678");
+        assert_eq!(generate_slug_from_title("", dummy_id), "12345678");
+    }
+}

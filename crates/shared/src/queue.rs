@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 pub const REDIS_JOB_QUEUE: &str = "ff2k:jobs:queue";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload")]
 pub enum BackgroundJob {
     FingerprintWork {
@@ -54,5 +54,55 @@ impl JobDispatcher {
             .map_err(AppError::RedisError)?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_background_job_serialization_roundtrip() {
+        let work_id = Uuid::new_v4();
+        let chapter_id = Uuid::new_v4();
+
+        let jobs = vec![
+            BackgroundJob::FingerprintWork {
+                work_id,
+                chapter_id,
+            },
+            BackgroundJob::NotifySubscribers {
+                work_id,
+                chapter_title: "Chapter 1: The Beginning".to_string(),
+                chapter_sequence: 1,
+            },
+            BackgroundJob::CompileEpub { work_id },
+            BackgroundJob::CompilePdf { work_id },
+            BackgroundJob::CheckAbandonedWorks,
+            BackgroundJob::FlushViews,
+            BackgroundJob::CalculateBayesianScores,
+        ];
+
+        for job in jobs {
+            let json = serde_json::to_string(&job).expect("Serialization failed");
+            let deserialized: BackgroundJob =
+                serde_json::from_str(&json).expect("Deserialization failed");
+            assert_eq!(job, deserialized);
+        }
+    }
+
+    #[test]
+    fn test_background_job_json_structure() {
+        let job = BackgroundJob::CheckAbandonedWorks;
+        let json = serde_json::to_string(&job).unwrap();
+        assert_eq!(json, r#"{"type":"CheckAbandonedWorks"}"#);
+
+        let work_id = Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
+        let job = BackgroundJob::CompilePdf { work_id };
+        let json = serde_json::to_string(&job).unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"CompilePdf","payload":{"work_id":"00000000-0000-0000-0000-000000000001"}}"#
+        );
     }
 }

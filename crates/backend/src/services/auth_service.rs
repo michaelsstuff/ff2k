@@ -13,6 +13,16 @@ use validator::Validate;
 const SESSION_TTL_SECONDS: u64 = 60 * 60 * 24 * 30; // 30 days
 const ANONYMOUS_USER_ID: &str = "00000000-0000-0000-0000-000000000000";
 
+pub fn calculate_age(date_of_birth: chrono::NaiveDate, today: chrono::NaiveDate) -> i32 {
+    today.year()
+        - date_of_birth.year()
+        - if (today.month(), today.day()) < (date_of_birth.month(), date_of_birth.day()) {
+            1
+        } else {
+            0
+        }
+}
+
 pub async fn register_user(
     state: &AppState,
     req: RegisterRequest,
@@ -23,13 +33,7 @@ pub async fn register_user(
 
     // 1. Calculate user age
     let today = Utc::now().date_naive();
-    let age = today.year()
-        - req.date_of_birth.year()
-        - if (today.month(), today.day()) < (req.date_of_birth.month(), req.date_of_birth.day()) {
-            1
-        } else {
-            0
-        };
+    let age = calculate_age(req.date_of_birth, today);
 
     if age < 13 {
         return Err(AppError::ValidationError(
@@ -315,52 +319,44 @@ pub async fn hard_delete_user_account(state: &AppState, user: &User) -> AppResul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::NaiveDate;
 
     #[test]
     fn test_age_calculation_under_13() {
-        let today = Utc::now().date_naive();
-        let under_age_dob = today - chrono::Duration::days(365 * 10);
-        let req = RegisterRequest {
-            username: "younguser".to_string(),
-            email: "young@example.com".to_string(),
-            password: "password123".to_string(),
-            date_of_birth: under_age_dob,
-            country_code: Some("US".to_string()),
-        };
+        let today = NaiveDate::from_ymd_opt(2025, 6, 15).unwrap();
 
-        let age = today.year()
-            - req.date_of_birth.year()
-            - if (today.month(), today.day()) < (req.date_of_birth.month(), req.date_of_birth.day())
-            {
-                1
-            } else {
-                0
-            };
+        // 12 years old (birthday tomorrow -> still 12)
+        let dob_almost_13 = NaiveDate::from_ymd_opt(2012, 6, 16).unwrap();
+        assert_eq!(calculate_age(dob_almost_13, today), 12);
 
-        assert!(age < 13);
+        // 10 years old
+        let dob_10 = NaiveDate::from_ymd_opt(2015, 6, 15).unwrap();
+        assert_eq!(calculate_age(dob_10, today), 10);
     }
 
     #[test]
     fn test_age_calculation_adult() {
-        let today = Utc::now().date_naive();
-        let adult_dob = today - chrono::Duration::days(365 * 22);
-        let req = RegisterRequest {
-            username: "adultuser".to_string(),
-            email: "adult@example.com".to_string(),
-            password: "password123".to_string(),
-            date_of_birth: adult_dob,
-            country_code: Some("US".to_string()),
-        };
+        let today = NaiveDate::from_ymd_opt(2025, 6, 15).unwrap();
 
-        let age = today.year()
-            - req.date_of_birth.year()
-            - if (today.month(), today.day()) < (req.date_of_birth.month(), req.date_of_birth.day())
-            {
-                1
-            } else {
-                0
-            };
+        // Exactly 18 today
+        let dob_18_today = NaiveDate::from_ymd_opt(2007, 6, 15).unwrap();
+        assert_eq!(calculate_age(dob_18_today, today), 18);
 
-        assert!(age >= 18);
+        // Turns 18 tomorrow -> currently 17
+        let dob_18_tomorrow = NaiveDate::from_ymd_opt(2007, 6, 16).unwrap();
+        assert_eq!(calculate_age(dob_18_tomorrow, today), 17);
+
+        // Turned 18 yesterday -> 18
+        let dob_18_yesterday = NaiveDate::from_ymd_opt(2007, 6, 14).unwrap();
+        assert_eq!(calculate_age(dob_18_yesterday, today), 18);
+
+        // Leap year birthday test: born Feb 29, 2004
+        let leap_dob = NaiveDate::from_ymd_opt(2004, 2, 29).unwrap();
+        let feb_28_2024 = NaiveDate::from_ymd_opt(2024, 2, 28).unwrap();
+        let feb_29_2024 = NaiveDate::from_ymd_opt(2024, 2, 29).unwrap();
+        let mar_01_2024 = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+        assert_eq!(calculate_age(leap_dob, feb_28_2024), 19);
+        assert_eq!(calculate_age(leap_dob, feb_29_2024), 20);
+        assert_eq!(calculate_age(leap_dob, mar_01_2024), 20);
     }
 }
