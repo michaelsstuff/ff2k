@@ -7,7 +7,7 @@ use askama::Template;
 use askama_axum::IntoResponse;
 use axum::{
     extract::{Query, State},
-    http::{header, HeaderMap},
+    http::{header, HeaderMap, Uri},
     response::Response,
     Form,
 };
@@ -53,10 +53,19 @@ pub async fn login_page(
 }
 
 fn resolve_redirect_url(next: Option<&str>) -> &str {
-    match next {
-        Some(path) if path.starts_with('/') && !path.starts_with("//") => path,
-        _ => "/works",
+    if let Some(path) = next {
+        if let Ok(uri) = path.parse::<Uri>() {
+            if uri.scheme().is_none()
+                && uri.host().is_none()
+                && uri.path().starts_with('/')
+                && !uri.path().starts_with("//")
+                && !path.contains('\\')
+            {
+                return path;
+            }
+        }
     }
+    "/works"
 }
 
 pub async fn login_submit(
@@ -167,9 +176,18 @@ mod tests {
             resolve_redirect_url(Some("/works/starlight-horizon")),
             "/works/starlight-horizon"
         );
+        assert_eq!(
+            resolve_redirect_url(Some("/works/starlight-horizon?chapter=2")),
+            "/works/starlight-horizon?chapter=2"
+        );
         assert_eq!(resolve_redirect_url(Some("/works")), "/works");
         assert_eq!(resolve_redirect_url(Some("https://evil.com")), "/works");
         assert_eq!(resolve_redirect_url(Some("//evil.com")), "/works");
+        assert_eq!(resolve_redirect_url(Some("///evil.com")), "/works");
+        assert_eq!(resolve_redirect_url(Some("/\\evil.com")), "/works");
+        assert_eq!(resolve_redirect_url(Some("/path\\sub")), "/works");
+        assert_eq!(resolve_redirect_url(Some("foo/bar")), "/works");
+        assert_eq!(resolve_redirect_url(Some("")), "/works");
         assert_eq!(resolve_redirect_url(Some("javascript:alert(1)")), "/works");
         assert_eq!(resolve_redirect_url(None), "/works");
     }
