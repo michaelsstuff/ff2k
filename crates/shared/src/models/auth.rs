@@ -22,12 +22,18 @@ pub struct RegisterRequest {
     pub date_of_birth: NaiveDate,
 
     pub country_code: Option<String>,
+
+    #[serde(default)]
+    pub next: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct LoginRequest {
     pub email_or_username: String,
     pub password: String,
+
+    #[serde(default)]
+    pub next: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

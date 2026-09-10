@@ -16,6 +16,9 @@
         {% endif %}
 
         <form action="/login" method="POST">
+            {% if let Some(n) = next %}
+            <input type="hidden" name="next" value="{{ n }}">
+            {% endif %}
             <div class="form-group">
                 <label for="email_or_username">Email or Username</label>
                 <input type="text" id="email_or_username" name="email_or_username" class="form-control" required autofocus placeholder="author_name or email@example.com">
@@ -32,7 +35,7 @@
         </form>
 
         <p style="text-align: center; margin-top: 1.5rem; color: var(--text-muted); font-size: 0.9rem;">
-            Don't have an account? <a href="/register" style="color: var(--primary); text-decoration: underline;">Register here</a>
+            Don't have an account? <a href="/register{% if let Some(n) = next %}?next={{ n }}{% endif %}" style="color: var(--primary); text-decoration: underline;">Register here</a>
         </p>
     </div>
 </div>

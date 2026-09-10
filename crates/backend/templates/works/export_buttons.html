@@ -8,7 +8,7 @@
      {% endif %}>
     {% if !is_logged_in %}
     <div style="background-color: var(--bg-color); border: 1px dashed var(--border-color); border-radius: 6px; padding: 0.75rem 1rem; font-size: 0.9rem; color: var(--text-muted); width: 100%;">
-        📖 <strong>Want to read offline?</strong> <a href="/login" style="color: var(--primary-light); text-decoration: underline;">Log in</a> or <a href="/register" style="color: var(--primary-light); text-decoration: underline;">create a free account</a> to download EPUB &amp; PDF e-books.
+        📖 <strong>Want to read offline?</strong> <a href="/login?next=/works/{{ work_slug }}" style="color: var(--primary-light); text-decoration: underline;">Log in</a> or <a href="/register?next=/works/{{ work_slug }}" style="color: var(--primary-light); text-decoration: underline;">create a free account</a> to download EPUB &amp; PDF e-books.
     </div>
     {% else %}
         {% if epub_available %}

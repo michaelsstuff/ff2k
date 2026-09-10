@@ -903,20 +903,12 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
     }
 
     // 4c. Test HTTP API endpoint (API consumer -> 200 OK with JSON, no redirect)
-    let state = backend::state::AppState::new(
-        db.clone(),
-        redis.clone(),
-        config.clone(),
-        storage.clone(),
-    );
+    let state =
+        backend::state::AppState::new(db.clone(), redis.clone(), config.clone(), storage.clone());
     let mut redis_conn = redis.get().await.unwrap();
     let session_id = format!("test_session_{}", Uuid::new_v4().simple());
     let _: () = redis_conn
-        .set_ex(
-            format!("session:{}", session_id),
-            user_id.to_string(),
-            3600,
-        )
+        .set_ex(format!("session:{}", session_id), user_id.to_string(), 3600)
         .await
         .unwrap();
 
@@ -954,10 +946,7 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
         .unwrap();
 
     let web_res = app.oneshot(web_req).await.unwrap();
-    assert_eq!(
-        web_res.status(),
-        axum::http::StatusCode::TEMPORARY_REDIRECT
-    );
+    assert_eq!(web_res.status(), axum::http::StatusCode::TEMPORARY_REDIRECT);
     let location = web_res
         .headers()
         .get(axum::http::header::LOCATION)

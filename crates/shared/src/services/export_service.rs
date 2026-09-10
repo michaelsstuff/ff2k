@@ -81,14 +81,8 @@ pub async fn get_work_export_status(
     let epub_key = format!("exports/{}/export.epub", work_id);
     let pdf_key = format!("exports/{}/export.pdf", work_id);
 
-    let epub_available = storage
-        .export_exists(&epub_key)
-        .await
-        .unwrap_or(false);
-    let pdf_available = storage
-        .export_exists(&pdf_key)
-        .await
-        .unwrap_or(false);
+    let epub_available = storage.export_exists(&epub_key).await.unwrap_or(false);
+    let pdf_available = storage.export_exists(&pdf_key).await.unwrap_or(false);
 
     Ok(WorkExportStatus {
         epub_available,

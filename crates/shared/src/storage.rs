@@ -148,8 +148,10 @@ impl BlobStorageClient {
         filename: &str,
         expires_in_seconds: u64,
     ) -> AppResult<String> {
-        let presigning_config = PresigningConfig::expires_in(Duration::from_secs(expires_in_seconds))
-            .map_err(|e| AppError::StorageError(format!("Failed to create presigning config: {}", e)))?;
+        let presigning_config =
+            PresigningConfig::expires_in(Duration::from_secs(expires_in_seconds)).map_err(|e| {
+                AppError::StorageError(format!("Failed to create presigning config: {}", e))
+            })?;
 
         let presigned = self
             .presign_client
@@ -159,7 +161,9 @@ impl BlobStorageClient {
             .response_content_disposition(format!("attachment; filename=\"{}\"", filename))
             .presigned(presigning_config)
             .await
-            .map_err(|e| AppError::StorageError(format!("Failed to generate presigned URL: {}", e)))?;
+            .map_err(|e| {
+                AppError::StorageError(format!("Failed to generate presigned URL: {}", e))
+            })?;
 
         Ok(presigned.uri().to_string())
     }
@@ -256,9 +260,10 @@ mod tests {
 
         assert!(url.contains("http://localhost:9000/ff2k-private/exports/123/export.epub"));
         assert!(!url.contains("minio:9000"));
-        assert!(url.contains("response-content-disposition=attachment%3B%20filename%3D%22my-story.epub%22"));
+        assert!(url.contains(
+            "response-content-disposition=attachment%3B%20filename%3D%22my-story.epub%22"
+        ));
         assert!(url.contains("X-Amz-Expires=600"));
         assert!(url.contains("X-Amz-Signature="));
     }
 }
-

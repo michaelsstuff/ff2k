@@ -6,12 +6,18 @@ use crate::{
 use askama::Template;
 use askama_axum::IntoResponse;
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::{header, HeaderMap},
     response::Response,
     Form,
 };
+use serde::Deserialize;
 use shared::models::{LoginRequest, RegisterRequest};
+
+#[derive(Deserialize)]
+pub struct AuthQuery {
+    pub next: Option<String>,
+}
 
 #[derive(Template)]
 #[template(path = "auth/login.html")]
@@ -19,6 +25,7 @@ pub struct LoginTemplate {
     pub current_username: String,
     pub current_user_role: String,
     pub error_message: String,
+    pub next: Option<String>,
 }
 
 #[derive(Template)]
@@ -28,15 +35,27 @@ pub struct RegisterTemplate {
     pub current_user_role: String,
     pub country_code: String,
     pub error_message: String,
+    pub next: Option<String>,
 }
 
-pub async fn login_page(session_auth: SessionAuth) -> impl IntoResponse {
+pub async fn login_page(
+    session_auth: SessionAuth,
+    Query(query): Query<AuthQuery>,
+) -> impl IntoResponse {
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
     LoginTemplate {
         current_username,
         current_user_role,
         error_message: String::new(),
+        next: query.next,
+    }
+}
+
+fn resolve_redirect_url(next: Option<&str>) -> &str {
+    match next {
+        Some(path) if path.starts_with('/') && !path.starts_with("//") => path,
+        _ => "/works",
     }
 }
 
@@ -44,6 +63,9 @@ pub async fn login_submit(
     State(state): State<AppState>,
     Form(req): Form<LoginRequest>,
 ) -> Response {
+    let next_val = req.next.clone();
+    let redirect_url = resolve_redirect_url(next_val.as_deref());
+
     match auth_service::login_user(&state, req).await {
         Ok(auth_res) => {
             let cookie_val = format!(
@@ -54,7 +76,7 @@ pub async fn login_submit(
 
             let mut headers = HeaderMap::new();
             headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
-            headers.insert(header::LOCATION, "/works".parse().unwrap());
+            headers.insert(header::LOCATION, redirect_url.parse().unwrap());
 
             (axum::http::StatusCode::SEE_OTHER, headers).into_response()
         }
@@ -63,13 +85,18 @@ pub async fn login_submit(
                 current_username: String::new(),
                 current_user_role: String::new(),
                 error_message: e.to_string(),
+                next: next_val,
             };
             template.into_response()
         }
     }
 }
 
-pub async fn register_page(geo: EdgeGeo, session_auth: SessionAuth) -> impl IntoResponse {
+pub async fn register_page(
+    geo: EdgeGeo,
+    session_auth: SessionAuth,
+    Query(query): Query<AuthQuery>,
+) -> impl IntoResponse {
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
     RegisterTemplate {
@@ -77,6 +104,7 @@ pub async fn register_page(geo: EdgeGeo, session_auth: SessionAuth) -> impl Into
         current_user_role,
         country_code: geo.country_code,
         error_message: String::new(),
+        next: query.next,
     }
 }
 
@@ -86,6 +114,9 @@ pub async fn register_submit(
     Form(req): Form<RegisterRequest>,
 ) -> Response {
     let country = geo.country_code.clone();
+    let next_val = req.next.clone();
+    let redirect_url = resolve_redirect_url(next_val.as_deref());
+
     match auth_service::register_user(&state, req, Some(country.clone())).await {
         Ok(auth_res) => {
             let cookie_val = format!(
@@ -96,7 +127,7 @@ pub async fn register_submit(
 
             let mut headers = HeaderMap::new();
             headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
-            headers.insert(header::LOCATION, "/works".parse().unwrap());
+            headers.insert(header::LOCATION, redirect_url.parse().unwrap());
 
             (axum::http::StatusCode::SEE_OTHER, headers).into_response()
         }
@@ -106,6 +137,7 @@ pub async fn register_submit(
                 current_user_role: String::new(),
                 country_code: country,
                 error_message: e.to_string(),
+                next: next_val,
             };
             template.into_response()
         }
@@ -123,4 +155,22 @@ pub async fn logout_page(State(state): State<AppState>, session_auth: SessionAut
     headers.insert(header::LOCATION, "/".parse().unwrap());
 
     (axum::http::StatusCode::SEE_OTHER, headers).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_resolve_redirect_url() {
+        assert_eq!(
+            resolve_redirect_url(Some("/works/starlight-horizon")),
+            "/works/starlight-horizon"
+        );
+        assert_eq!(resolve_redirect_url(Some("/works")), "/works");
+        assert_eq!(resolve_redirect_url(Some("https://evil.com")), "/works");
+        assert_eq!(resolve_redirect_url(Some("//evil.com")), "/works");
+        assert_eq!(resolve_redirect_url(Some("javascript:alert(1)")), "/works");
+        assert_eq!(resolve_redirect_url(None), "/works");
+    }
 }

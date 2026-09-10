@@ -349,10 +349,7 @@ pub async fn download_epub_web(
     )
     .await
     {
-        Ok(shared::services::export_service::ExportStatus::Ready {
-            download_url,
-            ..
-        }) => (
+        Ok(shared::services::export_service::ExportStatus::Ready { download_url, .. }) => (
             StatusCode::TEMPORARY_REDIRECT,
             [
                 (header::LOCATION, download_url),
@@ -410,10 +407,7 @@ pub async fn download_pdf_web(
     )
     .await
     {
-        Ok(shared::services::export_service::ExportStatus::Ready {
-            download_url,
-            ..
-        }) => (
+        Ok(shared::services::export_service::ExportStatus::Ready { download_url, .. }) => (
             StatusCode::TEMPORARY_REDIRECT,
             [
                 (header::LOCATION, download_url),
