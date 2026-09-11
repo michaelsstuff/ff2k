@@ -5,3 +5,16 @@ Cargo.lock
 .DS_Store
 *.log
 .clinerules
+AGENTS.md
+GEMINI.md
+
+# Playwright
+node_modules/
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
+
+# Graphify
+graphify-out/

@@ -1,0 +1,44 @@
+import { test, expect } from '@playwright/test';
+
+test.describe('FF2K Authentication & User Session', () => {
+  test('rejects invalid credentials with error message', async ({ page }) => {
+    await page.goto('/login');
+
+    await page.fill('#email_or_username', 'nonexistent_user');
+    await page.fill('#password', 'WrongPassword123!');
+    await page.click('button[type="submit"]');
+
+    // Should stay on /login and display error alert
+    await expect(page).toHaveURL(/\/login/);
+    await expect(page.locator('.alert-danger')).toBeVisible();
+  });
+
+  test('successful login, profile navigation, and logout lifecycle', async ({ page }) => {
+    await page.goto('/login');
+
+    // Fill valid seed credentials
+    await page.fill('#email_or_username', 'reader1');
+    await page.fill('#password', 'Password123!');
+    await page.click('button[type="submit"]');
+
+    // Should redirect to works or home
+    await expect(page).toHaveURL(/\/(works)?$/);
+
+    // Header should now display user menu button with reader1
+    const userMenuBtn = page.locator('.user-menu-btn');
+    await expect(userMenuBtn).toBeVisible();
+    await expect(userMenuBtn).toContainText('reader1');
+
+    // Navigate to profile
+    await page.goto('/profile');
+    await expect(page).toHaveTitle(/Profile - FF2K/);
+    await expect(page.locator('h1, h2', { hasText: 'reader1' })).toBeVisible();
+
+    // Log out
+    await page.goto('/logout');
+    await expect(page).toHaveURL('/');
+
+    // Guest login link should be visible again
+    await expect(page.locator('header .nav-links a[href="/login"]')).toBeVisible();
+  });
+});
