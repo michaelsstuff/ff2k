@@ -31,7 +31,33 @@ permissions:
   contents: write
   packages: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  security-audit:
+    name: "Security & License Audit"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@main
+
+      - name: Install cargo-audit and cargo-deny
+        run: cargo binstall cargo-audit cargo-deny --no-confirm
+
+      - name: Run cargo audit
+        run: cargo audit
+
+      - name: Run cargo deny
+        run: cargo deny check
+
   lint:
     name: "Lint & Format Checks"
     runs-on: ubuntu-latest
@@ -53,6 +79,18 @@ jobs:
       - name: Clippy Linter
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@main
+
+      - name: Install SQLx CLI
+        run: cargo binstall sqlx-cli --no-confirm
+
+      - name: SQLx Prepare Check
+        run: cargo sqlx prepare --check
+
+      - name: Validate OpenAPI Schema
+        run: cargo test -p backend test_openapi_spec_generation
+
   unit-tests:
     name: "Unit Tests"
     runs-on: ubuntu-latest
@@ -69,8 +107,8 @@ jobs:
       - name: Run Fast Unit Tests
         run: cargo test --lib --bins
 
-  integration-tests:
-    name: "Integration Tests"
+  backend-integration-tests:
+    name: "Backend Integration Tests"
     needs: [lint, unit-tests]
     runs-on: ubuntu-latest
     services:
@@ -145,6 +183,80 @@ jobs:
       - name: Run Integration Tests
         run: cargo test --test '*'
 
+
+  e2e-playwright-tests:
+    name: "E2E Playwright Tests"
+    needs: [lint, unit-tests]
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: ff2k_user
+          POSTGRES_PASSWORD: ff2k_password
+          POSTGRES_DB: ff2k_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://ff2k_user:ff2k_password@localhost:5432/ff2k_test
+      REDIS_URL: redis://localhost:6379
+      S3_ENDPOINT: http://localhost:9000
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Start MinIO Storage
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            quay.io/minio/minio:latest server /data
+          for i in {1..30}; do
+            if curl -s http://localhost:9000/minio/health/live; then
+              echo "MinIO is ready!"
+              break
+            fi
+            sleep 1
+          done
+          if ! curl -s http://localhost:9000/minio/health/live; then
+            echo "MinIO failed to start"
+            docker logs minio
+            exit 1
+          fi
+
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@main
+
+      - name: Install SQLx CLI
+        run: cargo binstall sqlx-cli --no-confirm
+
+      - name: Setup Database
+        run: |
+          sqlx database create
+          sqlx migrate run
+
       - name: Seed Database
         run: cargo run -p backend --bin seed
 
@@ -200,9 +312,10 @@ jobs:
           path: playwright-report/
           retention-days: 30
 
+
   dev-release:
     name: "Tag Alpha Pre-Release"
-    needs: integration-tests
+    needs: [backend-integration-tests, e2e-playwright-tests]
     if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
@@ -301,25 +414,10 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  dev-deploy:
-    name: "Deploy Alpha to Development Environment"
-    needs: [dev-release, build-dev-images]
-    if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-
-      - name: Deploy Placeholder
-        run: |
-          echo "🚀 Deploying FF2K Alpha Pre-Release ${{ needs.dev-release.outputs.version }} to dev/staging..."
-          echo "Backend Image: ghcr.io/${{ github.repository }}/backend:v${{ needs.dev-release.outputs.version }}"
-          echo "Worker Image: ghcr.io/${{ github.repository }}/worker:v${{ needs.dev-release.outputs.version }}"
-          # Insert remote deployment steps here
 
   prod-release:
     name: "Calculate SemVer, Changelog & Tag"
-    needs: integration-tests
+    needs: [backend-integration-tests, e2e-playwright-tests]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
@@ -378,16 +476,3 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  prod-deploy:
-    name: "Deploy Production Release"
-    needs: prod-release
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-
-      - name: Production Deployment Step
-        run: |
-          echo "🚀 Deploying FF2K Production Release ${{ needs.prod-release.outputs.version }} to production..."
-          # Insert production deployment / CD steps here
