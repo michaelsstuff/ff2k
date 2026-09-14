@@ -242,9 +242,68 @@ jobs:
           
           git push origin develop --follow-tags
 
+  build-dev-images:
+    name: "Build and Push Alpha Images"
+    needs: dev-release
+    if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata for Backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/backend
+          tags: |
+            type=raw,value=v${{ needs.dev-release.outputs.version }}
+            type=raw,value=develop
+
+      - name: Extract metadata for Worker
+        id: meta-worker
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/worker
+          tags: |
+            type=raw,value=v${{ needs.dev-release.outputs.version }}
+            type=raw,value=develop
+
+      - name: Build and push Backend
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: backend
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push Worker
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: worker
+          push: true
+          tags: ${{ steps.meta-worker.outputs.tags }}
+          labels: ${{ steps.meta-worker.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   dev-deploy:
     name: "Deploy Alpha to Development Environment"
-    needs: dev-release
+    needs: [dev-release, build-dev-images]
     if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
@@ -254,7 +313,9 @@ jobs:
       - name: Deploy Placeholder
         run: |
           echo "🚀 Deploying FF2K Alpha Pre-Release ${{ needs.dev-release.outputs.version }} to dev/staging..."
-          # Insert Docker build/push or remote deployment steps here
+          echo "Backend Image: ghcr.io/${{ github.repository }}/backend:v${{ needs.dev-release.outputs.version }}"
+          echo "Worker Image: ghcr.io/${{ github.repository }}/worker:v${{ needs.dev-release.outputs.version }}"
+          # Insert remote deployment steps here
 
   prod-release:
     name: "Calculate SemVer, Changelog & Tag"
