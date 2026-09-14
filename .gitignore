@@ -11,7 +11,9 @@ GEMINI.md
 # Playwright
 node_modules/
 /test-results/
+/test-results-tmp/
 /playwright-report/
+/playwright-report-tmp/
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
