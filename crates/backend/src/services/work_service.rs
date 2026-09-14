@@ -1023,7 +1023,7 @@ pub async fn fetch_work_full_metadata(state: &AppState, work: Work) -> AppResult
             .unwrap_or(shared::models::GlobalTagType::Category);
         let name: String = row.try_get("name").unwrap_or_default();
         let description: Option<String> = row.try_get("description").unwrap_or(None);
-        
+
         match tag_type {
             shared::models::GlobalTagType::Warning => warnings.push((name, description)),
             shared::models::GlobalTagType::Category => categories.push((name, description)),
