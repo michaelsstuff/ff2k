@@ -117,10 +117,19 @@ jobs:
           docker run -d --name minio -p 9000:9000 \
             -e MINIO_ROOT_USER=minioadmin \
             -e MINIO_ROOT_PASSWORD=minioadmin \
-            minio/minio server /data
-          for i in {1..15}; do
-            curl -s http://localhost:9000/minio/health/live && break || sleep 1
+            quay.io/minio/minio:latest server /data
+          for i in {1..30}; do
+            if curl -s http://localhost:9000/minio/health/live; then
+              echo "MinIO is ready!"
+              break
+            fi
+            sleep 1
           done
+          if ! curl -s http://localhost:9000/minio/health/live; then
+            echo "MinIO failed to start"
+            docker logs minio
+            exit 1
+          fi
 
       - name: Install cargo-binstall
         uses: cargo-bins/cargo-binstall@main
@@ -136,6 +145,12 @@ jobs:
       - name: Run Integration Tests
         run: cargo test --test '*'
 
+      - name: Seed Database
+        run: cargo run -p backend --bin seed
+
+      - name: Build Application Binaries
+        run: cargo build -p backend --bin backend -p worker --bin worker
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -148,19 +163,34 @@ jobs:
 
       - name: Start Backend and Worker
         run: |
-          cargo run -p backend &
-          cargo run -p worker &
+          ./target/debug/backend > /tmp/backend.log 2>&1 &
+          ./target/debug/worker > /tmp/worker.log 2>&1 &
           for i in {1..30}; do
             if curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/ | grep -q '200'; then
               echo "Backend is up!"
               break
             fi
             echo "Waiting for backend..."
-            sleep 2
+            sleep 1
           done
+          if ! curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/ | grep -q '200'; then
+            echo "Backend failed to start:"
+            cat /tmp/backend.log
+            exit 1
+          fi
 
       - name: Run Playwright Tests
         run: npx playwright test
+
+      - name: Dump Service Logs on Failure
+        if: ${{ failure() }}
+        run: |
+          echo "=== Backend Log ==="
+          cat /tmp/backend.log || true
+          echo "=== Worker Log ==="
+          cat /tmp/worker.log || true
+          echo "=== MinIO Log ==="
+          docker logs minio || true
 
       - name: Upload Playwright Report
         uses: actions/upload-artifact@v4
