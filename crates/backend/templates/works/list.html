@@ -97,20 +97,16 @@
         <a href="/fandoms/{{ slug }}" class="badge" style="background-color: #312e81; color: #c7d2fe; text-decoration: none;">{{ name }}</a>
         {% endfor %}
 
-        {% for w in work.warnings %}
-        <span class="badge" style="background-color: #7f1d1d; color: #fca5a5;">{{ w }}</span>
+        {% for (name, desc) in work.warnings %}
+        <span class="badge" style="background-color: #7f1d1d; color: #fca5a5;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+        {% endfor %}
+        
+        {% for (name, desc) in work.categories %}
+        <span class="badge" style="background-color: #064e3b; color: #d1fae5;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
         {% endfor %}
 
-        {% for r in work.relationships %}
-        <span class="badge" style="background-color: #701a75; color: #f5d0fe;">{{ r }}</span>
-        {% endfor %}
-
-        {% for ch in work.characters %}
-        <span class="badge" style="background-color: var(--tag-bg); color: var(--tag-text);">{{ ch }}</span>
-        {% endfor %}
-
-        {% for f in work.flavors %}
-        <span class="badge" style="background-color: #1e293b; border: 1px solid var(--border-color); color: var(--text-muted);">{{ f }}</span>
+        {% for (name, desc) in work.flavors %}
+        <span class="badge" style="background-color: #1e293b; border: 1px solid var(--border-color); color: var(--text-muted);"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
         {% endfor %}
     </div>
 

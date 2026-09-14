@@ -53,11 +53,11 @@ pub struct WorkFullMetadata {
     #[allow(dead_code)]
     pub cover_image_url: Option<String>,
     pub fandoms: Vec<(String, String)>,
-    pub warnings: Vec<String>,
-    pub categories: Vec<String>,
+    pub warnings: Vec<(String, Option<String>)>,
+    pub categories: Vec<(String, Option<String>)>,
     pub relationships: Vec<String>,
     pub characters: Vec<String>,
-    pub flavors: Vec<String>,
+    pub flavors: Vec<(String, Option<String>)>,
     pub authors: Vec<String>,
     #[allow(dead_code)]
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -1006,7 +1006,7 @@ pub async fn fetch_work_full_metadata(state: &AppState, work: Work) -> AppResult
 
     // 3. Global tags (Warnings, Categories, Flavors)
     let global_tags = sqlx::query(
-        "SELECT gt.tag_type, gt.name FROM work_global_tags wgt JOIN global_tags gt ON wgt.tag_id = gt.id WHERE wgt.work_id = $1 ORDER BY gt.name ASC"
+        "SELECT gt.tag_type, gt.name, gt.description FROM work_global_tags wgt JOIN global_tags gt ON wgt.tag_id = gt.id WHERE wgt.work_id = $1 ORDER BY gt.name ASC"
     )
     .bind(work.id)
     .fetch_all(state.db())
@@ -1022,10 +1022,12 @@ pub async fn fetch_work_full_metadata(state: &AppState, work: Work) -> AppResult
             .try_get("tag_type")
             .unwrap_or(shared::models::GlobalTagType::Category);
         let name: String = row.try_get("name").unwrap_or_default();
+        let description: Option<String> = row.try_get("description").unwrap_or(None);
+        
         match tag_type {
-            shared::models::GlobalTagType::Warning => warnings.push(name),
-            shared::models::GlobalTagType::Category => categories.push(name),
-            shared::models::GlobalTagType::Flavor => flavors.push(name),
+            shared::models::GlobalTagType::Warning => warnings.push((name, description)),
+            shared::models::GlobalTagType::Category => categories.push((name, description)),
+            shared::models::GlobalTagType::Flavor => flavors.push((name, description)),
         }
     }
 

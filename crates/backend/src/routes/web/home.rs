@@ -28,11 +28,39 @@ pub struct WorkViewItem {
     pub bayesian_score: f64,
     pub fandoms: Vec<(String, String)>,
     pub authors: Vec<String>,
-    pub warnings: Vec<String>,
-    pub categories: Vec<String>,
+    pub warnings: Vec<(String, Option<String>)>,
+    pub categories: Vec<(String, Option<String>)>,
     pub relationships: Vec<String>,
     pub characters: Vec<String>,
-    pub flavors: Vec<String>,
+    pub flavors: Vec<(String, Option<String>)>,
+}
+
+impl From<work_service::WorkFullMetadata> for WorkViewItem {
+    fn from(meta: work_service::WorkFullMetadata) -> Self {
+        Self {
+            id: meta.id,
+            title: meta.title,
+            slug: meta.slug,
+            summary: meta.summary,
+            rating: meta.rating.display_name().to_string(),
+            rating_class: meta.rating.css_class().to_string(),
+            completion_status_label: meta.completion_status.label().to_string(),
+            completion_status_class: meta.completion_status.badge_class().to_string(),
+            language: meta.language,
+            word_count: meta.word_count,
+            chapter_count: meta.chapter_count,
+            likes_count: meta.likes_count,
+            views_count: meta.views_count,
+            bayesian_score: meta.bayesian_score,
+            fandoms: meta.fandoms,
+            authors: meta.authors,
+            warnings: meta.warnings,
+            categories: meta.categories,
+            relationships: meta.relationships,
+            characters: meta.characters,
+            flavors: meta.flavors,
+        }
+    }
 }
 
 #[derive(Template)]
@@ -72,29 +100,7 @@ pub async fn index_handler(
         let meta = work_service::fetch_work_full_metadata(&state, w)
             .await
             .unwrap();
-        work_items.push(WorkViewItem {
-            id: meta.id,
-            title: meta.title,
-            slug: meta.slug,
-            summary: meta.summary,
-            rating: meta.rating.display_name().to_string(),
-            rating_class: meta.rating.css_class().to_string(),
-            completion_status_label: meta.completion_status.label().to_string(),
-            completion_status_class: meta.completion_status.badge_class().to_string(),
-            language: meta.language,
-            word_count: meta.word_count,
-            chapter_count: meta.chapter_count,
-            likes_count: meta.likes_count,
-            views_count: meta.views_count,
-            bayesian_score: meta.bayesian_score,
-            fandoms: meta.fandoms,
-            authors: meta.authors,
-            warnings: meta.warnings,
-            categories: meta.categories,
-            relationships: meta.relationships,
-            characters: meta.characters,
-            flavors: meta.flavors,
-        });
+        work_items.push(WorkViewItem::from(meta));
     }
 
     IndexTemplate {

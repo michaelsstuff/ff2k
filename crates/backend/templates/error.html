@@ -9,8 +9,15 @@
     <p style="color: var(--text-muted); font-size: 1.1rem; max-width: 500px; margin: 0 auto 2rem auto;">
         {{ message }}
     </p>
-    <a href="/" style="display: inline-block; padding: 0.6rem 1.2rem; background-color: var(--primary); color: white; border-radius: 6px; text-decoration: none; font-weight: 500;">
-        Return to Home
-    </a>
+    <div style="display: flex; gap: 1rem; justify-content: center;">
+        <a href="/" style="display: inline-block; padding: 0.6rem 1.2rem; background-color: var(--surface-color); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 6px; text-decoration: none; font-weight: 500;">
+            Return to Home
+        </a>
+        {% if let Some(url) = action_url %}
+        <a href="{{ url }}" style="display: inline-block; padding: 0.6rem 1.2rem; background-color: var(--primary); color: white; border-radius: 6px; text-decoration: none; font-weight: 500;">
+            {{ action_label.as_deref().unwrap_or("Continue") }}
+        </a>
+        {% endif %}
+    </div>
 </div>
 {% endblock %}

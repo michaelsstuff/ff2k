@@ -153,29 +153,7 @@ pub async fn list_works_web(
     let mut work_items = Vec::with_capacity(works.len());
     for w in works {
         if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
-            work_items.push(WorkViewItem {
-                id: meta.id,
-                title: meta.title,
-                slug: meta.slug,
-                summary: meta.summary,
-                rating: meta.rating.display_name().to_string(),
-                rating_class: meta.rating.css_class().to_string(),
-                completion_status_label: meta.completion_status.label().to_string(),
-                completion_status_class: meta.completion_status.badge_class().to_string(),
-                language: meta.language,
-                word_count: meta.word_count,
-                chapter_count: meta.chapter_count,
-                likes_count: meta.likes_count,
-                views_count: meta.views_count,
-                bayesian_score: meta.bayesian_score,
-                fandoms: meta.fandoms,
-                authors: meta.authors,
-                warnings: meta.warnings,
-                categories: meta.categories,
-                relationships: meta.relationships,
-                characters: meta.characters,
-                flavors: meta.flavors,
-            });
+            work_items.push(WorkViewItem::from(meta));
         }
     }
 
@@ -213,9 +191,27 @@ pub async fn get_work_web(
     };
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
-        return render_html_error(
+        let is_logged_in = session_auth.user.is_some();
+        let current_url = format!("/works/{}", slug);
+        let (action_url, action_label) = if is_logged_in {
+            (
+                format!("/users/{}", session_auth.username()),
+                "Update Age Settings".to_string(),
+            )
+        } else {
+            (
+                format!("/login?next={}", current_url),
+                "Log in to Verify".to_string(),
+            )
+        };
+
+        return crate::error::render_html_error_with_action(
             StatusCode::FORBIDDEN,
             "Age verification is required to view this adult content.".to_string(),
+            action_url,
+            action_label,
+            current_username,
+            current_user_role,
         );
     }
 
@@ -613,9 +609,27 @@ pub async fn read_chapter_web(
     };
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
-        return render_html_error(
+        let is_logged_in = session_auth.user.is_some();
+        let current_url = format!("/works/{}/chapters/{}", slug, seq);
+        let (action_url, action_label) = if is_logged_in {
+            (
+                format!("/users/{}", session_auth.username()),
+                "Update Age Settings".to_string(),
+            )
+        } else {
+            (
+                format!("/login?next={}", current_url),
+                "Log in to Verify".to_string(),
+            )
+        };
+
+        return crate::error::render_html_error_with_action(
             StatusCode::FORBIDDEN,
             "Age verification is required to view this adult content.".to_string(),
+            action_url,
+            action_label,
+            current_username,
+            current_user_role,
         );
     }
 

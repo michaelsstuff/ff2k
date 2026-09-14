@@ -148,29 +148,7 @@ pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAu
     let mut liked_items = Vec::with_capacity(liked_raw.len());
     for w in liked_raw {
         if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
-            liked_items.push(WorkViewItem {
-                id: meta.id,
-                title: meta.title,
-                slug: meta.slug,
-                summary: meta.summary,
-                rating: meta.rating.display_name().to_string(),
-                rating_class: meta.rating.css_class().to_string(),
-                completion_status_label: meta.completion_status.label().to_string(),
-                completion_status_class: meta.completion_status.badge_class().to_string(),
-                language: meta.language,
-                word_count: meta.word_count,
-                chapter_count: meta.chapter_count,
-                likes_count: meta.likes_count,
-                views_count: meta.views_count,
-                bayesian_score: meta.bayesian_score,
-                fandoms: meta.fandoms,
-                authors: meta.authors,
-                warnings: meta.warnings,
-                categories: meta.categories,
-                relationships: meta.relationships,
-                characters: meta.characters,
-                flavors: meta.flavors,
-            });
+            liked_items.push(WorkViewItem::from(meta));
         }
     }
 
@@ -330,29 +308,7 @@ pub async fn profile_submit(
     let mut liked_items = Vec::with_capacity(liked_raw.len());
     for w in liked_raw {
         if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
-            liked_items.push(WorkViewItem {
-                id: meta.id,
-                title: meta.title,
-                slug: meta.slug,
-                summary: meta.summary,
-                rating: meta.rating.display_name().to_string(),
-                rating_class: meta.rating.css_class().to_string(),
-                completion_status_label: meta.completion_status.label().to_string(),
-                completion_status_class: meta.completion_status.badge_class().to_string(),
-                language: meta.language,
-                word_count: meta.word_count,
-                chapter_count: meta.chapter_count,
-                likes_count: meta.likes_count,
-                views_count: meta.views_count,
-                bayesian_score: meta.bayesian_score,
-                fandoms: meta.fandoms,
-                authors: meta.authors,
-                warnings: meta.warnings,
-                categories: meta.categories,
-                relationships: meta.relationships,
-                characters: meta.characters,
-                flavors: meta.flavors,
-            });
+            liked_items.push(WorkViewItem::from(meta));
         }
     }
 
@@ -515,29 +471,7 @@ pub async fn public_likes_page(
     let mut liked_items = Vec::with_capacity(liked_raw.len());
     for w in liked_raw {
         if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
-            liked_items.push(WorkViewItem {
-                id: meta.id,
-                title: meta.title,
-                slug: meta.slug,
-                summary: meta.summary,
-                rating: meta.rating.display_name().to_string(),
-                rating_class: meta.rating.css_class().to_string(),
-                completion_status_label: meta.completion_status.label().to_string(),
-                completion_status_class: meta.completion_status.badge_class().to_string(),
-                language: meta.language,
-                word_count: meta.word_count,
-                chapter_count: meta.chapter_count,
-                likes_count: meta.likes_count,
-                views_count: meta.views_count,
-                bayesian_score: meta.bayesian_score,
-                fandoms: meta.fandoms,
-                authors: meta.authors,
-                warnings: meta.warnings,
-                categories: meta.categories,
-                relationships: meta.relationships,
-                characters: meta.characters,
-                flavors: meta.flavors,
-            });
+            liked_items.push(WorkViewItem::from(meta));
         }
     }
 

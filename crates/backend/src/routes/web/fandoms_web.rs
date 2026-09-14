@@ -107,29 +107,7 @@ pub async fn get_fandom_web(
     let mut work_items = Vec::with_capacity(works.len());
     for w in works {
         if let Ok(meta) = crate::services::work_service::fetch_work_full_metadata(&state, w).await {
-            work_items.push(WorkViewItem {
-                id: meta.id,
-                title: meta.title,
-                slug: meta.slug,
-                summary: meta.summary,
-                rating: meta.rating.display_name().to_string(),
-                rating_class: meta.rating.css_class().to_string(),
-                completion_status_label: meta.completion_status.label().to_string(),
-                completion_status_class: meta.completion_status.badge_class().to_string(),
-                language: meta.language,
-                word_count: meta.word_count,
-                chapter_count: meta.chapter_count,
-                likes_count: meta.likes_count,
-                views_count: meta.views_count,
-                bayesian_score: meta.bayesian_score,
-                fandoms: meta.fandoms,
-                authors: meta.authors,
-                warnings: meta.warnings,
-                categories: meta.categories,
-                relationships: meta.relationships,
-                characters: meta.characters,
-                flavors: meta.flavors,
-            });
+            work_items.push(WorkViewItem::from(meta));
         }
     }
 
