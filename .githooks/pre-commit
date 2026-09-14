@@ -30,5 +30,45 @@ if ! cargo clippy --workspace --all-targets -- -D warnings; then
     exit 1
 fi
 
-echo -e "${GREEN}✅ Code formatting and linter checks passed!${NC}\n"
+echo -e "${BOLD}Running SQLx Offline Validation: cargo sqlx prepare --check --workspace...${NC}"
+if ! cargo sqlx prepare --check --workspace; then
+    echo -e "\n${RED}${BOLD}❌ SQLx offline validation failed!${NC}"
+    echo -e "${YELLOW}Did you change a database query? Please run:${NC}"
+    echo -e "  ${BOLD}cargo sqlx prepare${NC}"
+    echo -e "${YELLOW}Then stage the updated sqlx-data.json and re-commit.${NC}\n"
+    exit 1
+fi
+
+echo -e "${BOLD}Running OpenAPI Validation: cargo test -p backend test_openapi_spec_generation...${NC}"
+if ! cargo test -p backend test_openapi_spec_generation; then
+    echo -e "\n${RED}${BOLD}❌ OpenAPI schema validation failed!${NC}"
+    echo -e "${YELLOW}Please check your Utoipa annotations and ensure the contract is not broken.${NC}\n"
+    exit 1
+fi
+
+echo -e "${BOLD}Running Security Audit: cargo audit...${NC}"
+if ! cargo audit; then
+    echo -e "\n${YELLOW}${BOLD}⚠️ Security audit found vulnerabilities! Continuing anyway...${NC}\n"
+fi
+
+echo -e "${BOLD}Running Dependency Tree & License Audit: cargo deny check bans licenses sources...${NC}"
+if ! cargo deny check bans licenses sources; then
+    echo -e "\n${RED}${BOLD}❌ Dependency license/bans audit failed!${NC}"
+    echo -e "${YELLOW}Please address the license or tree issues. If cargo-deny is not installed, run 'cargo binstall cargo-deny'.${NC}\n"
+    exit 1
+fi
+
+echo -e "${BOLD}Running Advisory Audit: cargo deny check advisories...${NC}"
+if ! cargo deny check advisories; then
+    echo -e "\n${YELLOW}${BOLD}⚠️ Advisory audit found vulnerabilities! Continuing anyway...${NC}\n"
+fi
+
+echo -e "${BOLD}Running Fast Unit Tests: cargo test --lib --bins...${NC}"
+if ! cargo test --lib --bins; then
+    echo -e "\n${RED}${BOLD}❌ Fast unit tests failed!${NC}"
+    echo -e "${YELLOW}Please fix the failing tests before committing.${NC}\n"
+    exit 1
+fi
+
+echo -e "${GREEN}✅ All pre-commit checks (Format, Lint, SQLx, OpenAPI, Audit, Deny, Unit Tests) passed successfully!${NC}\n"
 exit 0

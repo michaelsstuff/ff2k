@@ -34,6 +34,7 @@ We use a modified Git Flow tailored for alpha/pre-production and automated SemVe
 
 ### 2.2 Quick Start
 
+
 1. **Clone the repository and checkout `develop`:**
    ```bash
    git clone git@github.com:michaelsstuff/ff2k.git
@@ -45,14 +46,20 @@ We use a modified Git Flow tailored for alpha/pre-production and automated SemVe
    ```bash
    ./scripts/setup-hooks.sh
    ```
-   *This links `.githooks/commit-msg` to ensure all local commits follow Conventional Commits.*
+   *This links the `.githooks` directory to ensure local commits follow Conventional Commits and pass all checks.*
 
-3. **Copy environment configuration:**
+3. **Install Required CLI Tools:**
+   ```bash
+   ./scripts/setup-env.sh
+   ```
+   *This installs cargo-binstall, sqlx-cli, cargo-audit, and cargo-deny which are required by the pre-commit hooks.*
+
+4. **Copy environment configuration:**
    ```bash
    cp .env.example .env
    ```
 
-4. **Start all services with a single command (Full Stack in Docker):**
+5. **Start all services with a single command (Full Stack in Docker):**
    ```bash
    docker compose up --build
    ```

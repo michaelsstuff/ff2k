@@ -1,5 +1,6 @@
 [package]
 name = "backend"
+license = "MIT"
 version.workspace = true
 edition.workspace = true
 
