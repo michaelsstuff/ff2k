@@ -39,7 +39,35 @@ struct SitemapUserRow {
 pub async fn get_robots_txt(base_url: &str) -> AppResult<String> {
     let clean_base = base_url.trim_end_matches('/');
     let body = format!(
-        "User-agent: ia_archiver\n\
+        "# Blockierte Bots\n\
+        User-agent: GPTBot\n\
+        User-agent: ClaudeBot\n\
+        User-agent: Claude-Web\n\
+        User-agent: anthropic-ai\n\
+        User-agent: Google-Extended\n\
+        User-agent: Google-CloudVertexBot\n\
+        User-agent: GoogleOther\n\
+        User-agent: PerplexityBot\n\
+        User-agent: Bytespider\n\
+        User-agent: Meta-ExternalAgent\n\
+        User-agent: FacebookBot\n\
+        User-agent: Amazonbot\n\
+        User-agent: Applebot-Extended\n\
+        User-agent: DeepSeekBot\n\
+        User-agent: ChatGLM-Spider\n\
+        User-agent: CCBot\n\
+        User-agent: cohere-ai\n\
+        User-agent: Diffbot\n\
+        User-agent: YouBot\n\
+        User-agent: PhindBot\n\
+        User-agent: Timpibot\n\
+        User-agent: omgilibot\n\
+        User-agent: img2dataset\n\
+        User-agent: Operator\n\
+        User-agent: Devin\n\
+        User-agent: xAI-Bot\n\
+        Disallow: /\n\n\
+        User-agent: ia_archiver\n\
         Allow: /\n\n\
         User-agent: *\n\
         Disallow: /auth/\n\
