@@ -183,6 +183,8 @@ async fn test_sitemap_index_and_sub_sitemaps() {
         .unwrap();
     let works_xml = String::from_utf8(body_bytes.to_vec()).unwrap();
     assert!(works_xml.contains(&format!("http://localhost:3000/works/{}", work_slug)));
+    assert!(works_xml.contains("<changefreq>daily</changefreq>"));
+    assert!(works_xml.contains("<priority>0.4</priority>"));
 
     // 5. Test Users Sitemap (/sitemap-users.xml & /sitemap-authors.xml alias)
     let req = axum::http::Request::builder()

@@ -17,6 +17,8 @@ fn escape_xml(input: &str) -> String {
 #[derive(sqlx::FromRow)]
 struct SitemapWorkRow {
     slug: String,
+    completion_status: shared::models::CompletionStatus,
+    bayesian_score: f64,
     updated_at: DateTime<Utc>,
 }
 
@@ -144,6 +146,45 @@ pub async fn get_pages_sitemap(state: &AppState, base_url: &str) -> AppResult<St
     Ok(xml)
 }
 
+pub fn calculate_work_changefreq_and_priority(
+    completion_status: shared::models::CompletionStatus,
+    bayesian_score: f64,
+    updated_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> (&'static str, String) {
+    let age_days = (now - updated_at).num_days();
+
+    let changefreq = match completion_status {
+        shared::models::CompletionStatus::Complete
+        | shared::models::CompletionStatus::Abandoned => "yearly",
+        shared::models::CompletionStatus::InProgress => {
+            if age_days < 7 {
+                "daily"
+            } else if age_days < 30 {
+                "weekly"
+            } else if age_days < 180 {
+                "monthly"
+            } else {
+                "yearly"
+            }
+        }
+    };
+
+    let mut priority: f64 = 0.3;
+    if completion_status == shared::models::CompletionStatus::Complete {
+        priority += 0.1;
+    }
+    if age_days < 30 {
+        priority += 0.1;
+    }
+    priority += bayesian_score.clamp(0.0, 1.0) * 0.5;
+
+    let priority = priority.clamp(0.1, 1.0);
+    let priority_str = format!("{:.1}", priority);
+
+    (changefreq, priority_str)
+}
+
 pub async fn get_works_sitemap(state: &AppState, base_url: &str) -> AppResult<String> {
     let clean_base = base_url.trim_end_matches('/');
     let cache_key = format!("sitemap:works:{}", clean_base);
@@ -155,7 +196,7 @@ pub async fn get_works_sitemap(state: &AppState, base_url: &str) -> AppResult<St
     }
 
     let rows = sqlx::query_as::<_, SitemapWorkRow>(
-        "SELECT slug, updated_at FROM works WHERE status = 'published' ORDER BY updated_at DESC LIMIT 50000"
+        "SELECT slug, completion_status, bayesian_score, updated_at FROM works WHERE status = 'published' ORDER BY updated_at DESC LIMIT 50000",
     )
     .fetch_all(state.db())
     .await
@@ -166,14 +207,24 @@ pub async fn get_works_sitemap(state: &AppState, base_url: &str) -> AppResult<St
         <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
     );
 
+    let now = Utc::now();
     for row in rows {
         let loc = format!("{}/works/{}", clean_base, row.slug);
         let lastmod = row.updated_at.format("%Y-%m-%d").to_string();
+        let (changefreq, priority) = calculate_work_changefreq_and_priority(
+            row.completion_status,
+            row.bayesian_score,
+            row.updated_at,
+            now,
+        );
         xml.push_str("    <url>\n");
         xml.push_str(&format!("        <loc>{}</loc>\n", escape_xml(&loc)));
         xml.push_str(&format!("        <lastmod>{}</lastmod>\n", lastmod));
-        xml.push_str("        <changefreq>weekly</changefreq>\n");
-        xml.push_str("        <priority>0.8</priority>\n");
+        xml.push_str(&format!(
+            "        <changefreq>{}</changefreq>\n",
+            changefreq
+        ));
+        xml.push_str(&format!("        <priority>{}</priority>\n", priority));
         xml.push_str("    </url>\n");
     }
 
@@ -280,4 +331,73 @@ pub async fn get_users_sitemap(state: &AppState, base_url: &str) -> AppResult<St
     }
 
     Ok(xml)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Duration;
+    use shared::models::CompletionStatus;
+
+    #[test]
+    fn test_calculate_work_changefreq_and_priority_completed() {
+        let now = Utc::now();
+        // Completed work, updated 2 months ago, high bayesian score (0.8)
+        let updated_at = now - Duration::days(60);
+        let (freq, priority) = calculate_work_changefreq_and_priority(
+            CompletionStatus::Complete,
+            0.8,
+            updated_at,
+            now,
+        );
+
+        // Completed -> yearly changefreq
+        assert_eq!(freq, "yearly");
+        // Priority: base 0.3 + complete 0.1 + bayes (0.8 * 0.5 = 0.4) = 0.8
+        assert_eq!(priority, "0.8");
+    }
+
+    #[test]
+    fn test_calculate_work_changefreq_and_priority_active_in_progress() {
+        let now = Utc::now();
+        // In-progress work, updated 2 days ago, bayesian score 0.2
+        let updated_at = now - Duration::days(2);
+        let (freq, priority) = calculate_work_changefreq_and_priority(
+            CompletionStatus::InProgress,
+            0.2,
+            updated_at,
+            now,
+        );
+
+        // < 7 days -> daily changefreq
+        assert_eq!(freq, "daily");
+        // Priority: base 0.3 + fresh 0.1 + bayes (0.2 * 0.5 = 0.1) = 0.5
+        assert_eq!(priority, "0.5");
+    }
+
+    #[test]
+    fn test_calculate_work_changefreq_and_priority_abandoned_dormant() {
+        let now = Utc::now();
+        // Abandoned work, updated 1 year ago, bayesian score 0.0
+        let updated_at = now - Duration::days(365);
+        let (freq, priority) = calculate_work_changefreq_and_priority(
+            CompletionStatus::Abandoned,
+            0.0,
+            updated_at,
+            now,
+        );
+
+        // Abandoned -> yearly changefreq
+        assert_eq!(freq, "yearly");
+        // Priority: base 0.3 + 0.0 = 0.3
+        assert_eq!(priority, "0.3");
+    }
+
+    #[test]
+    fn test_escape_xml() {
+        assert_eq!(
+            escape_xml("cats & dogs < '\" >"),
+            "cats &amp; dogs &lt; &apos;&quot; &gt;"
+        );
+    }
 }
