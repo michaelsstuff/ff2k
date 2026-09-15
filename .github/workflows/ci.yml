@@ -30,6 +30,8 @@ on:
 permissions:
   contents: write
   packages: write
+  id-token: write
+  attestations: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -77,6 +79,8 @@ jobs:
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "ff2k-ci"
 
       - name: Check Code Formatting
         run: cargo fmt --all -- --check
@@ -98,11 +102,8 @@ jobs:
             echo "No sqlx-data.json found. Skipping SQLx check."
           fi
 
-      - name: Validate OpenAPI Schema
-        run: cargo test -p backend test_openapi_spec_generation
-
-  unit-tests:
-    name: "Unit Tests"
+  build-artifacts:
+    name: "Build & Archive Artifacts"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -113,13 +114,71 @@ jobs:
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "ff2k-ci"
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@nextest
+
+      - name: Build Application Binaries
+        run: cargo build --workspace --bins
+
+      - name: Archive Test Binaries
+        run: cargo nextest archive --workspace --all-targets --archive-file tests.tar.zst
+
+      - name: Stage Application Binaries
+        run: |
+          mkdir -p bin-dist
+          cp target/debug/backend target/debug/worker target/debug/seed bin-dist/
+          chmod +x bin-dist/*
+
+      - name: Attest Build Provenance
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            bin-dist/backend
+            bin-dist/worker
+            bin-dist/seed
+        continue-on-error: true
+
+      - name: Upload Test Archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-archive
+          path: tests.tar.zst
+          retention-days: 1
+
+      - name: Upload Application Binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-binaries
+          path: bin-dist/
+          retention-days: 1
+
+  unit-tests:
+    name: "Unit Tests"
+    needs: build-artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Download Test Archive
+        uses: actions/download-artifact@v4
+        with:
+          name: tests-archive
+          path: .
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@nextest
 
       - name: Run Fast Unit Tests
-        run: cargo test --lib --bins
+        run: cargo nextest run --archive-file tests.tar.zst --workspace-remap . -E 'kind(lib) | kind(bin)'
 
   backend-integration-tests:
     name: "Backend Integration Tests"
-    needs: [lint, unit-tests]
+    needs: build-artifacts
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -154,11 +213,17 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v7
 
-      - name: Install Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Download Test Archive
+        uses: actions/download-artifact@v4
+        with:
+          name: tests-archive
+          path: .
 
-      - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@nextest
+
+      - name: Install SQLx CLI
+        uses: taiki-e/install-action@sqlx-cli
 
       - name: Start MinIO Storage
         run: |
@@ -178,12 +243,6 @@ jobs:
             docker logs minio
             exit 1
           fi
-
-      - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@main
-
-      - name: Install SQLx CLI
-        run: cargo binstall sqlx-cli --no-confirm
 
       - name: Setup Database
         run: |
@@ -191,12 +250,12 @@ jobs:
           sqlx migrate run
 
       - name: Run Integration Tests
-        run: cargo test --test '*'
+        run: cargo nextest run --archive-file tests.tar.zst --workspace-remap . -E 'kind(test)'
 
 
   e2e-playwright-tests:
     name: "E2E Playwright Tests"
-    needs: [lint, unit-tests]
+    needs: build-artifacts
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -231,11 +290,17 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v7
 
-      - name: Install Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Download Application Binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: app-binaries
+          path: target/debug
 
-      - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
+      - name: Make Binaries Executable
+        run: chmod +x target/debug/*
+
+      - name: Install SQLx CLI
+        uses: taiki-e/install-action@sqlx-cli
 
       - name: Start MinIO Storage
         run: |
@@ -256,22 +321,13 @@ jobs:
             exit 1
           fi
 
-      - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@main
-
-      - name: Install SQLx CLI
-        run: cargo binstall sqlx-cli --no-confirm
-
       - name: Setup Database
         run: |
           sqlx database create
           sqlx migrate run
 
       - name: Seed Database
-        run: cargo run -p backend --bin seed
-
-      - name: Build Application Binaries
-        run: cargo build -p backend --bin backend -p worker --bin worker
+        run: ./target/debug/seed
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -315,7 +371,7 @@ jobs:
           docker logs minio || true
 
       - name: Upload Playwright Report
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: playwright-report
@@ -325,7 +381,7 @@ jobs:
 
   dev-release:
     name: "Tag Alpha Pre-Release"
-    needs: [backend-integration-tests, e2e-playwright-tests]
+    needs: [lint, unit-tests, backend-integration-tests, e2e-playwright-tests]
     if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
@@ -427,7 +483,7 @@ jobs:
 
   prod-release:
     name: "Calculate SemVer, Changelog & Tag"
-    needs: [backend-integration-tests, e2e-playwright-tests]
+    needs: [lint, unit-tests, backend-integration-tests, e2e-playwright-tests]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
