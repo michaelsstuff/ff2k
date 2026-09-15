@@ -5,6 +5,7 @@ pub mod fandoms_web;
 pub mod home;
 pub mod legal;
 pub mod profile_web;
+pub mod seo;
 pub mod works_web;
 
 use crate::state::AppState;
@@ -105,4 +106,11 @@ pub fn router() -> Router<AppState> {
         .route("/legal/privacy", get(legal::privacy_handler))
         .route("/legal/tos", get(legal::tos_handler))
         .route("/age-de.xml", get(age_de::age_de_xml_handler))
+        .route("/robots.txt", get(seo::robots_txt_handler))
+        .route("/sitemap.xml", get(seo::sitemap_index_handler))
+        .route("/sitemap-pages.xml", get(seo::sitemap_pages_handler))
+        .route("/sitemap-works.xml", get(seo::sitemap_works_handler))
+        .route("/sitemap-fandoms.xml", get(seo::sitemap_fandoms_handler))
+        .route("/sitemap-users.xml", get(seo::sitemap_users_handler))
+        .route("/sitemap-authors.xml", get(seo::sitemap_users_handler))
 }

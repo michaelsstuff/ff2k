@@ -241,6 +241,7 @@ mod tests {
             redis_url: "redis://127.0.0.1".to_string(),
             server_host: "127.0.0.1".to_string(),
             server_port: 3000,
+            base_url: "http://localhost:3000".to_string(),
             pepper_secret: "secret".to_string(),
             session_secret: "secret".to_string(),
             edge_hmac_secret: "secret".to_string(),

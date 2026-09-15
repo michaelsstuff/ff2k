@@ -7,6 +7,7 @@ pub struct AppConfig {
     pub redis_url: String,
     pub server_host: String,
     pub server_port: u16,
+    pub base_url: String,
     pub pepper_secret: String,
     pub session_secret: String,
     pub edge_hmac_secret: String,
@@ -33,6 +34,10 @@ impl AppConfig {
                 .unwrap_or_else(|_| "3000".to_string())
                 .parse()
                 .unwrap_or(3000),
+            base_url: env::var("BASE_URL")
+                .unwrap_or_else(|_| "http://localhost:3000".to_string())
+                .trim_end_matches('/')
+                .to_string(),
             pepper_secret: env::var("PEPPER_SECRET").unwrap_or_else(|_| {
                 "default_secret_pepper_please_change_in_production_ff2k".to_string()
             }),
