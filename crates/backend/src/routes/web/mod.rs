@@ -6,10 +6,12 @@ pub mod home;
 pub mod legal;
 pub mod profile_web;
 pub mod seo;
+pub mod well_known;
 pub mod works_web;
 
 use crate::state::AppState;
 use axum::{
+    response::Redirect,
     routing::{get, post},
     Router,
 };
@@ -113,4 +115,35 @@ pub fn router() -> Router<AppState> {
         .route("/sitemap-fandoms.xml", get(seo::sitemap_fandoms_handler))
         .route("/sitemap-users.xml", get(seo::sitemap_users_handler))
         .route("/sitemap-authors.xml", get(seo::sitemap_users_handler))
+        .route(
+            "/security.txt",
+            get(|| async { Redirect::permanent("/.well-known/security.txt") }),
+        )
+        .route(
+            "/.well-known/security.txt",
+            get(well_known::security_txt_handler),
+        )
+        .route("/.well-known/pgp-key.txt", get(well_known::pgp_key_handler))
+        .route(
+            "/.well-known/change-password",
+            get(well_known::change_password_handler),
+        )
+        .route(
+            "/.well-known/apple-app-site-association",
+            get(well_known::apple_app_site_handler),
+        )
+        .route(
+            "/.well-known/assetlinks.json",
+            get(well_known::assetlinks_handler),
+        )
+        .route(
+            "/.well-known/traffic-advice",
+            get(well_known::traffic_advice_handler),
+        )
+        .route(
+            "/.well-known/openid-configuration",
+            get(well_known::openid_configuration_handler),
+        )
+        .route("/.well-known/jwks.json", get(well_known::jwks_handler))
+        .route("/.well-known/webfinger", get(well_known::webfinger_handler))
 }

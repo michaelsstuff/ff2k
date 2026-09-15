@@ -8,4 +8,5 @@ pub mod token_service;
 pub mod user_service;
 
 pub mod views_service;
+pub mod well_known_service;
 pub mod work_service;
