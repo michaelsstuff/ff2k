@@ -118,7 +118,9 @@ jobs:
           shared-key: "ff2k-ci"
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
 
       - name: Build Application Binaries
         run: cargo build --workspace --bins
@@ -171,7 +173,9 @@ jobs:
           path: .
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
 
       - name: Run Fast Unit Tests
         run: cargo nextest run --archive-file tests.tar.zst --workspace-remap . -E 'kind(lib) | kind(bin)'
@@ -219,11 +223,10 @@ jobs:
           name: tests-archive
           path: .
 
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@nextest
-
-      - name: Install SQLx CLI
-        uses: taiki-e/install-action@sqlx-cli
+      - name: Install cargo-nextest and SQLx CLI
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest,sqlx-cli
 
       - name: Start MinIO Storage
         run: |
@@ -300,7 +303,9 @@ jobs:
         run: chmod +x target/debug/*
 
       - name: Install SQLx CLI
-        uses: taiki-e/install-action@sqlx-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: sqlx-cli
 
       - name: Start MinIO Storage
         run: |
