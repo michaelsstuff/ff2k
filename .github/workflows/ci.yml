@@ -30,8 +30,8 @@ on:
 permissions:
   contents: write
   packages: write
-  id-token: write
-  attestations: write
+  # id-token: write # Required for actions/attest-build-provenance (public repos / GH Enterprise)
+  # attestations: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -132,15 +132,15 @@ jobs:
           cp target/debug/backend target/debug/worker target/debug/seed bin-dist/
           chmod +x bin-dist/*
 
-      - name: Attest Build Provenance
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: |
-            bin-dist/backend
-            bin-dist/worker
-            bin-dist/seed
-        continue-on-error: true
+      # - name: Attest Build Provenance
+      #   if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+      #   uses: actions/attest-build-provenance@v2
+      #   with:
+      #     subject-path: |
+      #       bin-dist/backend
+      #       bin-dist/worker
+      #       bin-dist/seed
+      #   continue-on-error: true
 
       - name: Upload Test Archive
         uses: actions/upload-artifact@v4
