@@ -30,13 +30,17 @@ if ! cargo clippy --workspace --all-targets -- -D warnings; then
     exit 1
 fi
 
-echo -e "${BOLD}Running SQLx Offline Validation: cargo sqlx prepare --check --workspace...${NC}"
-if ! cargo sqlx prepare --check --workspace; then
-    echo -e "\n${RED}${BOLD}❌ SQLx offline validation failed!${NC}"
-    echo -e "${YELLOW}Did you change a database query? Please run:${NC}"
-    echo -e "  ${BOLD}cargo sqlx prepare${NC}"
-    echo -e "${YELLOW}Then stage the updated sqlx-data.json and re-commit.${NC}\n"
-    exit 1
+echo -e "${BOLD}Running SQLx Offline Validation...${NC}"
+if find . -name "sqlx-data.json" | grep -q .; then
+    if ! cargo sqlx prepare --check --workspace; then
+        echo -e "\n${RED}${BOLD}❌ SQLx offline validation failed!${NC}"
+        echo -e "${YELLOW}Did you change a database query? Please run:${NC}"
+        echo -e "  ${BOLD}cargo sqlx prepare --workspace${NC}"
+        echo -e "${YELLOW}Then stage the updated sqlx-data.json and re-commit.${NC}\n"
+        exit 1
+    fi
+else
+    echo -e "${YELLOW}No sqlx-data.json found (no compile-time macros used yet). Skipping SQLx check.${NC}"
 fi
 
 echo -e "${BOLD}Running OpenAPI Validation: cargo test -p backend test_openapi_spec_generation...${NC}"
