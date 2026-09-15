@@ -43,6 +43,7 @@ askama_axum = "0.4"
 validator = { version = "0.19", features = ["derive"] }
 aws-sdk-s3 = "1.52"
 aws-config = "1.5"
+aws-smithy-types = "=1.6.3"
 reqwest = { version = "0.12", features = ["json"] }
 jsonwebtoken = "9.3"
 hex = "0.4"
