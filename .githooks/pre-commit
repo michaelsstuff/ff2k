@@ -22,11 +22,12 @@ if ! cargo fmt --all -- --check; then
     exit 1
 fi
 
-echo -e "${BOLD}Running pre-commit linter: cargo clippy --workspace --all-targets -- -D warnings...${NC}"
+echo -e "${BOLD}Running pre-commit linter: cargo clippy --locked --workspace --all-targets -- -D warnings...${NC}"
 
-if ! cargo clippy --workspace --all-targets -- -D warnings; then
-    echo -e "\n${RED}${BOLD}❌ Clippy lint checks failed!${NC}"
-    echo -e "${YELLOW}Please fix the clippy warnings above before committing.${NC}\n"
+if ! cargo clippy --locked --workspace --all-targets -- -D warnings; then
+    echo -e "\n${RED}${BOLD}❌ Clippy lint checks (or Cargo.lock validation) failed!${NC}"
+    echo -e "${YELLOW}If you see a '--locked' error, run 'cargo check' to update Cargo.lock and stage it.${NC}"
+    echo -e "${YELLOW}Otherwise, please fix the clippy warnings above before committing.${NC}\n"
     exit 1
 fi
 
@@ -43,8 +44,8 @@ else
     echo -e "${YELLOW}No sqlx-data.json found (no compile-time macros used yet). Skipping SQLx check.${NC}"
 fi
 
-echo -e "${BOLD}Running OpenAPI Validation: cargo test -p backend test_openapi_spec_generation...${NC}"
-if ! cargo test -p backend test_openapi_spec_generation; then
+echo -e "${BOLD}Running OpenAPI Validation: cargo test --locked -p backend test_openapi_spec_generation...${NC}"
+if ! cargo test --locked -p backend test_openapi_spec_generation; then
     echo -e "\n${RED}${BOLD}❌ OpenAPI schema validation failed!${NC}"
     echo -e "${YELLOW}Please check your Utoipa annotations and ensure the contract is not broken.${NC}\n"
     exit 1
@@ -67,8 +68,8 @@ if ! cargo deny check advisories; then
     echo -e "\n${YELLOW}${BOLD}⚠️ Advisory audit found vulnerabilities! Continuing anyway...${NC}\n"
 fi
 
-echo -e "${BOLD}Running Fast Unit Tests: cargo test --lib --bins...${NC}"
-if ! cargo test --lib --bins; then
+echo -e "${BOLD}Running Fast Unit Tests: cargo test --locked --lib --bins...${NC}"
+if ! cargo test --locked --lib --bins; then
     echo -e "\n${RED}${BOLD}❌ Fast unit tests failed!${NC}"
     echo -e "${YELLOW}Please fix the failing tests before committing.${NC}\n"
     exit 1
