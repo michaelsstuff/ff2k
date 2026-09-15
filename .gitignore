@@ -6,6 +6,7 @@
 .clinerules
 AGENTS.md
 GEMINI.md
+.agents/
 
 # Playwright
 node_modules/
