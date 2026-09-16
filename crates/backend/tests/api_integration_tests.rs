@@ -847,6 +847,7 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
 
     // 4a. Test request_export before compile -> Queued
     let req_before = shared::services::export_service::request_export(
+        &db,
         &storage,
         &redis,
         &dispatcher,
@@ -873,6 +874,7 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
 
     // 4b. Test request_export after compile -> Ready with 10-minute Presigned URL
     let req_after = shared::services::export_service::request_export(
+        &db,
         &storage,
         &redis,
         &dispatcher,

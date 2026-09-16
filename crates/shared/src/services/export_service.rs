@@ -101,8 +101,16 @@ pub async fn queue_export(
     check_and_increment_export_quota(redis_pool, user_id).await?;
 
     let job = match format {
-        ExportFormat::Epub => BackgroundJob::CompileEpub { work_id },
-        ExportFormat::Pdf => BackgroundJob::CompilePdf { work_id },
+        ExportFormat::Epub => BackgroundJob::CompileEpub {
+            work_id,
+            retry_count: 0,
+            requesting_user_id: Some(user_id),
+        },
+        ExportFormat::Pdf => BackgroundJob::CompilePdf {
+            work_id,
+            retry_count: 0,
+            requesting_user_id: Some(user_id),
+        },
     };
 
     dispatcher.dispatch(job).await?;
@@ -110,8 +118,10 @@ pub async fn queue_export(
 }
 
 /// Requests an export. If already generated in storage, generates a 10-minute presigned URL and returns `Ready`.
-/// If not ready, checks quota, dispatches a compilation job, and returns `Queued`.
+/// If not ready, checks work state machine and quota, dispatches a compilation job, and returns `Queued`.
+#[allow(clippy::too_many_arguments)]
 pub async fn request_export(
+    pool: &PgPool,
     storage: &BlobStorageClient,
     redis_pool: &RedisPool,
     dispatcher: &JobDispatcher,
@@ -128,14 +138,57 @@ pub async fn request_export(
         let download_url = storage
             .generate_presigned_download_url(&key, &filename, 600)
             .await?;
-        Ok(ExportStatus::Ready {
+
+        let _ = sqlx::query(
+            "UPDATE works SET export_status = 'ready', export_failure_reason = NULL WHERE id = $1 AND export_status != 'ready'",
+        )
+        .bind(work_id)
+        .execute(pool)
+        .await;
+
+        return Ok(ExportStatus::Ready {
             download_url,
             expires_in_seconds: 600,
-        })
-    } else {
-        queue_export(redis_pool, dispatcher, user_id, work_id, format).await?;
-        Ok(ExportStatus::Queued)
+        });
     }
+
+    // Work-level state machine: check for failed or processing status
+    let state_row = sqlx::query_as::<_, (crate::models::WorkExportState, Option<String>)>(
+        "SELECT export_status, export_failure_reason FROM works WHERE id = $1",
+    )
+    .bind(work_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    if let Some((export_state, failure_reason)) = state_row {
+        match export_state {
+            crate::models::WorkExportState::Processing => {
+                // Thundering herd protection: Already processing, return Queued without duplicate job or quota cost
+                return Ok(ExportStatus::Queued);
+            }
+            crate::models::WorkExportState::Failed => {
+                let reason = failure_reason
+                    .unwrap_or_else(|| "Compilation timed out or layout error".to_string());
+                return Err(AppError::ValidationError(format!(
+                    "Document export is currently unavailable for this work: {}. Please notify the author.",
+                    reason
+                )));
+            }
+            _ => {}
+        }
+    }
+
+    // Mark status as processing before queuing
+    let _ = sqlx::query(
+        "UPDATE works SET export_status = 'processing', export_failure_reason = NULL WHERE id = $1",
+    )
+    .bind(work_id)
+    .execute(pool)
+    .await;
+
+    queue_export(redis_pool, dispatcher, user_id, work_id, format).await?;
+    Ok(ExportStatus::Queued)
 }
 
 #[cfg(test)]

@@ -59,6 +59,35 @@ pub async fn check_and_increment_export_quota(
     Ok(())
 }
 
+pub async fn decrement_export_quota(
+    redis_pool: &deadpool_redis::Pool,
+    user_id: Uuid,
+) -> Result<(), crate::AppError> {
+    let today = chrono::Utc::now().format("%Y%m%d").to_string();
+    let redis_key = format!("quota:export:{}:{}", user_id, today);
+
+    let mut conn = redis_pool.get().await.map_err(|e| {
+        crate::AppError::InternalServerError(format!("Redis connection error: {}", e))
+    })?;
+
+    let count: i64 = deadpool_redis::redis::cmd("DECR")
+        .arg(&redis_key)
+        .query_async(&mut conn)
+        .await
+        .unwrap_or(0);
+
+    if count < 0 {
+        let _: () = deadpool_redis::redis::cmd("SET")
+            .arg(&redis_key)
+            .arg(0)
+            .query_async(&mut conn)
+            .await
+            .unwrap_or(());
+    }
+
+    Ok(())
+}
+
 pub async fn load_work_export_data(
     db: &sqlx::PgPool,
     storage: &crate::BlobStorageClient,
@@ -563,10 +592,8 @@ h1, h2, h3, h4, .work-title, .chapter-title {
         }
 
         ch_page.push_str("<div class=\"chapter-content\">\n");
-        let sanitized = ch
-            .content_html
-            .replace("<br>", "<br/>")
-            .replace("<hr>", "<hr/>");
+        let clean_html = crate::content::sanitize_html(&ch.content_html);
+        let sanitized = clean_html.replace("<br>", "<br/>").replace("<hr>", "<hr/>");
         ch_page.push_str(&sanitized);
         ch_page.push_str("\n</div>\n");
 
@@ -587,367 +614,192 @@ h1, h2, h3, h4, .work-title, .chapter-title {
     Ok(buffer.into_inner())
 }
 
-fn strip_html_tags(html: &str) -> String {
-    let mut text = String::new();
-    let mut in_tag = false;
-    for c in html.chars() {
-        if c == '<' {
-            in_tag = true;
-        } else if c == '>' {
-            in_tag = false;
-            text.push(' ');
-        } else if !in_tag {
-            text.push(c);
-        }
-    }
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn escape_pdf_text(text: &str) -> String {
-    let mut escaped = String::new();
+pub fn escape_typst_text(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
-            '(' => escaped.push_str("\\("),
-            ')' => escaped.push_str("\\)"),
             '\\' => escaped.push_str("\\\\"),
-            '\n' | '\r' => escaped.push(' '),
-            _ if c.is_ascii() => escaped.push(c),
-            _ => escaped.push('?'),
+            '[' => escaped.push_str("\\["),
+            ']' => escaped.push_str("\\]"),
+            '#' => escaped.push_str("\\#"),
+            '$' => escaped.push_str("\\$"),
+            '*' => escaped.push_str("\\*"),
+            '_' => escaped.push_str("\\_"),
+            '<' => escaped.push_str("\\<"),
+            '>' => escaped.push_str("\\>"),
+            '@' => escaped.push_str("\\@"),
+            '`' => escaped.push_str("\\`"),
+            _ => escaped.push(c),
         }
     }
     escaped
 }
 
-fn wrap_text(text: &str, max_chars_per_line: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut current_line = String::new();
+pub fn html_to_typst(html: &str) -> String {
+    let mut result = String::with_capacity(html.len());
+    let mut current_tag = String::new();
+    let mut in_tag = false;
+    let mut text_buf = String::new();
 
-    for word in text.split_whitespace() {
-        if current_line.is_empty() {
-            current_line.push_str(word);
-        } else if current_line.len() + 1 + word.len() <= max_chars_per_line {
-            current_line.push(' ');
-            current_line.push_str(word);
+    let flush_text = |buf: &mut String, res: &mut String| {
+        if !buf.is_empty() {
+            res.push_str(&escape_typst_text(buf));
+            buf.clear();
+        }
+    };
+
+    for c in html.chars() {
+        if c == '<' {
+            flush_text(&mut text_buf, &mut result);
+            in_tag = true;
+            current_tag.clear();
+        } else if c == '>' {
+            in_tag = false;
+            let tag = current_tag.trim().to_lowercase();
+            match tag.as_str() {
+                "b" | "strong" => result.push('*'),
+                "/b" | "/strong" => result.push('*'),
+                "i" | "em" => result.push('_'),
+                "/i" | "/em" => result.push('_'),
+                "p" => result.push_str("\n\n"),
+                "/p" => result.push_str("\n\n"),
+                "br" | "br/" | "br /" => result.push_str(" \\\n"),
+                "hr" | "hr/" | "hr /" => {
+                    result.push_str("\n#line(length: 100%, stroke: 0.5pt + luma(180))\n")
+                }
+                "h1" => result.push_str("\n#text(size: 16pt, weight: \"bold\")["),
+                "/h1" => result.push_str("]\n"),
+                "h2" => result.push_str("\n#text(size: 14pt, weight: \"bold\")["),
+                "/h2" => result.push_str("]\n"),
+                "h3" => result.push_str("\n#text(size: 12pt, weight: \"bold\")["),
+                "/h3" => result.push_str("]\n"),
+                "blockquote" => result
+                    .push_str("\n#block(inset: (left: 12pt), stroke: (left: 2pt + luma(160)))["),
+                "/blockquote" => result.push_str("]\n"),
+                _ => {}
+            }
+        } else if in_tag {
+            current_tag.push(c);
         } else {
-            lines.push(current_line);
-            current_line = word.to_string();
+            text_buf.push(c);
         }
     }
-
-    if !current_line.is_empty() {
-        lines.push(current_line);
-    }
-
-    lines
+    flush_text(&mut text_buf, &mut result);
+    result
 }
 
-pub fn build_pdf_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error> {
-    let mut pages: Vec<String> = Vec::new();
+pub fn generate_typst_source(data: &WorkExportData) -> String {
+    let mut doc = String::new();
+    doc.push_str(
+        r#"
+#set page(
+  paper: "a4",
+  margin: (top: 2.5cm, bottom: 2.5cm, left: 2.5cm, right: 2.5cm),
+  header: align(right)[#text(size: 8pt, fill: luma(120))[FF2K DIGITAL EDITION]],
+  footer: align(center)[#context text(size: 8pt, fill: luma(120))[Page #counter(page).display()]],
+)
+#set par(justify: true, leading: 0.75em)
+#set text(size: 10.5pt)
 
-    // 1. Cover / Title Page
-    let mut title_page = String::new();
-    title_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n50 780 Td\n(FF2K DIGITAL EDITION  -  FANFICTION ARCHIVE) Tj\nET\n");
-    title_page.push_str("0.5 w\n0.8 0.8 0.85 RG\n50 772 m 545 772 l S\n");
+"#,
+    );
 
-    title_page.push_str("BT\n/F2 22 Tf\n0.19 0.18 0.51 rg\n50 700 Td\n");
-    title_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&data.title)));
-    title_page.push_str("ET\n");
-
-    title_page.push_str("BT\n/F1 12.5 Tf\n0.3 0.35 0.4 rg\n50 668 Td\n");
-    title_page.push_str(&format!(
-        "(by {}) Tj\n",
-        escape_pdf_text(&data.authors.join(", "))
+    // Title & Authors
+    doc.push_str("#align(center)[\n");
+    doc.push_str("  #v(2cm)\n");
+    doc.push_str(&format!(
+        "  #text(size: 22pt, weight: \"bold\", fill: rgb(\"#1e1b4b\"))[{}]\n",
+        escape_typst_text(&data.title)
     ));
-    title_page.push_str("ET\n");
-
-    let mut meta_y = 620;
-    title_page.push_str(&format!(
-        "BT\n/F1 9.5 Tf\n0.2 0.25 0.3 rg\n50 {} Td\n",
-        meta_y
+    doc.push_str("  #v(0.4cm)\n");
+    doc.push_str(&format!(
+        "  #text(size: 13pt, style: \"italic\", fill: rgb(\"#4b5563\"))[by {}]\n",
+        escape_typst_text(&data.authors.join(", "))
     ));
+    doc.push_str("  #v(1cm)\n");
+    doc.push_str("]\n\n");
+
+    // Metadata card
+    doc.push_str("#rect(width: 100%, fill: rgb(\"#f8fafc\"), stroke: 1pt + rgb(\"#e2e8f0\"), radius: 4pt, inset: 12pt)[\n");
     if !data.fandoms.is_empty() {
-        title_page.push_str(&format!(
-            "(Fandoms: {}) Tj\n0 -16 Td\n",
-            escape_pdf_text(&data.fandoms.join(", "))
+        doc.push_str(&format!(
+            "  *Fandoms:* {} \\\n",
+            escape_typst_text(&data.fandoms.join(", "))
         ));
-        meta_y -= 16;
     }
-    title_page.push_str(&format!(
-        "(Rating: {}   |   Language: {}) Tj\n0 -16 Td\n",
-        escape_pdf_text(&data.rating),
-        escape_pdf_text(&data.language)
+    doc.push_str(&format!(
+        "  *Rating:* {} | *Language:* {} | *Chapters:* {}\n",
+        escape_typst_text(&data.rating),
+        escape_typst_text(&data.language),
+        data.chapters.len()
     ));
-    meta_y -= 16;
-    title_page.push_str(&format!("(Chapters: {}) Tj\n", data.chapters.len()));
-    title_page.push_str("ET\n");
-    meta_y -= 25;
+    doc.push_str("]\n\n");
 
-    title_page.push_str(&format!(
-        "0.5 w\n0.85 0.85 0.9 RG\n50 {} m 545 {} l S\n",
-        meta_y, meta_y
-    ));
-    meta_y -= 22;
+    // Summary
+    if !data.summary.trim().is_empty() {
+        doc.push_str("#v(0.5cm)\n");
+        doc.push_str("#block(width: 100%, fill: rgb(\"#f8fafc\"), stroke: (left: 3pt + rgb(\"#6366f1\")), inset: 12pt, radius: (right: 4pt))[\n");
+        doc.push_str("  #text(weight: \"bold\", size: 11pt, fill: rgb(\"#312e81\"))[Summary] \\\n");
+        doc.push_str(&escape_typst_text(&data.summary));
+        doc.push_str("\n]\n");
+    }
 
-    title_page.push_str(&format!(
-        "BT\n/F2 11 Tf\n0.19 0.18 0.51 rg\n50 {} Td\n(SUMMARY) Tj\nET\n",
-        meta_y
-    ));
-    meta_y -= 18;
-    title_page.push_str(&format!(
-        "BT\n/F1 10 Tf\n0.25 0.25 0.25 rg\n50 {} Td\n",
-        meta_y
-    ));
-    for (idx, line) in wrap_text(&data.summary, 90).iter().enumerate() {
-        if idx > 0 {
-            title_page.push_str("0 -14.5 Td\n");
+    doc.push_str("\n#pagebreak()\n\n");
+
+    // Chapters
+    for (i, ch) in data.chapters.iter().enumerate() {
+        if i > 0 {
+            doc.push_str("\n#pagebreak()\n\n");
         }
-        title_page.push_str(&format!("({}) Tj\n", escape_pdf_text(line)));
-    }
-    title_page.push_str("ET\n");
-
-    title_page.push_str("0.5 w\n0.85 0.85 0.85 RG\n50 52 m 545 52 l S\n");
-    title_page.push_str("BT\n/F1 8.5 Tf\n0.45 0.45 0.45 rg\n200 38 Td\n(Archived & Published on FF2K  -  https://ff2k.com) Tj\nET\n");
-    pages.push(title_page);
-
-    // 2. Chapters
-    for ch in &data.chapters {
-        let mut current_page = String::new();
-
-        current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n50 802 Td\n");
-        current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&data.title)));
-        current_page.push_str("ET\n");
-
-        current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n420 802 Td\n");
-        current_page.push_str(&format!("(Chapter {}) Tj\n", ch.sequence_number));
-        current_page.push_str("ET\n");
-
-        current_page.push_str("0.5 w\n0.8 0.8 0.8 RG\n50 792 m 545 792 l S\n");
-
-        current_page.push_str("BT\n/F2 9.5 Tf\n0.39 0.4 0.95 rg\n50 755 Td\n");
-        current_page.push_str(&format!("(CHAPTER {}) Tj\n", ch.sequence_number));
-        current_page.push_str("ET\n");
-
-        current_page.push_str("BT\n/F2 16.5 Tf\n0.1 0.1 0.15 rg\n50 732 Td\n");
-        current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&ch.title)));
-        current_page.push_str("ET\n");
-
-        current_page.push_str("0.75 w\n0.8 0.8 0.85 RG\n50 718 m 545 718 l S\n");
-        let mut current_y = 690;
+        doc.push_str(&format!(
+            "#align(center)[\n  #text(size: 10pt, weight: \"bold\", fill: rgb(\"#6366f1\"))[CHAPTER {}] \\\n  #text(size: 18pt, weight: \"bold\", fill: rgb(\"#0f172a\"))[{}]\n]\n#v(0.6cm)\n\n",
+            ch.sequence_number,
+            escape_typst_text(&ch.title)
+        ));
 
         if let Some(ref note) = ch.authors_note_before {
             if !note.trim().is_empty() {
-                current_page.push_str(&format!(
-                    "BT\n/F2 9.5 Tf\n0.25 0.25 0.3 rg\n50 {} Td\n(Author's Note:) Tj\nET\n",
-                    current_y
-                ));
-                current_y -= 14;
-                current_page.push_str(&format!(
-                    "BT\n/F3 9.5 Tf\n0.3 0.3 0.35 rg\n50 {} Td\n",
-                    current_y
-                ));
-                for (idx, line) in wrap_text(note, 90).iter().enumerate() {
-                    if idx > 0 {
-                        current_page.push_str("0 -13.5 Td\n");
-                    }
-                    current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(line)));
-                    current_y -= 13;
-                }
-                current_page.push_str("ET\n");
-                current_y -= 15;
+                doc.push_str("#block(width: 100%, fill: rgb(\"#f8fafc\"), stroke: (left: 3pt + rgb(\"#6366f1\")), inset: 10pt, radius: (right: 4pt))[\n");
+                doc.push_str("  #text(style: \"italic\")[*Author's Note:* ");
+                doc.push_str(&escape_typst_text(note));
+                doc.push_str("]\n]\n#v(0.4cm)\n\n");
             }
         }
 
-        let raw_text = strip_html_tags(&ch.content_html);
-        let paragraphs: Vec<&str> = raw_text.split("\n\n").collect();
-
-        for para in paragraphs {
-            let lines = wrap_text(para, 92);
-            if lines.is_empty() {
-                continue;
-            }
-
-            if current_y < 85 {
-                pages.push(current_page);
-                current_page = String::new();
-                current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n50 802 Td\n");
-                current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&data.title)));
-                current_page.push_str("ET\n");
-                current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n420 802 Td\n");
-                current_page.push_str(&format!("(Chapter {}) Tj\n", ch.sequence_number));
-                current_page.push_str("ET\n");
-                current_page.push_str("0.5 w\n0.8 0.8 0.8 RG\n50 792 m 545 792 l S\n");
-                current_y = 760;
-            }
-
-            current_page.push_str(&format!(
-                "BT\n/F1 10.5 Tf\n0.1 0.1 0.1 rg\n50 {} Td\n",
-                current_y
-            ));
-            for (idx, line) in lines.iter().enumerate() {
-                if idx > 0 {
-                    current_page.push_str("0 -14.5 Td\n");
-                }
-                current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(line)));
-                current_y -= 14;
-
-                if current_y < 85 && idx + 1 < lines.len() {
-                    current_page.push_str("ET\n");
-                    pages.push(current_page);
-                    current_page = String::new();
-                    current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n50 802 Td\n");
-                    current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&data.title)));
-                    current_page.push_str("ET\n");
-                    current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n420 802 Td\n");
-                    current_page.push_str(&format!("(Chapter {}) Tj\n", ch.sequence_number));
-                    current_page.push_str("ET\n");
-                    current_page.push_str("0.5 w\n0.8 0.8 0.8 RG\n50 792 m 545 792 l S\n");
-                    current_y = 760;
-                    current_page.push_str(&format!(
-                        "BT\n/F1 10.5 Tf\n0.1 0.1 0.1 rg\n50 {} Td\n",
-                        current_y
-                    ));
-                }
-            }
-            current_page.push_str("ET\n");
-            current_y -= 8;
-        }
+        let clean_html = crate::content::sanitize_html(&ch.content_html);
+        let typst_body = html_to_typst(&clean_html);
+        doc.push_str(&typst_body);
+        doc.push_str("\n\n");
 
         if let Some(ref note) = ch.authors_note_after {
             if !note.trim().is_empty() {
-                if current_y < 120 {
-                    pages.push(current_page);
-                    current_page = String::new();
-                    current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n50 802 Td\n");
-                    current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(&data.title)));
-                    current_page.push_str("ET\n");
-                    current_page.push_str("BT\n/F3 8.5 Tf\n0.4 0.4 0.4 rg\n420 802 Td\n");
-                    current_page.push_str(&format!("(Chapter {}) Tj\n", ch.sequence_number));
-                    current_page.push_str("ET\n");
-                    current_page.push_str("0.5 w\n0.8 0.8 0.8 RG\n50 792 m 545 792 l S\n");
-                    current_y = 760;
-                }
-                current_page.push_str(&format!(
-                    "BT\n/F2 9.5 Tf\n0.25 0.25 0.3 rg\n50 {} Td\n(End Note:) Tj\nET\n",
-                    current_y
-                ));
-                current_y -= 14;
-                current_page.push_str(&format!(
-                    "BT\n/F3 9.5 Tf\n0.3 0.3 0.35 rg\n50 {} Td\n",
-                    current_y
-                ));
-                for (idx, line) in wrap_text(note, 90).iter().enumerate() {
-                    if idx > 0 {
-                        current_page.push_str("0 -13.5 Td\n");
-                    }
-                    current_page.push_str(&format!("({}) Tj\n", escape_pdf_text(line)));
-                }
-                current_page.push_str("ET\n");
+                doc.push_str("\n#v(0.4cm)\n");
+                doc.push_str("#block(width: 100%, fill: rgb(\"#f8fafc\"), stroke: (left: 3pt + rgb(\"#6366f1\")), inset: 10pt, radius: (right: 4pt))[\n");
+                doc.push_str("  #text(style: \"italic\")[*End Note:* ");
+                doc.push_str(&escape_typst_text(note));
+                doc.push_str("]\n]\n\n");
             }
         }
-
-        if !current_page.is_empty() {
-            pages.push(current_page);
-        }
     }
 
-    if pages.is_empty() {
-        pages.push("BT\n/F1 12 Tf\n50 750 Td\n(No content available) Tj\nET\n".to_string());
-    }
+    doc
+}
 
-    let total_pages = pages.len();
-    for (i, stream_content) in pages.iter_mut().enumerate() {
-        if i > 0 {
-            stream_content.push_str("0.5 w\n0.85 0.85 0.85 RG\n50 52 m 545 52 l S\n");
-            stream_content.push_str(&format!(
-                "BT\n/F1 8.5 Tf\n0.45 0.45 0.45 rg\n265 38 Td\n(Page {} of {}) Tj\nET\n",
-                i + 1,
-                total_pages
-            ));
-        }
-    }
-    // Assemble PDF objects
-    let mut pdf = Vec::new();
-    pdf.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+pub fn build_pdf_buffer(data: &WorkExportData) -> Result<Vec<u8>, anyhow::Error> {
+    let typst_src = generate_typst_source(data);
 
-    let mut offsets = Vec::new();
+    let template = typst_as_lib::TypstEngine::builder()
+        .main_file(typst_src)
+        .search_fonts_with(typst_as_lib::typst_kit_options::TypstKitFontOptions::default())
+        .build();
 
-    // 1 0 obj: Catalog
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    let doc = template
+        .compile()
+        .output
+        .map_err(|e| anyhow::anyhow!("Typst compilation error: {:?}", e))?;
 
-    // 2 0 obj: Pages
-    let total_pages = pages.len();
-    let mut kids = String::new();
-    for i in 0..total_pages {
-        let page_obj_num = 6 + i * 2;
-        kids.push_str(&format!("{} 0 R ", page_obj_num));
-    }
-
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(
-        format!(
-            "2 0 obj\n<< /Type /Pages /Kids [{}] /Count {} >>\nendobj\n",
-            kids.trim(),
-            total_pages
-        )
-        .as_bytes(),
-    );
-
-    // 3, 4, 5: Fonts
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n",
-    );
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(
-        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n",
-    );
-    offsets.push(pdf.len());
-    pdf.extend_from_slice(
-        b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>\nendobj\n",
-    );
-
-    for (i, stream_content) in pages.iter().enumerate() {
-        let page_obj_num = 6 + i * 2;
-        let content_obj_num = page_obj_num + 1;
-
-        offsets.push(pdf.len());
-        pdf.extend_from_slice(
-            format!(
-                "{} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Contents {} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> >>\nendobj\n",
-                page_obj_num, content_obj_num
-            )
-            .as_bytes(),
-        );
-
-        offsets.push(pdf.len());
-        let stream_bytes = stream_content.as_bytes();
-        pdf.extend_from_slice(
-            format!(
-                "{} 0 obj\n<< /Length {} >>\nstream\n",
-                content_obj_num,
-                stream_bytes.len()
-            )
-            .as_bytes(),
-        );
-        pdf.extend_from_slice(stream_bytes);
-        pdf.extend_from_slice(b"\nendstream\nendobj\n");
-    }
-
-    let xref_offset = pdf.len();
-    let total_objects = offsets.len() + 1;
-    pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", total_objects).as_bytes());
-    for offset in offsets {
-        pdf.extend_from_slice(format!("{:010} 00000 n \n", offset).as_bytes());
-    }
-
-    pdf.extend_from_slice(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
-            total_objects, xref_offset
-        )
-        .as_bytes(),
-    );
+    let pdf = typst_pdf::pdf(&doc, &typst_pdf::PdfOptions::default())
+        .map_err(|e| anyhow::anyhow!("Typst PDF generation error: {:?}", e))?;
 
     Ok(pdf)
 }
@@ -991,7 +843,9 @@ mod tests {
 
         let pdf = build_pdf_buffer(&work).expect("PDF build failed");
         assert!(!pdf.is_empty());
-        assert!(pdf.starts_with(b"%PDF-1.4"));
-        assert!(pdf.ends_with(b"%%EOF\n"));
+        assert!(pdf.starts_with(b"%PDF-"));
+        // Verify font embedding
+        let pdf_str = String::from_utf8_lossy(&pdf);
+        assert!(pdf_str.contains("/Type /Font") || pdf_str.contains("/Font"));
     }
 }

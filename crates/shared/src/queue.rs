@@ -4,6 +4,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub const REDIS_JOB_QUEUE: &str = "ff2k:jobs:queue";
+pub const REDIS_EXPORT_JOB_QUEUE: &str = "ff2k:jobs:export_queue";
+pub const REDIS_DELAYED_JOB_QUEUE: &str = "ff2k:jobs:delayed_zset";
+
+#[inline]
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload")]
@@ -19,9 +26,17 @@ pub enum BackgroundJob {
     },
     CompileEpub {
         work_id: Uuid,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        retry_count: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        requesting_user_id: Option<Uuid>,
     },
     CompilePdf {
         work_id: Uuid,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        retry_count: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        requesting_user_id: Option<Uuid>,
     },
     CheckAbandonedWorks,
     FlushViews,
@@ -39,6 +54,13 @@ impl JobDispatcher {
     }
 
     pub async fn dispatch(&self, job: BackgroundJob) -> Result<(), AppError> {
+        let queue_name = match &job {
+            BackgroundJob::CompileEpub { .. } | BackgroundJob::CompilePdf { .. } => {
+                REDIS_EXPORT_JOB_QUEUE
+            }
+            _ => REDIS_JOB_QUEUE,
+        };
+
         let serialized = serde_json::to_string(&job)
             .map_err(|e| AppError::InternalServerError(e.to_string()))?;
 
@@ -49,7 +71,7 @@ impl JobDispatcher {
             .map_err(|e| AppError::InternalServerError(e.to_string()))?;
 
         let _: () = conn
-            .rpush(REDIS_JOB_QUEUE, serialized)
+            .rpush(queue_name, serialized)
             .await
             .map_err(AppError::RedisError)?;
 
@@ -76,8 +98,16 @@ mod tests {
                 chapter_title: "Chapter 1: The Beginning".to_string(),
                 chapter_sequence: 1,
             },
-            BackgroundJob::CompileEpub { work_id },
-            BackgroundJob::CompilePdf { work_id },
+            BackgroundJob::CompileEpub {
+                work_id,
+                retry_count: 0,
+                requesting_user_id: None,
+            },
+            BackgroundJob::CompilePdf {
+                work_id,
+                retry_count: 0,
+                requesting_user_id: None,
+            },
             BackgroundJob::CheckAbandonedWorks,
             BackgroundJob::FlushViews,
             BackgroundJob::CalculateBayesianScores,
@@ -98,7 +128,11 @@ mod tests {
         assert_eq!(json, r#"{"type":"CheckAbandonedWorks"}"#);
 
         let work_id = Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
-        let job = BackgroundJob::CompilePdf { work_id };
+        let job = BackgroundJob::CompilePdf {
+            work_id,
+            retry_count: 0,
+            requesting_user_id: None,
+        };
         let json = serde_json::to_string(&job).unwrap();
         assert_eq!(
             json,

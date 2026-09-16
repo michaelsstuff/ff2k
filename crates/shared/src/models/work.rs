@@ -176,6 +176,20 @@ impl std::str::FromStr for WorkSortOrder {
     }
 }
 
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, utoipa::ToSchema, Default,
+)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "work_export_status", rename_all = "snake_case")]
+pub enum WorkExportState {
+    #[default]
+    Uncompiled,
+    Processing,
+    Ready,
+    Failed,
+    Stale,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct Work {
     pub id: Uuid,
@@ -195,6 +209,10 @@ pub struct Work {
     pub is_locked: bool,
     pub cover_image_url: Option<String>,
     pub minhash_signature: Option<String>,
+    #[sqlx(default)]
+    pub export_status: WorkExportState,
+    #[sqlx(default)]
+    pub export_failure_reason: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

@@ -48,3 +48,5 @@ reqwest = { version = "0.12", features = ["json"] }
 jsonwebtoken = "9.3"
 hex = "0.4"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
+typst-as-lib = { version = "0.16", features = ["typst-kit-fonts", "typst-kit-embed-fonts"] }
+typst-pdf = "0.15"

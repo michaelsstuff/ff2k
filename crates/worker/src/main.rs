@@ -8,6 +8,28 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 3 {
+        let mode = &args[1];
+        if mode == "--compile-pdf" || mode == "--compile-epub" {
+            let work_id: uuid::Uuid = args[2].parse()?;
+            let config = AppConfig::load_from_env()?;
+            let db = PgPoolOptions::new()
+                .max_connections(2)
+                .acquire_timeout(Duration::from_secs(5))
+                .connect(&config.database_url)
+                .await?;
+            let storage = BlobStorageClient::new(&config).await;
+
+            if mode == "--compile-pdf" {
+                handlers::export::handle_compile_pdf(&db, &storage, work_id).await?;
+            } else {
+                handlers::export::handle_compile_epub(&db, &storage, work_id).await?;
+            }
+            return Ok(());
+        }
+    }
+
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -34,8 +56,9 @@ async fn main() -> anyhow::Result<()> {
     let storage = BlobStorageClient::new(&config).await;
 
     tracing::info!(
-        "Worker successfully connected to Redis and PostgreSQL. Listening on queue '{}'...",
-        REDIS_JOB_QUEUE
+        "Worker successfully connected to Redis and PostgreSQL. Listening on queues '{}' and '{}'...",
+        REDIS_JOB_QUEUE,
+        shared::queue::REDIS_EXPORT_JOB_QUEUE
     );
 
     let mut shutdown_signal = tokio::spawn(wait_for_shutdown());
@@ -90,13 +113,43 @@ async fn poll_and_execute_job(
         }
     };
 
-    // Pop next job from Redis queue
-    let job_payload: Option<String> = conn.lpop(REDIS_JOB_QUEUE, None).await?;
+    // 1. Check delayed queue for retry jobs whose scheduled time has passed
+    let now_ts = chrono::Utc::now().timestamp();
+    let delayed_jobs: Vec<String> = deadpool_redis::redis::cmd("ZRANGEBYSCORE")
+        .arg(shared::queue::REDIS_DELAYED_JOB_QUEUE)
+        .arg("-inf")
+        .arg(now_ts)
+        .arg("LIMIT")
+        .arg(0)
+        .arg(1)
+        .query_async(&mut conn)
+        .await
+        .unwrap_or_default();
+
+    let job_payload = if let Some(p) = delayed_jobs.into_iter().next() {
+        let _: () = deadpool_redis::redis::cmd("ZREM")
+            .arg(shared::queue::REDIS_DELAYED_JOB_QUEUE)
+            .arg(&p)
+            .query_async(&mut conn)
+            .await
+            .unwrap_or(());
+        Some(p)
+    } else {
+        // 2. Check main job queue
+        let main_payload: Option<String> = conn.lpop(REDIS_JOB_QUEUE, None).await?;
+        if main_payload.is_some() {
+            main_payload
+        } else {
+            // 3. Check dedicated export job queue
+            conn.lpop(shared::queue::REDIS_EXPORT_JOB_QUEUE, None)
+                .await?
+        }
+    };
 
     let job_payload = match job_payload {
         Some(p) => p,
         None => {
-            // Queue is empty, sleep for a short duration
+            // All queues are empty, sleep briefly
             tokio::time::sleep(Duration::from_millis(500)).await;
             return Ok(());
         }
@@ -136,11 +189,45 @@ async fn poll_and_execute_job(
             )
             .await?;
         }
-        BackgroundJob::CompileEpub { work_id } => {
-            handlers::export::handle_compile_epub(db, storage, work_id).await?;
+        BackgroundJob::CompileEpub {
+            work_id,
+            retry_count,
+            requesting_user_id,
+        } => {
+            execute_isolated_export(
+                db,
+                redis_pool,
+                "--compile-epub",
+                work_id,
+                retry_count,
+                requesting_user_id,
+                BackgroundJob::CompileEpub {
+                    work_id,
+                    retry_count,
+                    requesting_user_id,
+                },
+            )
+            .await?;
         }
-        BackgroundJob::CompilePdf { work_id } => {
-            handlers::export::handle_compile_pdf(db, storage, work_id).await?;
+        BackgroundJob::CompilePdf {
+            work_id,
+            retry_count,
+            requesting_user_id,
+        } => {
+            execute_isolated_export(
+                db,
+                redis_pool,
+                "--compile-pdf",
+                work_id,
+                retry_count,
+                requesting_user_id,
+                BackgroundJob::CompilePdf {
+                    work_id,
+                    retry_count,
+                    requesting_user_id,
+                },
+            )
+            .await?;
         }
         BackgroundJob::CheckAbandonedWorks => {
             handlers::abandonment::handle_check_abandoned_works(db).await?;
@@ -151,6 +238,161 @@ async fn poll_and_execute_job(
         BackgroundJob::CalculateBayesianScores => {
             handlers::scoring::handle_calculate_bayesian_scores(db, redis_pool).await?;
         }
+    }
+
+    Ok(())
+}
+
+async fn execute_isolated_export(
+    db: &sqlx::PgPool,
+    redis_pool: &deadpool_redis::Pool,
+    mode_flag: &str,
+    work_id: uuid::Uuid,
+    retry_count: u32,
+    requesting_user_id: Option<uuid::Uuid>,
+    job: BackgroundJob,
+) -> Result<(), anyhow::Error> {
+    let current_exe = std::env::current_exe()?;
+    let mut child = tokio::process::Command::new(current_exe)
+        .arg(mode_flag)
+        .arg(work_id.to_string())
+        .kill_on_drop(true)
+        .spawn()?;
+
+    let timeout_duration = Duration::from_secs(30);
+    match tokio::time::timeout(timeout_duration, child.wait()).await {
+        Ok(Ok(status)) if status.success() => {
+            tracing::info!("Isolated export succeeded for work {}", work_id);
+            let _ = sqlx::query(
+                "UPDATE works SET export_status = 'ready', export_failure_reason = NULL WHERE id = $1",
+            )
+            .bind(work_id)
+            .execute(db)
+            .await;
+        }
+        Ok(Ok(status)) => {
+            let reason = format!(
+                "Export process exited with non-zero status {:?}",
+                status.code()
+            );
+            tracing::warn!("{} for work {}", reason, work_id);
+            handle_compilation_failure(
+                db,
+                redis_pool,
+                work_id,
+                &reason,
+                retry_count,
+                requesting_user_id,
+                job,
+            )
+            .await?;
+        }
+        Ok(Err(e)) => {
+            let reason = format!("Export process execution error: {}", e);
+            tracing::error!("{} for work {}", reason, work_id);
+            handle_compilation_failure(
+                db,
+                redis_pool,
+                work_id,
+                &reason,
+                retry_count,
+                requesting_user_id,
+                job,
+            )
+            .await?;
+        }
+        Err(_) => {
+            let reason = "Export compilation exceeded 30 seconds (TimeoutExceeded)".to_string();
+            tracing::warn!("{} for work {}, killing child process", reason, work_id);
+            let _ = child.kill().await;
+            handle_compilation_failure(
+                db,
+                redis_pool,
+                work_id,
+                &reason,
+                retry_count,
+                requesting_user_id,
+                job,
+            )
+            .await?;
+        }
+    }
+
+    Ok(())
+}
+
+async fn handle_compilation_failure(
+    db: &sqlx::PgPool,
+    redis_pool: &deadpool_redis::Pool,
+    work_id: uuid::Uuid,
+    reason: &str,
+    retry_count: u32,
+    requesting_user_id: Option<uuid::Uuid>,
+    job: BackgroundJob,
+) -> Result<(), anyhow::Error> {
+    let next_retry = retry_count + 1;
+    if next_retry >= 3 {
+        tracing::error!(
+            "Export compilation permanently failed for work {} after {} attempts: {}",
+            work_id,
+            next_retry,
+            reason
+        );
+        let _ = sqlx::query(
+            "UPDATE works SET export_status = 'failed', export_failure_reason = $1 WHERE id = $2",
+        )
+        .bind(reason)
+        .bind(work_id)
+        .execute(db)
+        .await;
+
+        if let Some(user_id) = requesting_user_id {
+            let _ = shared::export::decrement_export_quota(redis_pool, user_id).await;
+            tracing::info!(
+                "Refunded export quota to user {} due to failed work {}",
+                user_id,
+                work_id
+            );
+        }
+    } else {
+        let next_job = match job {
+            BackgroundJob::CompilePdf {
+                work_id,
+                requesting_user_id,
+                ..
+            } => BackgroundJob::CompilePdf {
+                work_id,
+                retry_count: next_retry,
+                requesting_user_id,
+            },
+            BackgroundJob::CompileEpub {
+                work_id,
+                requesting_user_id,
+                ..
+            } => BackgroundJob::CompileEpub {
+                work_id,
+                retry_count: next_retry,
+                requesting_user_id,
+            },
+            other => other,
+        };
+
+        let serialized = serde_json::to_string(&next_job)?;
+        let retry_at = chrono::Utc::now().timestamp() + 120; // 2-minute delay
+
+        let mut conn = redis_pool.get().await?;
+        let _: () = deadpool_redis::redis::cmd("ZADD")
+            .arg(shared::queue::REDIS_DELAYED_JOB_QUEUE)
+            .arg(retry_at)
+            .arg(serialized)
+            .query_async(&mut conn)
+            .await?;
+
+        tracing::info!(
+            "Rescheduled export job for work {} in delayed queue (attempt {}/3, retry in 120s)",
+            work_id,
+            next_retry
+        );
     }
 
     Ok(())

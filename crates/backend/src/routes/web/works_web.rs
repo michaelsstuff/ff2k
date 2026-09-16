@@ -335,6 +335,7 @@ pub async fn download_epub_web(
     }
 
     match shared::services::export_service::request_export(
+        state.db(),
         state.storage(),
         state.redis(),
         state.dispatcher(),
@@ -393,6 +394,7 @@ pub async fn download_pdf_web(
     }
 
     match shared::services::export_service::request_export(
+        state.db(),
         state.storage(),
         state.redis(),
         state.dispatcher(),

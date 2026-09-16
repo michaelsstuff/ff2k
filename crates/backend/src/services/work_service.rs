@@ -393,6 +393,12 @@ pub async fn update_work(
     }
 
     let _ = state.storage().delete_work_exports(work_id).await;
+    let _ = sqlx::query(
+        "UPDATE works SET export_status = 'stale', export_failure_reason = NULL WHERE id = $1 AND export_status = 'failed'",
+    )
+    .bind(work_id)
+    .execute(state.db())
+    .await;
 
     Ok(work)
 }
@@ -533,6 +539,12 @@ pub async fn create_chapter(
     }
 
     let _ = state.storage().delete_work_exports(work_id).await;
+    let _ = sqlx::query(
+        "UPDATE works SET export_status = 'stale', export_failure_reason = NULL WHERE id = $1 AND export_status = 'failed'",
+    )
+    .bind(work_id)
+    .execute(state.db())
+    .await;
 
     Ok(ChapterDetailsResponse {
         id: chapter.id,
@@ -707,6 +719,12 @@ pub async fn update_chapter(
     }
 
     let _ = state.storage().delete_work_exports(work_id).await;
+    let _ = sqlx::query(
+        "UPDATE works SET export_status = 'stale', export_failure_reason = NULL WHERE id = $1 AND export_status = 'failed'",
+    )
+    .bind(work_id)
+    .execute(state.db())
+    .await;
 
     Ok(ChapterDetailsResponse {
         id: updated_chapter.id,
@@ -776,6 +794,12 @@ pub async fn delete_chapter(
     tx.commit().await.map_err(AppError::DatabaseError)?;
 
     let _ = state.storage().delete_work_exports(work_id).await;
+    let _ = sqlx::query(
+        "UPDATE works SET export_status = 'stale', export_failure_reason = NULL WHERE id = $1 AND export_status = 'failed'",
+    )
+    .bind(work_id)
+    .execute(state.db())
+    .await;
 
     Ok(())
 }
