@@ -347,7 +347,8 @@ async fn handle_compilation_failure(
         .await;
 
         if let Some(user_id) = requesting_user_id {
-            let _ = shared::export::decrement_export_quota(redis_pool, user_id).await;
+            let _ =
+                shared::services::export_service::decrement_export_quota(redis_pool, user_id).await;
             tracing::info!(
                 "Refunded export quota to user {} due to failed work {}",
                 user_id,

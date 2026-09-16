@@ -801,6 +801,7 @@ dependencies = [
  "utoipa-swagger-ui",
  "uuid",
  "validator",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -1711,6 +1712,25 @@ checksum = "5a23add41df1562121a9393cb065eab5146a1242410f23a644851e90cfd669d2"
 dependencies = [
  "parking",
  "pin-project-lite",
+]
+
+[[package]]
+name = "export-engine"
+version = "0.1.0-alpha.28"
+dependencies = [
+ "ammonia",
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+ "shared",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "typst-as-lib",
+ "typst-pdf",
+ "uuid",
+ "zip",
 ]
 
 [[package]]
@@ -4589,12 +4609,10 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
- "typst-as-lib",
- "typst-pdf",
  "utoipa",
  "uuid",
  "validator",
- "zip",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -5163,9 +5181,9 @@ dependencies = [
 
 [[package]]
 name = "thin-vec"
-version = "0.2.19"
+version = "0.2.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79def32ffcd477db1ff26f76dab9e3a91f0bd42a85ca96577089b24623056f9d"
+checksum = "4568d7e143ec86d2021c338bae2afa88699e84b8e0af523626654fe6f03a1748"
 
 [[package]]
 name = "thiserror"
@@ -6673,6 +6691,7 @@ dependencies = [
  "chrono",
  "deadpool-redis",
  "dotenvy",
+ "export-engine",
  "redis",
  "reqwest",
  "serde",
@@ -6684,7 +6703,82 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
- "zip",
+ "workspace-hack",
+]
+
+[[package]]
+name = "workspace-hack"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bitflags",
+ "bumpalo",
+ "cc",
+ "chrono",
+ "crc32fast",
+ "crossbeam-utils",
+ "digest 0.10.7",
+ "digest 0.11.3",
+ "either",
+ "fastrand",
+ "flate2",
+ "form_urlencoded",
+ "futures-channel",
+ "futures-core",
+ "futures-sink",
+ "futures-util",
+ "generic-array",
+ "hashbrown 0.17.1",
+ "hyper-util",
+ "icu_collections",
+ "icu_locale_core",
+ "icu_normalizer",
+ "icu_properties",
+ "icu_provider",
+ "idna",
+ "indexmap",
+ "litemap",
+ "log",
+ "mime_guess",
+ "num-traits",
+ "phf",
+ "phf_shared",
+ "potential_utf",
+ "rand",
+ "rand_chacha",
+ "regex",
+ "regex-automata",
+ "regex-syntax",
+ "ring",
+ "serde_core",
+ "sha2 0.10.9",
+ "simd-adler32",
+ "slab",
+ "smallvec",
+ "spin 0.9.9",
+ "sqlx-core",
+ "sqlx-postgres",
+ "stable_deref_trait",
+ "subtle",
+ "syn 3.0.5",
+ "sync_wrapper",
+ "time",
+ "tinystr",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing-core",
+ "typenum",
+ "unic-langid-impl",
+ "url",
+ "uuid",
+ "writeable",
+ "yoke",
+ "zerocopy",
+ "zerofrom",
+ "zeroize",
+ "zerotrie",
+ "zerovec",
 ]
 
 [[package]]

@@ -1,5 +1,4 @@
 use crate::{
-    export::check_and_increment_export_quota,
     queue::{BackgroundJob, JobDispatcher},
     storage::BlobStorageClient,
     AppError, AppResult,
@@ -56,6 +55,69 @@ pub type ExportResult = ExportStatus;
 pub struct WorkExportStatus {
     pub epub_available: bool,
     pub pdf_available: bool,
+}
+
+pub const DAILY_EXPORT_GENERATION_QUOTA: i64 = 10;
+
+pub async fn check_and_increment_export_quota(
+    redis_pool: &RedisPool,
+    user_id: Uuid,
+) -> Result<(), AppError> {
+    let today = chrono::Utc::now().format("%Y%m%d").to_string();
+    let redis_key = format!("quota:export:{}:{}", user_id, today);
+
+    let mut conn = redis_pool
+        .get()
+        .await
+        .map_err(|e| AppError::InternalServerError(format!("Redis connection error: {}", e)))?;
+
+    let count: i64 = deadpool_redis::redis::cmd("INCR")
+        .arg(&redis_key)
+        .query_async(&mut conn)
+        .await
+        .map_err(AppError::RedisError)?;
+
+    if count == 1 {
+        let _: () = deadpool_redis::redis::cmd("EXPIRE")
+            .arg(&redis_key)
+            .arg(86400)
+            .query_async(&mut conn)
+            .await
+            .unwrap_or(());
+    }
+
+    if count > DAILY_EXPORT_GENERATION_QUOTA {
+        return Err(AppError::RateLimitExceeded);
+    }
+
+    Ok(())
+}
+
+pub async fn decrement_export_quota(redis_pool: &RedisPool, user_id: Uuid) -> Result<(), AppError> {
+    let today = chrono::Utc::now().format("%Y%m%d").to_string();
+    let redis_key = format!("quota:export:{}:{}", user_id, today);
+
+    let mut conn = redis_pool
+        .get()
+        .await
+        .map_err(|e| AppError::InternalServerError(format!("Redis connection error: {}", e)))?;
+
+    let count: i64 = deadpool_redis::redis::cmd("DECR")
+        .arg(&redis_key)
+        .query_async(&mut conn)
+        .await
+        .unwrap_or(0);
+
+    if count < 0 {
+        let _: () = deadpool_redis::redis::cmd("SET")
+            .arg(&redis_key)
+            .arg(0)
+            .query_async(&mut conn)
+            .await
+            .unwrap_or(());
+    }
+
+    Ok(())
 }
 
 /// Checks whether exports exist for a work.

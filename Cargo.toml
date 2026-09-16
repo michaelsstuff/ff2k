@@ -4,6 +4,8 @@ members = [
     "crates/shared",
     "crates/backend",
     "crates/worker",
+    "crates/export-engine",
+    "crates/workspace-hack",
 ]
 
 [workspace.package]

@@ -24,73 +24,9 @@ pub struct ChapterExportData {
     pub content_html: String,
 }
 
-pub const DAILY_EXPORT_GENERATION_QUOTA: i64 = 10;
-
-pub async fn check_and_increment_export_quota(
-    redis_pool: &deadpool_redis::Pool,
-    user_id: Uuid,
-) -> Result<(), crate::AppError> {
-    let today = chrono::Utc::now().format("%Y%m%d").to_string();
-    let redis_key = format!("quota:export:{}:{}", user_id, today);
-
-    let mut conn = redis_pool.get().await.map_err(|e| {
-        crate::AppError::InternalServerError(format!("Redis connection error: {}", e))
-    })?;
-
-    let count: i64 = deadpool_redis::redis::cmd("INCR")
-        .arg(&redis_key)
-        .query_async(&mut conn)
-        .await
-        .map_err(crate::AppError::RedisError)?;
-
-    if count == 1 {
-        let _: () = deadpool_redis::redis::cmd("EXPIRE")
-            .arg(&redis_key)
-            .arg(86400)
-            .query_async(&mut conn)
-            .await
-            .unwrap_or(());
-    }
-
-    if count > DAILY_EXPORT_GENERATION_QUOTA {
-        return Err(crate::AppError::RateLimitExceeded);
-    }
-
-    Ok(())
-}
-
-pub async fn decrement_export_quota(
-    redis_pool: &deadpool_redis::Pool,
-    user_id: Uuid,
-) -> Result<(), crate::AppError> {
-    let today = chrono::Utc::now().format("%Y%m%d").to_string();
-    let redis_key = format!("quota:export:{}:{}", user_id, today);
-
-    let mut conn = redis_pool.get().await.map_err(|e| {
-        crate::AppError::InternalServerError(format!("Redis connection error: {}", e))
-    })?;
-
-    let count: i64 = deadpool_redis::redis::cmd("DECR")
-        .arg(&redis_key)
-        .query_async(&mut conn)
-        .await
-        .unwrap_or(0);
-
-    if count < 0 {
-        let _: () = deadpool_redis::redis::cmd("SET")
-            .arg(&redis_key)
-            .arg(0)
-            .query_async(&mut conn)
-            .await
-            .unwrap_or(());
-    }
-
-    Ok(())
-}
-
 pub async fn load_work_export_data(
     db: &sqlx::PgPool,
-    storage: &crate::BlobStorageClient,
+    storage: &shared::BlobStorageClient,
     work_id: Uuid,
 ) -> Result<Option<WorkExportData>, anyhow::Error> {
     use sqlx::Row;
@@ -205,7 +141,7 @@ pub async fn load_work_export_data(
 
 pub async fn handle_compile_epub(
     db: &sqlx::PgPool,
-    storage: &crate::BlobStorageClient,
+    storage: &shared::BlobStorageClient,
     work_id: Uuid,
 ) -> Result<(), anyhow::Error> {
     tracing::info!("Compiling EPUB export container for work {}", work_id);
@@ -232,7 +168,7 @@ pub async fn handle_compile_epub(
 
 pub async fn handle_compile_pdf(
     db: &sqlx::PgPool,
-    storage: &crate::BlobStorageClient,
+    storage: &shared::BlobStorageClient,
     work_id: Uuid,
 ) -> Result<(), anyhow::Error> {
     tracing::info!("Compiling PDF export container for work {}", work_id);
@@ -592,7 +528,7 @@ h1, h2, h3, h4, .work-title, .chapter-title {
         }
 
         ch_page.push_str("<div class=\"chapter-content\">\n");
-        let clean_html = crate::content::sanitize_html(&ch.content_html);
+        let clean_html = shared::content::sanitize_html(&ch.content_html);
         let sanitized = clean_html.replace("<br>", "<br/>").replace("<hr>", "<hr/>");
         ch_page.push_str(&sanitized);
         ch_page.push_str("\n</div>\n");
@@ -766,7 +702,7 @@ pub fn generate_typst_source(data: &WorkExportData) -> String {
             }
         }
 
-        let clean_html = crate::content::sanitize_html(&ch.content_html);
+        let clean_html = shared::content::sanitize_html(&ch.content_html);
         let typst_body = html_to_typst(&clean_html);
         doc.push_str(&typst_body);
         doc.push_str("\n\n");

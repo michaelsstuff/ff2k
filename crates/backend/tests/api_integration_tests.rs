@@ -818,31 +818,6 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
     .await
     .unwrap();
 
-    // 3. Test EPUB build data
-    let work_export_data = shared::export::WorkExportData {
-        id: work_id,
-        title: "Galactic Quest".to_string(),
-        summary: "A space adventure.".to_string(),
-        rating: "general".to_string(),
-        language: "en".to_string(),
-        authors: vec!["Test Author".to_string()],
-        fandoms: vec!["Sci-Fi".to_string()],
-        chapters: vec![shared::export::ChapterExportData {
-            sequence_number: 1,
-            title: "Hyperspace".to_string(),
-            authors_note_before: None,
-            authors_note_after: None,
-            content_html: "<p>The hyperdrive engaged, sending the ship into the unknown.</p>"
-                .to_string(),
-        }],
-    };
-
-    let epub_bytes = shared::export::build_epub_buffer(&work_export_data).unwrap();
-    assert_eq!(&epub_bytes[0..4], b"PK\x03\x04");
-
-    let pdf_bytes = shared::export::build_pdf_buffer(&work_export_data).unwrap();
-    assert!(pdf_bytes.starts_with(b"%PDF-1.4"));
-
     let dispatcher = shared::queue::JobDispatcher::new(redis.clone());
 
     // 4a. Test request_export before compile -> Queued
@@ -864,13 +839,28 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
         _ => panic!("Expected ExportStatus::Queued before file compiled"),
     }
 
-    // 4. Test compiling and uploading EPUB & PDF exports directly against DB and S3
-    shared::export::handle_compile_epub(&db, &storage, work_id)
+    // 4. Upload EPUB & PDF exports to storage and mark work ready to simulate worker completion
+    storage
+        .upload_export(
+            &format!("exports/{work_id}/export.epub"),
+            "application/epub+zip",
+            b"PK\x03\x04mock-epub".to_vec(),
+        )
         .await
-        .expect("Compile EPUB failed");
-    shared::export::handle_compile_pdf(&db, &storage, work_id)
+        .expect("Upload EPUB failed");
+    storage
+        .upload_export(
+            &format!("exports/{work_id}/export.pdf"),
+            "application/pdf",
+            b"%PDF-1.4 mock-pdf".to_vec(),
+        )
         .await
-        .expect("Compile PDF failed");
+        .expect("Upload PDF failed");
+    sqlx::query("UPDATE works SET export_status = 'ready' WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await
+        .expect("Update export_status to ready failed");
 
     // 4b. Test request_export after compile -> Ready with 10-minute Presigned URL
     let req_after = shared::services::export_service::request_export(
@@ -1014,12 +1004,17 @@ async fn test_epub_and_pdf_export_and_quota_lifecycle() {
     // 6. Test Redis Generation Quota limit helper (10 per day)
     let quota_test_user = Uuid::new_v4();
     for _ in 1..=10 {
-        let res = shared::export::check_and_increment_export_quota(&redis, quota_test_user).await;
+        let res = shared::services::export_service::check_and_increment_export_quota(
+            &redis,
+            quota_test_user,
+        )
+        .await;
         assert!(res.is_ok(), "First 10 generations should succeed");
     }
 
     let quota_exceeded =
-        shared::export::check_and_increment_export_quota(&redis, quota_test_user).await;
+        shared::services::export_service::check_and_increment_export_quota(&redis, quota_test_user)
+            .await;
     assert!(quota_exceeded.is_err(), "11th generation must exceed quota");
 
     // Cleanup

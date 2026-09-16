@@ -1,0 +1,21 @@
+[package]
+name = "export-engine"
+license = "MIT"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+shared = { path = "../shared" }
+tokio = { workspace = true }
+sqlx = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+ammonia = { workspace = true }
+zip = { workspace = true }
+typst-as-lib = { workspace = true }
+typst-pdf = { workspace = true }
+

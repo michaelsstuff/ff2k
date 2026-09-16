@@ -6,6 +6,7 @@ edition.workspace = true
 
 [dependencies]
 shared = { path = "../shared" }
+export-engine = { path = "../export-engine" }
 tokio = { workspace = true }
 sqlx = { workspace = true }
 redis = { workspace = true }
@@ -22,4 +23,4 @@ dotenvy = { workspace = true }
 aws-sdk-s3 = { workspace = true }
 aws-config = { workspace = true }
 reqwest = { workspace = true }
-zip = { workspace = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
