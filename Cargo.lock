@@ -771,7 +771,7 @@ checksum = "be5eb007b7cacc6c660343e96f650fedf4b5a77512399eb952ca6642cf8d13f7"
 
 [[package]]
 name = "backend"
-version = "0.1.0-alpha.28"
+version = "0.1.0-alpha.29"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -1716,7 +1716,7 @@ dependencies = [
 
 [[package]]
 name = "export-engine"
-version = "0.1.0-alpha.28"
+version = "0.1.0-alpha.29"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -4585,7 +4585,7 @@ dependencies = [
 
 [[package]]
 name = "shared"
-version = "0.1.0-alpha.28"
+version = "0.1.0-alpha.29"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -6683,7 +6683,7 @@ dependencies = [
 
 [[package]]
 name = "worker"
-version = "0.1.0-alpha.28"
+version = "0.1.0-alpha.29"
 dependencies = [
  "anyhow",
  "aws-config",
