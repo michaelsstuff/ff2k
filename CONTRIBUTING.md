@@ -199,9 +199,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ## 6. Automated Versioning & Releases
 
-- **Alpha Pre-Releases (`develop`)**: Every push or merge to `develop` automatically increments the pre-release version (e.g. `0.1.0-alpha.1` $\to$ `0.1.0-alpha.2`) and tags the commit.
-- **Production Releases (`main`)**: Merging `develop` into `main` automatically calculates the next production SemVer version, generates `CHANGELOG.md` via `git-cliff`, tags the release (`vX.Y.Z`), and creates a GitHub Release.
-- **Local Version Preview:**
-  ```bash
-  ./scripts/bump-version.sh --preview
-  ```
+- **Alpha Builds (`develop`)**: Every push to `develop` automatically runs the full CI test suite and builds alpha container images tagged with the commit SHA (`develop-<sha>`) and pushed to GitHub Container Registry (`ghcr.io`).
+- **Production Releases (`main`)**: Automated via **`release-plz`**:
+  - Merging `develop` into `main` triggers `release-plz` to open or update a dedicated **Release PR**.
+  - The Release PR automatically determines SemVer bumps from Conventional Commits, updates `Cargo.toml`, and generates `CHANGELOG.md`.
+  - Merging the Release PR automatically creates git tags (`vX.Y.Z`) and publishes the GitHub Release.

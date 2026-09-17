@@ -13,6 +13,7 @@ on:
       - "LICENSE*"
       - ".vscode/**"
       - "cliff.toml"
+      - "release-plz.toml"
   pull_request:
     branches:
       - develop
@@ -25,6 +26,7 @@ on:
       - "LICENSE*"
       - ".vscode/**"
       - "cliff.toml"
+      - "release-plz.toml"
   workflow_dispatch:
 
 permissions:
@@ -384,51 +386,9 @@ jobs:
           retention-days: 30
 
 
-  dev-release:
-    name: "Tag Alpha Pre-Release"
-    needs: [lint, unit-tests, backend-integration-tests, e2e-playwright-tests]
-    if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.bump.outputs.version }}
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Git User
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch --tags origin
-
-      - name: Install Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Bump Pre-Release Version
-        id: bump
-        run: |
-          chmod +x scripts/bump-version.sh
-          NEW_VER=$(./scripts/bump-version.sh --dev)
-          echo "version=$NEW_VER" >> "$GITHUB_OUTPUT"
-          echo "New dev version is $NEW_VER"
-
-      - name: Commit Version Bump & Tag
-        run: |
-          NEW_VER="${{ steps.bump.outputs.version }}"
-          TAG="v$NEW_VER"
-          
-          git add Cargo.toml Cargo.lock
-          git commit -m "chore(release): bump dev version to $NEW_VER [skip ci]" || echo "No changes to commit"
-          git tag -a "$TAG" -m "Development Alpha Release $TAG"
-          
-          git push origin develop --follow-tags
-
   build-dev-images:
     name: "Build and Push Alpha Images"
-    needs: dev-release
+    needs: [lint, unit-tests, backend-integration-tests, e2e-playwright-tests]
     if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
@@ -451,7 +411,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}/backend
           tags: |
-            type=raw,value=v${{ needs.dev-release.outputs.version }}
+            type=sha,prefix=develop-
             type=raw,value=develop
 
       - name: Extract metadata for Worker
@@ -460,7 +420,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}/worker
           tags: |
-            type=raw,value=v${{ needs.dev-release.outputs.version }}
+            type=sha,prefix=develop-
             type=raw,value=develop
 
       - name: Build and push Backend
@@ -484,66 +444,4 @@ jobs:
           labels: ${{ steps.meta-worker.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-
-  prod-release:
-    name: "Calculate SemVer, Changelog & Tag"
-    needs: [lint, unit-tests, backend-integration-tests, e2e-playwright-tests]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.bump.outputs.version }}
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Git User
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch --tags origin
-
-      - name: Install Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install git-cliff
-        uses: taiki-e/install-action@git-cliff
-
-      - name: Calculate & Bump Production Version
-        id: bump
-        run: |
-          chmod +x scripts/bump-version.sh
-          NEW_VER=$(./scripts/bump-version.sh --prod)
-          echo "version=$NEW_VER" >> "$GITHUB_OUTPUT"
-          echo "Production release target: $NEW_VER"
-
-      - name: Generate Changelog
-        run: |
-          NEW_VER="${{ steps.bump.outputs.version }}"
-          git-cliff --tag "v$NEW_VER" --output CHANGELOG.md
-
-      - name: Commit & Tag Release
-        run: |
-          NEW_VER="${{ steps.bump.outputs.version }}"
-          TAG="v$NEW_VER"
-          
-          git add Cargo.toml Cargo.lock CHANGELOG.md
-          git commit -m "chore(release): release version $TAG [skip ci]" || echo "No changes to commit"
-          git tag -a "$TAG" -m "Production Release $TAG"
-          
-          git push origin main --follow-tags
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: "v${{ steps.bump.outputs.version }}"
-          name: "FF2K v${{ steps.bump.outputs.version }}"
-          body_path: CHANGELOG.md
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

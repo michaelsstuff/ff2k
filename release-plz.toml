@@ -1,0 +1,40 @@
+[workspace]
+# Crates are for internal application use only; do not publish to crates.io
+publish = false
+
+# Disable semver checking against crates.io registry
+semver_check = false
+
+# Enable automatic git tags and GitHub releases
+git_tag_enable = true
+git_release_enable = true
+
+[changelog]
+header = """
+# Changelog
+
+All notable changes to FF2K will be documented in this file.
+This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+and follows the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) specification.
+"""
+
+commit_parsers = [
+    { message = "^feat", group = "Features" },
+    { message = "^fix", group = "Bug Fixes" },
+    { message = "^doc", group = "Documentation" },
+    { message = "^perf", group = "Performance" },
+    { message = "^refactor", group = "Refactor" },
+    { message = "^style", group = "Styling" },
+    { message = "^revert", group = "Reverts" },
+    { message = "^test", group = "Tests" },
+    { message = "^chore\\(version\\):", skip = true },
+    { message = "^chore\\(release\\):", skip = true },
+    { message = "^chore\\(deps.*\\)", group = "Dependencies" },
+    { message = "^chore\\(pr\\)", skip = true },
+    { message = "^chore\\(pull\\)", skip = true },
+    { message = "^chore", group = "Miscellaneous Tasks" },
+    { message = "^ci", group = "Continuous Integration" },
+    { message = "^build", group = "Build System" },
+]
+protect_breaking_commits = true
+
