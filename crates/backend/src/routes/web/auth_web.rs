@@ -24,6 +24,7 @@ pub struct AuthQuery {
 pub struct LoginTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub error_message: String,
     pub next: Option<String>,
 }
@@ -33,6 +34,7 @@ pub struct LoginTemplate {
 pub struct RegisterTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub country_code: String,
     pub error_message: String,
     pub next: Option<String>,
@@ -44,9 +46,11 @@ pub async fn login_page(
 ) -> impl IntoResponse {
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
+    let current_theme = session_auth.theme().to_string();
     LoginTemplate {
         current_username,
         current_user_role,
+        current_theme,
         error_message: String::new(),
         next: query.next,
     }
@@ -77,14 +81,19 @@ pub async fn login_submit(
 
     match auth_service::login_user(&state, req).await {
         Ok(auth_res) => {
-            let cookie_val = format!(
+            let session_cookie_val = format!(
                 "ff2k_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}",
                 auth_res.session_id,
                 60 * 60 * 24 * 30
             );
+            let theme_cookie_val = format!(
+                "ff2k_theme={}; Path=/; SameSite=Lax; Max-Age={}",
+                auth_res.theme_preference, 31536000
+            );
 
             let mut headers = HeaderMap::new();
-            headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
+            headers.append(header::SET_COOKIE, session_cookie_val.parse().unwrap());
+            headers.append(header::SET_COOKIE, theme_cookie_val.parse().unwrap());
             headers.insert(header::LOCATION, redirect_url.parse().unwrap());
 
             (axum::http::StatusCode::SEE_OTHER, headers).into_response()
@@ -93,6 +102,7 @@ pub async fn login_submit(
             let template = LoginTemplate {
                 current_username: String::new(),
                 current_user_role: String::new(),
+                current_theme: "auto".to_string(),
                 error_message: e.to_string(),
                 next: next_val,
             };
@@ -108,9 +118,11 @@ pub async fn register_page(
 ) -> impl IntoResponse {
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
+    let current_theme = session_auth.theme().to_string();
     RegisterTemplate {
         current_username,
         current_user_role,
+        current_theme,
         country_code: geo.country_code,
         error_message: String::new(),
         next: query.next,
@@ -128,14 +140,19 @@ pub async fn register_submit(
 
     match auth_service::register_user(&state, req, Some(country.clone())).await {
         Ok(auth_res) => {
-            let cookie_val = format!(
+            let session_cookie_val = format!(
                 "ff2k_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}",
                 auth_res.session_id,
                 60 * 60 * 24 * 30
             );
+            let theme_cookie_val = format!(
+                "ff2k_theme={}; Path=/; SameSite=Lax; Max-Age={}",
+                auth_res.theme_preference, 31536000
+            );
 
             let mut headers = HeaderMap::new();
-            headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
+            headers.append(header::SET_COOKIE, session_cookie_val.parse().unwrap());
+            headers.append(header::SET_COOKIE, theme_cookie_val.parse().unwrap());
             headers.insert(header::LOCATION, redirect_url.parse().unwrap());
 
             (axum::http::StatusCode::SEE_OTHER, headers).into_response()
@@ -144,6 +161,7 @@ pub async fn register_submit(
             let template = RegisterTemplate {
                 current_username: String::new(),
                 current_user_role: String::new(),
+                current_theme: "auto".to_string(),
                 country_code: country,
                 error_message: e.to_string(),
                 next: next_val,

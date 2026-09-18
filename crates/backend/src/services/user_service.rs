@@ -10,7 +10,7 @@ pub async fn get_user_by_id(state: &AppState, user_id: Uuid) -> AppResult<User> 
         r#"
         SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
                country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled,
-               reading_list_public, reading_speed_wpm, created_at, updated_at
+               reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
         FROM users
         WHERE id = $1
         "#,
@@ -27,7 +27,7 @@ pub async fn get_user_by_username(state: &AppState, username: &str) -> AppResult
         r#"
         SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
                country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled,
-               reading_list_public, reading_speed_wpm, created_at, updated_at
+               reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
         FROM users
         WHERE LOWER(username) = LOWER($1)
         "#,
@@ -49,6 +49,7 @@ pub struct UpdateUserParams {
     pub reading_history_enabled: Option<bool>,
     pub reading_list_public: Option<bool>,
     pub reading_speed_wpm: Option<i32>,
+    pub theme_preference: Option<String>,
     pub new_password_hash: Option<String>,
 }
 
@@ -83,6 +84,10 @@ pub async fn update_user_profile(
         .reading_speed_wpm
         .unwrap_or(current_user.reading_speed_wpm)
         .clamp(50, 1000);
+    let theme_preference = match params.theme_preference {
+        Some(t) if t == "dark" || t == "light" || t == "auto" => t,
+        _ => current_user.theme_preference,
+    };
 
     let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
 
@@ -97,11 +102,12 @@ pub async fn update_user_profile(
             reading_history_enabled = $6,
             reading_list_public = $7,
             reading_speed_wpm = $8,
+            theme_preference = $9,
             updated_at = NOW()
-        WHERE id = $9
+        WHERE id = $10
         RETURNING id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
                   country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled,
-                  reading_list_public, reading_speed_wpm, created_at, updated_at
+                  reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
         "#,
     )
     .bind(email)
@@ -112,6 +118,7 @@ pub async fn update_user_profile(
     .bind(reading_history)
     .bind(reading_public)
     .bind(reading_speed)
+    .bind(theme_preference)
     .bind(user_id)
     .fetch_one(&mut *tx)
     .await
@@ -190,4 +197,19 @@ pub async fn get_author_dashboard_data(
         works_count,
         subscribers_count,
     })
+}
+
+pub async fn update_user_theme(state: &AppState, user_id: Uuid, theme: &str) -> AppResult<()> {
+    if theme != "auto" && theme != "dark" && theme != "light" {
+        return Err(AppError::BadRequest(
+            "Invalid theme preference. Must be 'auto', 'dark', or 'light'.".to_string(),
+        ));
+    }
+    sqlx::query("UPDATE users SET theme_preference = $1, updated_at = NOW() WHERE id = $2")
+        .bind(theme)
+        .bind(user_id)
+        .execute(state.db())
+        .await
+        .map_err(AppError::DatabaseError)?;
+    Ok(())
 }

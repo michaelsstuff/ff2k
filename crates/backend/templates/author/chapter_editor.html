@@ -36,7 +36,7 @@
     }
     .tiptap-btn.active {
         background-color: var(--primary);
-        color: white;
+        color: var(--btn-text-primary);
     }
     .tiptap-divider {
         width: 1px;
@@ -92,15 +92,15 @@
         </div>
         <div>
             {% if is_published %}
-            <span class="badge" style="background-color: #064e3b; color: #6ee7b7;">Published</span>
+            <span class="badge badge-published">Published</span>
             {% else %}
-            <span class="badge" style="background-color: #78350f; color: #fde68a;">Draft</span>
+            <span class="badge badge-draft">Draft</span>
             {% endif %}
         </div>
     </div>
 
     {% if let Some(err) = error_message %}
-    <div style="padding: 1rem; background-color: rgba(220, 38, 38, 0.15); border: 1px solid var(--danger); border-radius: 6px; color: #fca5a5; margin-bottom: 1.5rem;">
+    <div style="padding: 1rem; background-color: rgba(220, 38, 38, 0.15); border: 1px solid var(--danger); border-radius: 6px; color: var(--danger-text); margin-bottom: 1.5rem;">
         <strong>Error:</strong> {{ err }}
     </div>
     {% endif %}

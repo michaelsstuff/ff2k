@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="{{ current_theme }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,6 +10,74 @@
     <link rel="preconnect" href="https://unpkg.com" crossorigin>
     <link rel="dns-prefetch" href="https://unpkg.com">
 
+    <!-- Immediate Theme Resolution to Prevent FOUC -->
+    <script>
+        (function() {
+            try {
+                var theme = document.documentElement.getAttribute('data-theme');
+                if (!theme || theme === 'auto') {
+                    var match = document.cookie.match(/(?:^|; )ff2k_theme=([^;]*)/);
+                    var cookieTheme = match ? decodeURIComponent(match[1]) : null;
+                    if (cookieTheme && (cookieTheme === 'dark' || cookieTheme === 'light')) {
+                        document.documentElement.setAttribute('data-theme', cookieTheme);
+                    } else {
+                        var isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                        document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+                    }
+                }
+            } catch (e) {}
+
+            try {
+                window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(e) {
+                    var match = document.cookie.match(/(?:^|; )ff2k_theme=([^;]*)/);
+                    var cookieTheme = match ? decodeURIComponent(match[1]) : null;
+                    if (!cookieTheme || cookieTheme === 'auto') {
+                        var newTheme = e.matches ? 'dark' : 'light';
+                        document.documentElement.setAttribute('data-theme', newTheme);
+                        window.dispatchEvent(new CustomEvent('theme-changed', { detail: newTheme }));
+                    }
+                });
+            } catch (e) {}
+        })();
+
+        function themeSwitcher(config) {
+            return {
+                theme: document.documentElement.getAttribute('data-theme') || 'dark',
+                init: function() {
+                    var self = this;
+                    window.addEventListener('theme-changed', function(e) {
+                        self.theme = e.detail;
+                    });
+                    this.theme = document.documentElement.getAttribute('data-theme') || 'dark';
+                },
+                toggle: function() {
+                    var newTheme = this.theme === 'dark' ? 'light' : 'dark';
+                    this.theme = newTheme;
+
+                    // 1. Mutate DOM
+                    document.documentElement.setAttribute('data-theme', newTheme);
+
+                    // 2. Mutate Storage (Cookie + LocalStorage)
+                    document.cookie = 'ff2k_theme=' + newTheme + '; Path=/; SameSite=Lax; Max-Age=31536000';
+                    try { localStorage.setItem('ff2k_theme', newTheme); } catch(e) {}
+
+                    // 3. Mutate Database if Authenticated
+                    if (config.isAuthenticated) {
+                        fetch('/api/v1/users/preferences/theme', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                            },
+                            body: JSON.stringify({ theme: newTheme })
+                        }).catch(function(err) {
+                            console.warn('Failed to sync theme preference to server', err);
+                        });
+                    }
+                }
+            };
+        }
+    </script>
+
     <!-- Deferred UI scripts to eliminate render blocking -->
     <script defer src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
     <script defer src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js"></script>
@@ -18,19 +86,183 @@
 
     <!-- Simple modern typography and responsive styling -->
     <style>
-        :root {
+        :root, [data-theme="dark"] {
             --bg-color: #0f172a;
             --surface-color: #1e293b;
             --text-color: #f8fafc;
-            --text-muted: #94a3b8;
-            --primary: #6366f1;
+            --text-muted: #cbd5e1;
+            --primary: #5850ec;
             --primary-light: #818cf8;
-            --primary-hover: #4f46e5;
+            --primary-hover: #4338ca;
+            --btn-text-primary: #ffffff;
             --border-color: #334155;
             --tag-bg: #334155;
             --tag-text: #e2e8f0;
             --danger: #ef4444;
             --danger-text: #fca5a5;
+            --card-subtle-bg: rgba(15, 23, 42, 0.6);
+            --profile-hero-bg: linear-gradient(180deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.95) 100%);
+            --dropdown-header-bg: rgba(15, 23, 42, 0.4);
+            --user-menu-btn-bg: rgba(255, 255, 255, 0.04);
+            --shadow-dropdown: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
+
+            /* Semantic Tag & Badge Variables (Dark Mode) */
+            --badge-fandom-bg: #312e81;
+            --badge-fandom-text: #c7d2fe;
+            --badge-warning-bg: #7f1d1d;
+            --badge-warning-text: #fca5a5;
+            --badge-category-bg: #064e3b;
+            --badge-category-text: #a7f3d0;
+            --badge-flavor-bg: #1e293b;
+            --badge-flavor-text: #cbd5e1;
+            --badge-relation-bg: #581c87;
+            --badge-relation-text: #f5d0fe;
+            --badge-character-bg: #1e3a5f;
+            --badge-character-text: #bfdbfe;
+            --badge-explicit-bg: #7f1d1d;
+            --badge-explicit-text: #fca5a5;
+            --badge-mature-bg: #78350f;
+            --badge-mature-text: #fde68a;
+            --badge-teen-bg: #1e3a8a;
+            --badge-teen-text: #93c5fd;
+            --badge-general-bg: #14532d;
+            --badge-general-text: #86efac;
+            --badge-in-progress-bg: #1e3a5f;
+            --badge-in-progress-text: #93c5fd;
+            --badge-complete-bg: #064e3b;
+            --badge-complete-text: #6ee7b7;
+            --badge-abandoned-bg: #374151;
+            --badge-abandoned-text: #d1d5db;
+            --badge-published-bg: #064e3b;
+            --badge-published-text: #6ee7b7;
+            --badge-draft-bg: #78350f;
+            --badge-draft-text: #fde68a;
+            --badge-export-epub-bg: #065f46;
+            --badge-export-epub-text: #a7f3d0;
+            --badge-export-pdf-bg: #1e3a8a;
+            --badge-export-pdf-text: #bfdbfe;
+            --badge-liked-bg: #831843;
+            --badge-liked-text: #fce7f3;
+        }
+
+        [data-theme="light"] {
+            --bg-color: #f8fafc;
+            --surface-color: #ffffff;
+            --text-color: #0f172a;
+            --text-muted: #475569;
+            --primary: #4f46e5;
+            --primary-light: #4338ca;
+            --primary-hover: #3730a3;
+            --btn-text-primary: #ffffff;
+            --border-color: #cbd5e1;
+            --tag-bg: #e2e8f0;
+            --tag-text: #1e293b;
+            --danger: #dc2626;
+            --danger-text: #991b1b;
+            --card-subtle-bg: #f1f5f9;
+            --profile-hero-bg: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+            --dropdown-header-bg: #f8fafc;
+            --user-menu-btn-bg: rgba(0, 0, 0, 0.04);
+            --shadow-dropdown: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+
+            /* Semantic Tag & Badge Variables (Light Mode) */
+            --badge-fandom-bg: #e0e7ff;
+            --badge-fandom-text: #3730a3;
+            --badge-warning-bg: #fee2e2;
+            --badge-warning-text: #991b1b;
+            --badge-category-bg: #dcfce7;
+            --badge-category-text: #166534;
+            --badge-flavor-bg: #f1f5f9;
+            --badge-flavor-text: #334155;
+            --badge-relation-bg: #f3e8ff;
+            --badge-relation-text: #6b21a8;
+            --badge-character-bg: #e0f2fe;
+            --badge-character-text: #075985;
+            --badge-explicit-bg: #fee2e2;
+            --badge-explicit-text: #991b1b;
+            --badge-mature-bg: #fef3c7;
+            --badge-mature-text: #92400e;
+            --badge-teen-bg: #dbeafe;
+            --badge-teen-text: #1e40af;
+            --badge-general-bg: #dcfce7;
+            --badge-general-text: #166534;
+            --badge-in-progress-bg: #e0f2fe;
+            --badge-in-progress-text: #0369a1;
+            --badge-complete-bg: #dcfce7;
+            --badge-complete-text: #166534;
+            --badge-abandoned-bg: #f3f4f6;
+            --badge-abandoned-text: #374151;
+            --badge-published-bg: #dcfce7;
+            --badge-published-text: #166534;
+            --badge-draft-bg: #fef3c7;
+            --badge-draft-text: #92400e;
+            --badge-export-epub-bg: #d1fae5;
+            --badge-export-epub-text: #065f46;
+            --badge-export-pdf-bg: #dbeafe;
+            --badge-export-pdf-text: #1e40af;
+            --badge-liked-bg: #fce7f3;
+            --badge-liked-text: #9d174d;
+        }
+
+        @media (prefers-color-scheme: light) {
+            :root:not([data-theme="dark"]) {
+                --bg-color: #f8fafc;
+                --surface-color: #ffffff;
+                --text-color: #0f172a;
+                --text-muted: #475569;
+                --primary: #4f46e5;
+                --primary-light: #4338ca;
+                --primary-hover: #3730a3;
+                --btn-text-primary: #ffffff;
+                --border-color: #cbd5e1;
+                --tag-bg: #e2e8f0;
+                --tag-text: #1e293b;
+                --danger: #dc2626;
+                --danger-text: #991b1b;
+                --card-subtle-bg: #f1f5f9;
+                --profile-hero-bg: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+                --dropdown-header-bg: #f8fafc;
+                --user-menu-btn-bg: rgba(0, 0, 0, 0.04);
+                --shadow-dropdown: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+
+                /* Semantic Tag & Badge Variables (Light Mode Fallback) */
+                --badge-fandom-bg: #e0e7ff;
+                --badge-fandom-text: #3730a3;
+                --badge-warning-bg: #fee2e2;
+                --badge-warning-text: #991b1b;
+                --badge-category-bg: #dcfce7;
+                --badge-category-text: #166534;
+                --badge-flavor-bg: #f1f5f9;
+                --badge-flavor-text: #334155;
+                --badge-relation-bg: #f3e8ff;
+                --badge-relation-text: #6b21a8;
+                --badge-character-bg: #e0f2fe;
+                --badge-character-text: #075985;
+                --badge-explicit-bg: #fee2e2;
+                --badge-explicit-text: #991b1b;
+                --badge-mature-bg: #fef3c7;
+                --badge-mature-text: #92400e;
+                --badge-teen-bg: #dbeafe;
+                --badge-teen-text: #1e40af;
+                --badge-general-bg: #dcfce7;
+                --badge-general-text: #166534;
+                --badge-in-progress-bg: #e0f2fe;
+                --badge-in-progress-text: #0369a1;
+                --badge-complete-bg: #dcfce7;
+                --badge-complete-text: #166534;
+                --badge-abandoned-bg: #f3f4f6;
+                --badge-abandoned-text: #374151;
+                --badge-published-bg: #dcfce7;
+                --badge-published-text: #166534;
+                --badge-draft-bg: #fef3c7;
+                --badge-draft-text: #92400e;
+                --badge-export-epub-bg: #d1fae5;
+                --badge-export-epub-text: #065f46;
+                --badge-export-pdf-bg: #dbeafe;
+                --badge-export-pdf-text: #1e40af;
+                --badge-liked-bg: #fce7f3;
+                --badge-liked-text: #9d174d;
+            }
         }
         body {
             margin: 0;
@@ -57,12 +289,19 @@
             gap: 1.5rem;
             align-items: center;
         }
-        .nav-links a {
+        .nav-links a:not(.btn) {
             color: var(--text-muted);
             font-weight: 500;
         }
-        .nav-links a:hover {
+        .nav-links a:not(.btn):hover {
             color: var(--text-color);
+        }
+        .nav-links a.btn {
+            color: #ffffff !important;
+            font-weight: 600;
+        }
+        .nav-links a.btn:hover {
+            color: #ffffff !important;
         }
         main {
             max-width: 1400px;
@@ -160,11 +399,11 @@
             outline: none;
             border-color: var(--primary);
         }
-        .btn {
+        .btn, a.btn, button.btn {
             display: inline-block;
             padding: 0.7rem 1.5rem;
             background-color: var(--primary);
-            color: white;
+            color: #ffffff !important;
             border: none;
             border-radius: 6px;
             font-size: 1rem;
@@ -173,8 +412,9 @@
             text-decoration: none;
             text-align: center;
         }
-        .btn:hover {
+        .btn:hover, a.btn:hover, button.btn:hover {
             background-color: var(--primary-hover);
+            color: #ffffff !important;
         }
         .alert {
             padding: 0.85rem 1rem;
@@ -192,9 +432,46 @@
             color: #86efac;
             border: 1px solid #166534;
         }
+        [data-theme="light"] .alert-danger {
+            background-color: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #f87171;
+        }
+        [data-theme="light"] .alert-success {
+            background-color: #dcfce7;
+            color: #166534;
+            border: 1px solid #86efac;
+        }
+        .card-subtle {
+            background-color: var(--card-subtle-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+        }
+        .theme-toggle-wrapper {
+            display: flex;
+            align-items: center;
+        }
+        .theme-toggle-btn {
+            background: var(--user-menu-btn-bg);
+            border: 1px solid var(--border-color);
+            color: var(--text-color);
+            border-radius: 9999px;
+            width: 2.25rem;
+            height: 2.25rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 1.1rem;
+            transition: all 0.15s ease;
+            padding: 0;
+            outline: none;
+        }
+        .theme-toggle-btn:hover {
+            border-color: var(--primary);
+            background-color: var(--border-color);
+        }
         .badge {
-
-
             display: inline-block;
             padding: 0.2rem 0.6rem;
             border-radius: 4px;
@@ -203,49 +480,97 @@
             background-color: var(--tag-bg);
             color: var(--tag-text);
         }
-        .badge.explicit {
-            background-color: #7f1d1d;
-            color: #fca5a5;
+        .badge-fandom, a.badge-fandom, .badge.badge-fandom {
+            background-color: var(--badge-fandom-bg);
+            color: var(--badge-fandom-text);
+            text-decoration: none;
         }
-        .badge.mature {
-            background-color: #78350f;
-            color: #fde68a;
+        .badge-warning, .badge.badge-warning {
+            background-color: var(--badge-warning-bg);
+            color: var(--badge-warning-text);
         }
-        .badge.teen {
-            background-color: #1e3a8a;
-            color: #93c5fd;
+        .badge-category, .badge.badge-category {
+            background-color: var(--badge-category-bg);
+            color: var(--badge-category-text);
         }
-        .badge.general {
-            background-color: #14532d;
-            color: #86efac;
+        .badge-flavor, .badge.badge-flavor {
+            background-color: var(--badge-flavor-bg);
+            color: var(--badge-flavor-text);
+            border: 1px solid var(--border-color);
+        }
+        .badge-relation, .badge.badge-relation {
+            background-color: var(--badge-relation-bg);
+            color: var(--badge-relation-text);
+        }
+        .badge-character, .badge.badge-character {
+            background-color: var(--badge-character-bg);
+            color: var(--badge-character-text);
+        }
+        .badge.explicit, .badge.badge-explicit, .badge-explicit {
+            background-color: var(--badge-explicit-bg);
+            color: var(--badge-explicit-text);
+        }
+        .badge.mature, .badge.badge-mature, .badge-mature {
+            background-color: var(--badge-mature-bg);
+            color: var(--badge-mature-text);
+        }
+        .badge.teen, .badge.badge-teen, .badge-teen {
+            background-color: var(--badge-teen-bg);
+            color: var(--badge-teen-text);
+        }
+        .badge.general, .badge.badge-general, .badge-general {
+            background-color: var(--badge-general-bg);
+            color: var(--badge-general-text);
         }
         .badge.badge-in-progress, .badge.in-progress, .badge.in_progress {
-            background-color: #1e3a5f;
-            color: #93c5fd;
+            background-color: var(--badge-in-progress-bg);
+            color: var(--badge-in-progress-text);
         }
         .badge.badge-complete, .badge.complete {
-            background-color: #064e3b;
-            color: #6ee7b7;
+            background-color: var(--badge-complete-bg);
+            color: var(--badge-complete-text);
         }
         .badge.badge-abandoned, .badge.abandoned {
-            background-color: #374151;
-            color: #d1d5db;
+            background-color: var(--badge-abandoned-bg);
+            color: var(--badge-abandoned-text);
+        }
+        .badge.badge-published, .badge.published {
+            background-color: var(--badge-published-bg);
+            color: var(--badge-published-text);
+        }
+        .badge.badge-draft, .badge.draft {
+            background-color: var(--badge-draft-bg);
+            color: var(--badge-draft-text);
         }
         .badge.badge-reader, .badge.reader {
-            background-color: #334155;
-            color: #94a3b8;
+            background-color: var(--tag-bg);
+            color: var(--tag-text);
         }
         .badge.badge-author, .badge.author {
-            background-color: #312e81;
-            color: #c7d2fe;
+            background-color: var(--badge-fandom-bg);
+            color: var(--badge-fandom-text);
         }
         .badge.badge-moderator, .badge.moderator {
-            background-color: #78350f;
-            color: #fde68a;
+            background-color: var(--badge-mature-bg);
+            color: var(--badge-mature-text);
         }
         .badge.badge-admin, .badge.admin {
-            background-color: #7f1d1d;
-            color: #fca5a5;
+            background-color: var(--badge-warning-bg);
+            color: var(--badge-warning-text);
+        }
+        .badge.badge-export-epub, a.badge-export-epub {
+            background-color: var(--badge-export-epub-bg);
+            color: var(--badge-export-epub-text);
+            text-decoration: none;
+        }
+        .badge.badge-export-pdf, a.badge-export-pdf {
+            background-color: var(--badge-export-pdf-bg);
+            color: var(--badge-export-pdf-text);
+            text-decoration: none;
+        }
+        .btn.btn-liked {
+            background-color: var(--badge-liked-bg);
+            color: var(--badge-liked-text);
         }
 
         /* User Dropdown Navigation */
@@ -254,7 +579,7 @@
             display: inline-block;
         }
         .user-menu-btn {
-            background: rgba(255, 255, 255, 0.04);
+            background: var(--user-menu-btn-bg);
             border: 1px solid var(--border-color);
             color: var(--text-color);
             padding: 0.35rem 0.75rem;
@@ -279,7 +604,7 @@
             background-color: var(--surface-color);
             border: 1px solid var(--border-color);
             border-radius: 8px;
-            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
+            box-shadow: var(--shadow-dropdown);
             z-index: 1000;
             overflow: hidden;
             text-align: left;
@@ -287,7 +612,7 @@
         .user-dropdown-header {
             padding: 0.75rem 1rem;
             border-bottom: 1px solid var(--border-color);
-            background-color: rgba(15, 23, 42, 0.4);
+            background-color: var(--dropdown-header-bg);
         }
         .user-dropdown-item {
             display: flex;
@@ -345,6 +670,12 @@
         <div class="nav-links">
             <a href="/works">Works</a>
             <a href="/fandoms">Fandoms</a>
+            <div x-data="themeSwitcher({ isAuthenticated: {{ !current_username.is_empty() }} })" class="theme-toggle-wrapper">
+                <button @click="toggle()" type="button" class="theme-toggle-btn" :title="'Current theme: ' + theme + '. Click to toggle.'" aria-label="Toggle theme">
+                    <span x-show="theme === 'dark'" {% if current_theme == "light" %}style="display: none;"{% endif %}>🌙</span>
+                    <span x-show="theme === 'light'" {% if current_theme != "light" %}style="display: none;"{% endif %}>☀️</span>
+                </button>
+            </div>
             {% if !current_username.is_empty() %}
             <div class="user-menu-wrapper" x-data="{ open: false }">
                 <button @click="open = !open" type="button" class="user-menu-btn" aria-haspopup="true" :aria-expanded="open">
@@ -435,7 +766,7 @@
             </div>
             {% else %}
             <a href="/login">Login</a>
-            <a href="/register" class="btn" style="padding: 0.35rem 0.85rem; font-size: 0.9rem;">Register</a>
+            <a href="/register" class="btn" style="padding: 0.35rem 0.85rem; font-size: 0.9rem; color: #ffffff !important;">Register</a>
             {% endif %}
         </div>
 

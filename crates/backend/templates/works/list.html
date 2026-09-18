@@ -33,16 +33,16 @@
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; border-top: 1px solid var(--border-color); padding-top: 1rem;">
                 <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
                     <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 0.25rem;">Sort By:</span>
-                    <a href="/works?sort=date_updated{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "date_updated" || current_sort == "updated" %}background-color: var(--primary); color: white;{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
+                    <a href="/works?sort=date_updated{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "date_updated" || current_sort == "updated" %}background-color: var(--primary); color: var(--btn-text-primary);{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
                         🕒 Date Updated
                     </a>
-                    <a href="/works?sort=highest_rated{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "highest_rated" || current_sort == "bayesian" %}background-color: var(--primary); color: white;{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}" title="Ranked by Bayesian score balancing like ratio with sample size">
+                    <a href="/works?sort=highest_rated{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "highest_rated" || current_sort == "bayesian" %}background-color: var(--primary); color: var(--btn-text-primary);{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}" title="Ranked by Bayesian score balancing like ratio with sample size">
                         ⭐ Highest Rated
                     </a>
-                    <a href="/works?sort=most_popular{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "most_popular" || current_sort == "likes" %}background-color: var(--primary); color: white;{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
+                    <a href="/works?sort=most_popular{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "most_popular" || current_sort == "likes" %}background-color: var(--primary); color: var(--btn-text-primary);{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
                         ❤️ Most Popular
                     </a>
-                    <a href="/works?sort=most_read{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "most_read" || current_sort == "views" %}background-color: var(--primary); color: white;{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
+                    <a href="/works?sort=most_read{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "most_read" || current_sort == "views" %}background-color: var(--primary); color: var(--btn-text-primary);{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
                         👁️ Most Read
                     </a>
                 </div>
@@ -94,19 +94,19 @@
     <!-- Tags Row -->
     <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.75rem; font-size: 0.85rem;">
         {% for (name, slug) in work.fandoms %}
-        <a href="/fandoms/{{ slug }}" class="badge" style="background-color: #312e81; color: #c7d2fe; text-decoration: none;">{{ name }}</a>
+        <a href="/fandoms/{{ slug }}" class="badge badge-fandom">{{ name }}</a>
         {% endfor %}
 
         {% for (name, desc) in work.warnings %}
-        <span class="badge" style="background-color: #7f1d1d; color: #fca5a5;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+        <span class="badge badge-warning"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
         {% endfor %}
         
         {% for (name, desc) in work.categories %}
-        <span class="badge" style="background-color: #064e3b; color: #d1fae5;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+        <span class="badge badge-category"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
         {% endfor %}
 
         {% for (name, desc) in work.flavors %}
-        <span class="badge" style="background-color: #1e293b; border: 1px solid var(--border-color); color: var(--text-muted);"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+        <span class="badge badge-flavor"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
         {% endfor %}
     </div>
 

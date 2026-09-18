@@ -45,6 +45,7 @@ pub struct AuthResponse {
     pub is_age_verified: bool,
     pub adult_content_enabled: bool,
     pub session_id: String,
+    pub theme_preference: String,
 }
 
 #[derive(Debug, Deserialize, Validate, ToSchema)]
@@ -87,4 +88,10 @@ pub struct UpdatePreferencesRequest {
     pub reading_history_enabled: Option<bool>,
     pub reading_list_public: Option<bool>,
     pub reading_speed_wpm: Option<i32>,
+    pub theme_preference: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateThemePreferenceRequest {
+    pub theme: String,
 }

@@ -14,7 +14,7 @@
             Return to Home
         </a>
         {% if let Some(url) = action_url %}
-        <a href="{{ url }}" style="display: inline-block; padding: 0.6rem 1.2rem; background-color: var(--primary); color: white; border-radius: 6px; text-decoration: none; font-weight: 500;">
+        <a href="{{ url }}" style="display: inline-block; padding: 0.6rem 1.2rem; background-color: var(--primary); color: var(--btn-text-primary); border-radius: 6px; text-decoration: none; font-weight: 500;">
             {{ action_label.as_deref().unwrap_or("Continue") }}
         </a>
         {% endif %}

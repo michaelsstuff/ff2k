@@ -60,6 +60,7 @@ pub struct User {
     pub reading_history_enabled: bool,
     pub reading_list_public: bool,
     pub reading_speed_wpm: i32,
+    pub theme_preference: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

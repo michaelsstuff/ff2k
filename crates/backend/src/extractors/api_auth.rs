@@ -70,6 +70,7 @@ impl FromRequestParts<AppState> for ApiAuth {
                    u.date_of_birth, u.is_age_verified, u.adult_content_enabled,
                    u.country_code, u.status, u.bio, u.avatar_url, u.likes_list_public,
                    u.reading_history_enabled, u.reading_list_public, u.reading_speed_wpm,
+                   u.theme_preference,
                    u.created_at as u_created_at, u.updated_at as u_updated_at
             FROM personal_access_tokens pat
             JOIN users u ON pat.user_id = u.id
@@ -140,6 +141,9 @@ impl FromRequestParts<AppState> for ApiAuth {
             reading_history_enabled: row.try_get("reading_history_enabled").unwrap_or(true),
             reading_list_public: row.try_get("reading_list_public").unwrap_or(false),
             reading_speed_wpm: row.try_get("reading_speed_wpm").unwrap_or(200),
+            theme_preference: row
+                .try_get("theme_preference")
+                .unwrap_or_else(|_| "auto".to_string()),
             created_at: row
                 .try_get("u_created_at")
                 .map_err(|e| AppError::InternalServerError(e.to_string()))?,
@@ -178,6 +182,7 @@ mod tests {
             reading_history_enabled: true,
             reading_list_public: false,
             reading_speed_wpm: 200,
+            theme_preference: "auto".to_string(),
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };

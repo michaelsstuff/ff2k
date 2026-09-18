@@ -111,7 +111,7 @@
 
         {% if initial_progress_percent > 10.0 && initial_progress_percent < 90.0 %}
         <div x-show="!hasResumed" style="margin-top: 0.75rem;">
-            <button @click="resumeScroll()" class="badge" style="background-color: #312e81; color: #e0e7ff; border: none; cursor: pointer; padding: 0.35rem 0.75rem;">
+            <button @click="resumeScroll()" class="badge badge-fandom" style="border: none; cursor: pointer; padding: 0.35rem 0.75rem;">
                 📍 Resume from {{ self.initial_progress_percent_int() }}%
             </button>
         </div>
@@ -166,7 +166,7 @@
 
             <!-- State A: Already liked in this browser -->
             <template x-if="liked">
-                <button class="btn" disabled style="background-color: #be185d; color: white; cursor: default;">
+                <button class="btn btn-liked" disabled style="cursor: default;">
                     ❤️ Liked! (<span id="likes-count">{{ likes_count }}</span>)
                 </button>
             </template>
@@ -194,9 +194,9 @@
         </div>
         <div style="margin-left: auto;">
             {% if chapter.sequence_number < total_chapters %}
-            <a href="/works/{{ work_slug }}/chapters/{{ chapter.sequence_number + 1 }}" @click="syncProgress(true)" class="badge" style="padding: 0.5rem 1rem; text-decoration: none; background-color: var(--primary); color: white;">Next Chapter &rarr;</a>
+            <a href="/works/{{ work_slug }}/chapters/{{ chapter.sequence_number + 1 }}" @click="syncProgress(true)" class="badge" style="padding: 0.5rem 1rem; text-decoration: none; background-color: var(--primary); color: var(--btn-text-primary);">Next Chapter &rarr;</a>
             {% else %}
-            <button @click="syncProgress(true)" class="badge" style="padding: 0.5rem 1rem; background-color: #065f46; color: #a7f3d0; border: none; cursor: pointer; font-size: 0.85rem; font-weight: 600;">✓ Completed Story</button>
+            <button @click="syncProgress(true)" class="badge badge-export-epub" style="padding: 0.5rem 1rem; border: none; cursor: pointer; font-size: 0.85rem; font-weight: 600;">✓ Completed Story</button>
             {% endif %}
         </div>
     </div>

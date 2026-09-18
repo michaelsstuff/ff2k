@@ -138,13 +138,14 @@ pub async fn register_user(
         is_age_verified,
         adult_content_enabled: false,
         session_id,
+        theme_preference: "auto".to_string(),
     })
 }
 
 pub async fn login_user(state: &AppState, req: LoginRequest) -> AppResult<AuthResponse> {
     let row = sqlx::query(
         r#"
-        SELECT u.id, u.username, u.email, u.role, u.is_age_verified, u.adult_content_enabled, u.status, ui.password_hash
+        SELECT u.id, u.username, u.email, u.role, u.is_age_verified, u.adult_content_enabled, u.theme_preference, u.status, ui.password_hash
         FROM users u
         JOIN user_identities ui ON u.id = ui.user_id AND ui.provider = 'email'
         WHERE (u.email = $1 OR u.username = $1)
@@ -194,6 +195,9 @@ pub async fn login_user(state: &AppState, req: LoginRequest) -> AppResult<AuthRe
         .map_err(|e| AppError::InternalServerError(e.to_string()))?;
     let is_age_verified: bool = row.try_get("is_age_verified").unwrap_or(false);
     let adult_content_enabled: bool = row.try_get("adult_content_enabled").unwrap_or(false);
+    let theme_preference: String = row
+        .try_get("theme_preference")
+        .unwrap_or_else(|_| "auto".to_string());
 
     let session_id = generate_secure_token(32);
     let redis_key = format!("session:{}", session_id);
@@ -222,6 +226,7 @@ pub async fn login_user(state: &AppState, req: LoginRequest) -> AppResult<AuthRe
         is_age_verified,
         adult_content_enabled,
         session_id,
+        theme_preference,
     })
 }
 

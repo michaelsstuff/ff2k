@@ -23,6 +23,7 @@ use uuid::Uuid;
 pub struct ProfileTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub profile: ProfileViewItem,
     pub liked_works: Vec<WorkViewItem>,
     pub reading_history: Vec<ReadingHistoryItem>,
@@ -43,6 +44,7 @@ pub struct ProfileViewItem {
     pub reading_history_enabled: bool,
     pub reading_list_public: bool,
     pub reading_speed_wpm: i32,
+    pub theme_preference: String,
     pub is_author: bool,
     pub bio: String,
     pub created_at: String,
@@ -58,6 +60,7 @@ pub struct UpdateProfileForm {
     pub reading_history_enabled: Option<String>,
     pub reading_list_public: Option<String>,
     pub reading_speed_wpm: Option<i32>,
+    pub theme_preference: Option<String>,
 }
 
 #[derive(Template)]
@@ -65,6 +68,7 @@ pub struct UpdateProfileForm {
 pub struct AuthorDashboardTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub author_stats: AuthorStatsItem,
     pub works: Vec<AuthorWorkViewItem>,
 }
@@ -93,6 +97,7 @@ pub struct AuthorWorkViewItem {
 pub struct ModeratorDashboardTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
 }
 
 #[derive(Template)]
@@ -100,6 +105,7 @@ pub struct ModeratorDashboardTemplate {
 pub struct AdminDashboardTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
 }
 
 #[derive(Template)]
@@ -107,6 +113,7 @@ pub struct AdminDashboardTemplate {
 pub struct PublicLikesTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub profile_username: String,
     pub liked_works: Vec<WorkViewItem>,
 }
@@ -116,11 +123,13 @@ pub struct PublicLikesTemplate {
 pub struct PublicReadingListTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub profile_username: String,
     pub reading_items: Vec<ReadingHistoryItem>,
 }
 
 pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
+    let current_theme = session_auth.theme().to_string();
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -159,6 +168,7 @@ pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAu
     let template = ProfileTemplate {
         current_username: user_db.username.clone(),
         current_user_role: role_str.to_string(),
+        current_theme,
         profile: ProfileViewItem {
             id: user_db.id,
             username: user_db.username,
@@ -171,6 +181,7 @@ pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAu
             reading_history_enabled: user_db.reading_history_enabled,
             reading_list_public: user_db.reading_list_public,
             reading_speed_wpm: user_db.reading_speed_wpm,
+            theme_preference: user_db.theme_preference.clone(),
             is_author,
             bio: user_db.bio.unwrap_or_default(),
             created_at: user_db.created_at.format("%B %d, %Y").to_string(),
@@ -262,6 +273,15 @@ pub async fn profile_submit(
         }
     }
 
+    let new_theme = form.theme_preference.as_deref().and_then(|t| {
+        let trimmed = t.trim().to_lowercase();
+        if trimmed == "auto" || trimmed == "dark" || trimmed == "light" {
+            Some(trimmed)
+        } else {
+            None
+        }
+    });
+
     // 4. Save updates to database if no error
     if error_msg.is_empty() {
         match crate::services::user_service::update_user_profile(
@@ -276,6 +296,7 @@ pub async fn profile_submit(
                 reading_history_enabled: Some(new_reading_history_enabled),
                 reading_list_public: Some(new_reading_list_public),
                 reading_speed_wpm: Some(new_reading_speed),
+                theme_preference: new_theme,
                 new_password_hash,
             },
         )
@@ -319,6 +340,7 @@ pub async fn profile_submit(
     let template = ProfileTemplate {
         current_username: user_db.username.clone(),
         current_user_role: role_str.to_string(),
+        current_theme: user_db.theme_preference.clone(),
         profile: ProfileViewItem {
             id: user_db.id,
             username: user_db.username,
@@ -331,6 +353,7 @@ pub async fn profile_submit(
             reading_history_enabled: user_db.reading_history_enabled,
             reading_list_public: user_db.reading_list_public,
             reading_speed_wpm: user_db.reading_speed_wpm,
+            theme_preference: user_db.theme_preference.clone(),
             is_author,
             bio: user_db.bio.unwrap_or_default(),
             created_at: user_db.created_at.format("%B %d, %Y").to_string(),
@@ -341,7 +364,16 @@ pub async fn profile_submit(
         error_message: error_msg,
     };
 
-    template.into_response()
+    let theme_cookie_val = format!(
+        "ff2k_theme={}; Path=/; SameSite=Lax; Max-Age={}",
+        user_db.theme_preference, 31536000
+    );
+    let mut headers = axum::http::HeaderMap::new();
+    if let Ok(cookie_hdr) = theme_cookie_val.parse() {
+        headers.insert(axum::http::header::SET_COOKIE, cookie_hdr);
+    }
+
+    (headers, template).into_response()
 }
 
 pub async fn become_author(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
@@ -359,6 +391,7 @@ pub async fn author_dashboard(
     State(state): State<AppState>,
     session_auth: SessionAuth,
 ) -> Response {
+    let current_theme = session_auth.theme().to_string();
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -398,6 +431,7 @@ pub async fn author_dashboard(
     let template = AuthorDashboardTemplate {
         current_username: user.username,
         current_user_role,
+        current_theme,
         author_stats: AuthorStatsItem {
             works_count: dashboard_data.works_count,
             total_words: dashboard_data.total_words,
@@ -423,6 +457,7 @@ pub async fn moderator_dashboard(session_auth: SessionAuth) -> Response {
     let template = ModeratorDashboardTemplate {
         current_username: user.username.clone(),
         current_user_role: session_auth.role_str(),
+        current_theme: session_auth.theme().to_string(),
     };
 
     template.into_response()
@@ -441,6 +476,7 @@ pub async fn admin_dashboard(session_auth: SessionAuth) -> Response {
     let template = AdminDashboardTemplate {
         current_username: user.username.clone(),
         current_user_role: session_auth.role_str(),
+        current_theme: session_auth.theme().to_string(),
     };
 
     template.into_response()
@@ -453,6 +489,7 @@ pub async fn public_likes_page(
 ) -> Response {
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
+    let current_theme = session_auth.theme().to_string();
 
     let target_user =
         match crate::services::user_service::get_user_by_username(&state, &username).await {
@@ -478,6 +515,7 @@ pub async fn public_likes_page(
     let template = PublicLikesTemplate {
         current_username,
         current_user_role,
+        current_theme,
         profile_username: target_user.username,
         liked_works: liked_items,
     };
@@ -492,6 +530,7 @@ pub async fn public_reading_list_page(
 ) -> Response {
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
+    let current_theme = session_auth.theme().to_string();
 
     let target_user =
         match crate::services::user_service::get_user_by_username(&state, &username).await {
@@ -512,6 +551,7 @@ pub async fn public_reading_list_page(
     let template = PublicReadingListTemplate {
         current_username,
         current_user_role,
+        current_theme,
         profile_username: target_user.username,
         reading_items,
     };

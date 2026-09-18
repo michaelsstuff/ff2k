@@ -11,6 +11,7 @@ use uuid::Uuid;
 pub struct SessionAuth {
     pub user: Option<User>,
     pub session_id: Option<String>,
+    pub theme: String,
 }
 
 impl SessionAuth {
@@ -32,6 +33,10 @@ impl SessionAuth {
             .as_ref()
             .map(|u| u.role.as_str().to_string())
             .unwrap_or_default()
+    }
+
+    pub fn theme(&self) -> &str {
+        &self.theme
     }
 
     #[allow(dead_code)]
@@ -79,18 +84,26 @@ impl FromRequestParts<AppState> for SessionAuth {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let cookie_header = parts.headers.get(axum::http::header::COOKIE);
-        let session_id = cookie_header
-            .and_then(|h| h.to_str().ok())
-            .and_then(|cookies| {
-                cookies.split(';').find_map(|cookie| {
-                    let (name, value) = cookie.trim().split_once('=')?;
+        let mut session_id = None;
+        let mut theme_cookie = None;
+
+        if let Some(cookies) = cookie_header.and_then(|h| h.to_str().ok()) {
+            for cookie in cookies.split(';') {
+                if let Some((name, value)) = cookie.trim().split_once('=') {
                     if name == "ff2k_session" {
-                        Some(value.to_string())
-                    } else {
-                        None
+                        session_id = Some(value.to_string());
+                    } else if name == "ff2k_theme" {
+                        theme_cookie = Some(value.to_string());
                     }
-                })
-            });
+                }
+            }
+        }
+
+        let fallback_theme = match theme_cookie.as_deref() {
+            Some("dark") => "dark".to_string(),
+            Some("light") => "light".to_string(),
+            _ => "auto".to_string(),
+        };
 
         let session_id = match session_id {
             Some(sid) => sid,
@@ -98,6 +111,7 @@ impl FromRequestParts<AppState> for SessionAuth {
                 return Ok(SessionAuth {
                     user: None,
                     session_id: None,
+                    theme: fallback_theme,
                 })
             }
         };
@@ -110,6 +124,7 @@ impl FromRequestParts<AppState> for SessionAuth {
                 return Ok(SessionAuth {
                     user: None,
                     session_id: Some(session_id),
+                    theme: fallback_theme,
                 });
             }
         };
@@ -123,22 +138,38 @@ impl FromRequestParts<AppState> for SessionAuth {
                 return Ok(SessionAuth {
                     user: None,
                     session_id: Some(session_id),
+                    theme: fallback_theme,
                 })
             }
         };
 
         // Query user from PostgreSQL
         let user: Option<User> = sqlx::query_as::<_, User>(
-            "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at FROM users WHERE id = $1"
+            "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at FROM users WHERE id = $1"
         )
         .bind(user_id)
         .fetch_optional(state.db())
         .await
         .map_err(AppError::DatabaseError)?;
 
+        let final_theme = if let Some(ref t) = theme_cookie {
+            if t == "dark" || t == "light" || t == "auto" {
+                t.clone()
+            } else if let Some(ref u) = user {
+                u.theme_preference.clone()
+            } else {
+                "auto".to_string()
+            }
+        } else if let Some(ref u) = user {
+            u.theme_preference.clone()
+        } else {
+            "auto".to_string()
+        };
+
         Ok(SessionAuth {
             user,
             session_id: Some(session_id),
+            theme: final_theme,
         })
     }
 }
@@ -166,6 +197,7 @@ mod tests {
             reading_history_enabled: true,
             reading_list_public: true,
             reading_speed_wpm: 250,
+            theme_preference: "auto".to_string(),
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }
@@ -176,9 +208,11 @@ mod tests {
         let auth_reader = SessionAuth {
             user: Some(mock_user_with_role(UserRole::Reader)),
             session_id: Some("sess1".to_string()),
+            theme: "auto".to_string(),
         };
         assert_eq!(auth_reader.username(), "testuser");
         assert_eq!(auth_reader.role_str(), "reader");
+        assert_eq!(auth_reader.theme(), "auto");
         assert!(!auth_reader.is_author());
         assert!(!auth_reader.is_moderator());
         assert!(!auth_reader.is_admin());
@@ -186,8 +220,10 @@ mod tests {
         let auth_author = SessionAuth {
             user: Some(mock_user_with_role(UserRole::Author)),
             session_id: Some("sess2".to_string()),
+            theme: "dark".to_string(),
         };
         assert_eq!(auth_author.role_str(), "author");
+        assert_eq!(auth_author.theme(), "dark");
         assert!(auth_author.is_author());
         assert!(!auth_author.is_moderator());
         assert!(!auth_author.is_admin());
@@ -195,8 +231,10 @@ mod tests {
         let auth_moderator = SessionAuth {
             user: Some(mock_user_with_role(UserRole::Moderator)),
             session_id: Some("sess3".to_string()),
+            theme: "light".to_string(),
         };
         assert_eq!(auth_moderator.role_str(), "moderator");
+        assert_eq!(auth_moderator.theme(), "light");
         assert!(auth_moderator.is_author());
         assert!(auth_moderator.is_moderator());
         assert!(!auth_moderator.is_admin());
@@ -204,6 +242,7 @@ mod tests {
         let auth_admin = SessionAuth {
             user: Some(mock_user_with_role(UserRole::Admin)),
             session_id: Some("sess4".to_string()),
+            theme: "auto".to_string(),
         };
         assert_eq!(auth_admin.role_str(), "admin");
         assert!(auth_admin.is_author());
@@ -216,9 +255,11 @@ mod tests {
         let auth_anon = SessionAuth {
             user: None,
             session_id: None,
+            theme: "auto".to_string(),
         };
         assert_eq!(auth_anon.username(), "");
         assert_eq!(auth_anon.role_str(), "");
+        assert_eq!(auth_anon.theme(), "auto");
         assert!(!auth_anon.is_author());
         assert!(!auth_anon.is_moderator());
         assert!(!auth_anon.is_admin());

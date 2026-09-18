@@ -58,7 +58,7 @@
         </div>
         <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
             {% if let Some(prog) = reading_progress %}
-            <span class="badge" style="background-color: #312e81; color: #e0e7ff;">{{ prog.reading_state_label }}</span>
+            <span class="badge badge-fandom">{{ prog.reading_state_label }}</span>
             {% endif %}
             <span class="badge {{ work.completion_status.badge_class() }}">{{ work.completion_status.label() }}</span>
             <span class="badge {{ rating_class }}">{{ rating_str }}</span>
@@ -72,7 +72,7 @@
         <div>
             <strong style="color: var(--text-muted);">Fandoms:</strong>
             {% for (name, slug) in work.fandoms %}
-            <a href="/fandoms/{{ slug }}" class="badge" style="background-color: #312e81; color: #c7d2fe; text-decoration: none; margin-left: 0.25rem;">{{ name }}</a>
+            <a href="/fandoms/{{ slug }}" class="badge badge-fandom" style="margin-left: 0.25rem;">{{ name }}</a>
             {% endfor %}
         </div>
         {% endif %}
@@ -82,7 +82,7 @@
         <div>
             <strong style="color: var(--text-muted);">Warnings:</strong>
             {% for (name, desc) in work.warnings %}
-            <span class="badge" style="background-color: #7f1d1d; color: #fca5a5; margin-left: 0.25rem;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+            <span class="badge badge-warning" style="margin-left: 0.25rem;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
             {% endfor %}
         </div>
         {% endif %}
@@ -92,7 +92,7 @@
         <div>
             <strong style="color: var(--text-muted);">Categories:</strong>
             {% for (name, desc) in work.categories %}
-            <span class="badge" style="background-color: #14532d; color: #86efac; margin-left: 0.25rem;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+            <span class="badge badge-category" style="margin-left: 0.25rem;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
             {% endfor %}
         </div>
         {% endif %}
@@ -102,7 +102,7 @@
         <div>
             <strong style="color: var(--text-muted);">Relationships:</strong>
             {% for r in work.relationships %}
-            <span class="badge" style="background-color: #701a75; color: #f5d0fe; margin-left: 0.25rem;">{{ r }}</span>
+            <span class="badge badge-relation" style="margin-left: 0.25rem;">{{ r }}</span>
             {% endfor %}
         </div>
         {% endif %}
@@ -112,7 +112,7 @@
         <div>
             <strong style="color: var(--text-muted);">Characters:</strong>
             {% for ch in work.characters %}
-            <span class="badge" style="background-color: var(--tag-bg); color: var(--tag-text); margin-left: 0.25rem;">{{ ch }}</span>
+            <span class="badge badge-character" style="margin-left: 0.25rem;">{{ ch }}</span>
             {% endfor %}
         </div>
         {% endif %}
@@ -122,7 +122,7 @@
         <div>
             <strong style="color: var(--text-muted);">Tags & Tropes:</strong>
             {% for (name, desc) in work.flavors %}
-            <span class="badge" style="background-color: #1e293b; border: 1px solid var(--border-color); color: var(--text-muted); margin-left: 0.25rem;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+            <span class="badge badge-flavor" style="margin-left: 0.25rem;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
             {% endfor %}
         </div>
         {% endif %}
@@ -163,7 +163,7 @@
             </div>
             {% else %}
                 {% if epub_available %}
-                <a href="/works/{{ work.slug }}/export/epub" class="badge" style="background-color: #065f46; color: #a7f3d0; padding: 0.5rem 1rem; text-decoration: none; font-weight: 500;">
+                <a href="/works/{{ work.slug }}/export/epub" class="badge badge-export-epub" style="padding: 0.5rem 1rem; font-weight: 500;">
                     📥 Download EPUB
                 </a>
                 {% else %}
@@ -173,7 +173,7 @@
                 {% endif %}
 
                 {% if pdf_available %}
-                <a href="/works/{{ work.slug }}/export/pdf" class="badge" style="background-color: #1e3a8a; color: #bfdbfe; padding: 0.5rem 1rem; text-decoration: none; font-weight: 500;">
+                <a href="/works/{{ work.slug }}/export/pdf" class="badge badge-export-pdf" style="padding: 0.5rem 1rem; font-weight: 500;">
                     📥 Download PDF
                 </a>
                 {% else %}
@@ -229,7 +229,7 @@
                 <strong>Chapter {{ ch.sequence_number }}:</strong> 
                 <a href="/works/{{ work.slug }}/chapters/{{ ch.sequence_number }}" style="color: var(--primary); font-weight: 500; margin-left: 0.5rem;">{{ ch.title }}</a>
                 {% if ch.is_completed %}
-                <span class="badge" style="background-color: #064e3b; color: #d1fae5; margin-left: 0.5rem; font-size: 0.75rem;">✓ Read</span>
+                <span class="badge badge-complete" style="margin-left: 0.5rem; font-size: 0.75rem;">✓ Read</span>
                 {% endif %}
             </div>
             <div style="color: var(--text-muted); font-size: 0.85rem; display: flex; gap: 0.75rem;">
@@ -269,7 +269,7 @@
 
             <!-- State A: Already liked in this browser -->
             <template x-if="liked">
-                <button class="btn" disabled style="background-color: #be185d; color: white; cursor: default;">
+                <button class="btn btn-liked" disabled style="cursor: default;">
                     ❤️ Liked! (<span id="likes-count">{{ work.likes_count }}</span>)
                 </button>
             </template>

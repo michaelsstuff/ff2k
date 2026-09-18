@@ -38,6 +38,7 @@ pub struct GlobalTagOption {
 pub struct WorkFormTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub is_editing: bool,
     #[allow(dead_code)]
     pub work_id: Option<Uuid>,
@@ -60,6 +61,7 @@ pub struct WorkFormTemplate {
 pub struct ChaptersListTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub work: WorkFullMetadata,
     pub chapters: Vec<Chapter>,
 }
@@ -69,6 +71,7 @@ pub struct ChaptersListTemplate {
 pub struct ChapterEditorTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub is_editing: bool,
     pub work_id: Uuid,
     pub work_title: String,
@@ -190,6 +193,7 @@ fn parse_tags_string(s: Option<&str>) -> Vec<String> {
 
 // Work Routes
 pub async fn new_work_page(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
+    let current_theme = session_auth.theme().to_string();
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -206,6 +210,7 @@ pub async fn new_work_page(State(state): State<AppState>, session_auth: SessionA
     let template = WorkFormTemplate {
         current_username: user.username,
         current_user_role,
+        current_theme,
         is_editing: false,
         work_id: None,
         title: String::new(),
@@ -230,6 +235,7 @@ pub async fn new_work_submit(
     session_auth: SessionAuth,
     axum::Form(form): axum::Form<WorkFormPayload>,
 ) -> Response {
+    let current_theme = session_auth.theme().to_string();
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -277,6 +283,7 @@ pub async fn new_work_submit(
             let template = WorkFormTemplate {
                 current_username: user.username,
                 current_user_role,
+                current_theme,
                 is_editing: false,
                 work_id: None,
                 title: form.title,
@@ -304,6 +311,7 @@ pub async fn edit_work_page(
     session_auth: SessionAuth,
     Path(work_id): Path<Uuid>,
 ) -> Response {
+    let current_theme = session_auth.theme().to_string();
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -335,6 +343,7 @@ pub async fn edit_work_page(
     let template = WorkFormTemplate {
         current_username: user.username,
         current_user_role,
+        current_theme,
         is_editing: true,
         work_id: Some(work.id),
         title: work.title,
@@ -369,6 +378,7 @@ pub async fn edit_work_submit(
     Path(work_id): Path<Uuid>,
     axum::Form(form): axum::Form<WorkFormPayload>,
 ) -> Response {
+    let current_theme = session_auth.theme().to_string();
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -415,6 +425,7 @@ pub async fn edit_work_submit(
             let template = WorkFormTemplate {
                 current_username: user.username,
                 current_user_role,
+                current_theme,
                 is_editing: true,
                 work_id: Some(work_id),
                 title: form.title,
@@ -460,6 +471,7 @@ pub async fn chapters_list_page(
     session_auth: SessionAuth,
     Path(work_id): Path<Uuid>,
 ) -> Response {
+    let current_theme = session_auth.theme().to_string();
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -487,6 +499,7 @@ pub async fn chapters_list_page(
     let template = ChaptersListTemplate {
         current_username: user.username,
         current_user_role,
+        current_theme,
         work: meta,
         chapters,
     };
@@ -499,6 +512,7 @@ pub async fn new_chapter_page(
     session_auth: SessionAuth,
     Path(work_id): Path<Uuid>,
 ) -> Response {
+    let current_theme = session_auth.theme().to_string();
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -517,6 +531,7 @@ pub async fn new_chapter_page(
     let template = ChapterEditorTemplate {
         current_username: user.username,
         current_user_role,
+        current_theme,
         is_editing: false,
         work_id,
         work_title: work.title,
@@ -539,6 +554,7 @@ pub async fn new_chapter_submit(
     Path(work_id): Path<Uuid>,
     axum::Form(form): axum::Form<ChapterFormPayload>,
 ) -> Response {
+    let current_theme = session_auth.theme().to_string();
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -564,6 +580,7 @@ pub async fn new_chapter_submit(
             let template = ChapterEditorTemplate {
                 current_username: user.username,
                 current_user_role,
+                current_theme,
                 is_editing: false,
                 work_id,
                 work_title: work.title,
@@ -586,6 +603,7 @@ pub async fn edit_chapter_page(
     session_auth: SessionAuth,
     Path((work_id, seq)): Path<(Uuid, i32)>,
 ) -> Response {
+    let current_theme = session_auth.theme().to_string();
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -611,6 +629,7 @@ pub async fn edit_chapter_page(
     let template = ChapterEditorTemplate {
         current_username: user.username,
         current_user_role,
+        current_theme,
         is_editing: true,
         work_id,
         work_title: work.title,
@@ -633,6 +652,7 @@ pub async fn edit_chapter_submit(
     Path((work_id, seq)): Path<(Uuid, i32)>,
     axum::Form(form): axum::Form<ChapterFormPayload>,
 ) -> Response {
+    let current_theme = session_auth.theme().to_string();
     let user = match session_auth.user {
         Some(u) => u,
         None => return Redirect::to("/login").into_response(),
@@ -658,6 +678,7 @@ pub async fn edit_chapter_submit(
             let template = ChapterEditorTemplate {
                 current_username: user.username,
                 current_user_role,
+                current_theme,
                 is_editing: true,
                 work_id,
                 work_title: work.title,

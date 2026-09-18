@@ -68,6 +68,7 @@ impl From<work_service::WorkFullMetadata> for WorkViewItem {
 pub struct IndexTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub country_code: String,
     pub works: Vec<WorkViewItem>,
 }
@@ -79,6 +80,7 @@ pub async fn index_handler(
 ) -> impl IntoResponse {
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
+    let current_theme = session_auth.theme().to_string();
 
     let works = work_service::list_published_works(
         &state,
@@ -106,6 +108,7 @@ pub async fn index_handler(
     IndexTemplate {
         current_username,
         current_user_role,
+        current_theme,
         country_code: geo.country_code,
         works: work_items,
     }

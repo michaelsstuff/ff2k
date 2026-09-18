@@ -70,6 +70,10 @@ pub fn router() -> Router<AppState> {
                 .delete(reading_progress::clear_reading_history),
         )
         .route(
+            "/users/preferences/theme",
+            post(users::update_theme_preference),
+        )
+        .route(
             "/users/:username/reading-list",
             get(reading_progress::get_public_reading_list),
         )

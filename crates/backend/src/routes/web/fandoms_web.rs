@@ -27,6 +27,7 @@ pub struct FandomViewItem {
 pub struct FandomsListTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub fandoms: Vec<FandomViewItem>,
 }
 
@@ -35,6 +36,7 @@ pub struct FandomsListTemplate {
 pub struct FandomDetailTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub fandom: FandomViewItem,
     pub characters: Vec<String>,
     pub works: Vec<WorkViewItem>,
@@ -46,6 +48,7 @@ pub async fn list_fandoms_web(
 ) -> impl IntoResponse {
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
+    let current_theme = session_auth.theme().to_string();
 
     let fandoms = crate::services::tag_service::list_all_fandoms(&state)
         .await
@@ -64,6 +67,7 @@ pub async fn list_fandoms_web(
     FandomsListTemplate {
         current_username,
         current_user_role,
+        current_theme,
         fandoms: fandom_items,
     }
 }
@@ -76,6 +80,7 @@ pub async fn get_fandom_web(
 ) -> Response {
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
+    let current_theme = session_auth.theme().to_string();
 
     // Query fandom strictly by human-readable slug
     let fandom = match crate::services::tag_service::get_fandom_by_slug(&state, &slug_or_id).await {
@@ -120,6 +125,7 @@ pub async fn get_fandom_web(
     let template = FandomDetailTemplate {
         current_username,
         current_user_role,
+        current_theme,
         fandom: FandomViewItem {
             id: fandom.id,
             name: fandom.name,

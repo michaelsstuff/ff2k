@@ -41,6 +41,7 @@ pub struct WorksBrowseQuery {
 pub struct WorksListTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub country_code: String,
     pub works: Vec<WorkViewItem>,
     pub current_sort: String,
@@ -52,6 +53,7 @@ pub struct WorksListTemplate {
 pub struct WorkDetailTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     pub is_logged_in: bool,
     pub work: WorkFullMetadata,
     pub rating_str: String,
@@ -97,6 +99,7 @@ pub struct ChapterItem {
 pub struct ChapterReadTemplate {
     pub current_username: String,
     pub current_user_role: String,
+    pub current_theme: String,
     #[allow(dead_code)]
     pub work_id: Uuid,
     pub work_slug: String,
@@ -163,6 +166,7 @@ pub async fn list_works_web(
     WorksListTemplate {
         current_username,
         current_user_role,
+        current_theme: session_auth.theme().to_string(),
         country_code: geo.country_code,
         works: work_items,
         current_sort,
@@ -295,6 +299,7 @@ pub async fn get_work_web(
     let template = WorkDetailTemplate {
         current_username,
         current_user_role,
+        current_theme: session_auth.theme().to_string(),
         is_logged_in,
         work: meta,
         rating_str: work.rating.display_name().to_string(),
@@ -674,6 +679,7 @@ pub async fn read_chapter_web(
     let template = ChapterReadTemplate {
         current_username,
         current_user_role,
+        current_theme: session_auth.theme().to_string(),
         work_id: work.id,
         work_slug: work.slug,
         work_title: work.title,

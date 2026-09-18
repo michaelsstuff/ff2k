@@ -1,8 +1,15 @@
-use crate::{extractors::ApiAuth, state::AppState};
-use axum::{extract::State, Json};
+use crate::{
+    extractors::{ApiAuth, SessionAuth},
+    state::AppState,
+};
+use axum::{
+    extract::State,
+    response::{IntoResponse, Response},
+    Json,
+};
 use serde::Serialize;
 use shared::{
-    models::{UpdatePreferencesRequest, User, UserRole, UserStatus},
+    models::{UpdatePreferencesRequest, UpdateThemePreferenceRequest, User, UserRole, UserStatus},
     AppResult,
 };
 use uuid::Uuid;
@@ -23,6 +30,7 @@ pub struct UserProfileResponse {
     pub reading_history_enabled: bool,
     pub reading_list_public: bool,
     pub reading_speed_wpm: i32,
+    pub theme_preference: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -43,6 +51,7 @@ impl From<User> for UserProfileResponse {
             reading_history_enabled: u.reading_history_enabled,
             reading_list_public: u.reading_list_public,
             reading_speed_wpm: u.reading_speed_wpm,
+            theme_preference: u.theme_preference,
             created_at: u.created_at,
         }
     }
@@ -105,10 +114,65 @@ pub async fn update_user_preferences(
             reading_history_enabled: req.reading_history_enabled,
             reading_list_public: req.reading_list_public,
             reading_speed_wpm: req.reading_speed_wpm,
+            theme_preference: req.theme_preference,
             new_password_hash: None,
         },
     )
     .await?;
 
     Ok(Json(UserProfileResponse::from(updated_user)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/users/preferences/theme",
+    tag = "Users",
+    request_body = UpdateThemePreferenceRequest,
+    responses(
+        (status = 200, description = "Theme preference updated successfully"),
+        (status = 400, description = "Invalid theme value")
+    ),
+    security(
+        ("session_cookie" = []),
+        ("bearer_auth" = [])
+    )
+)]
+pub async fn update_theme_preference(
+    State(state): State<AppState>,
+    session_auth: SessionAuth,
+    Json(req): Json<UpdateThemePreferenceRequest>,
+) -> AppResult<Response> {
+    let theme = req.theme.to_lowercase();
+    if theme != "auto" && theme != "dark" && theme != "light" {
+        return Err(shared::AppError::BadRequest(
+            "Invalid theme preference. Must be 'auto', 'dark', or 'light'.".to_string(),
+        ));
+    }
+
+    if let Some(user) = &session_auth.user {
+        crate::services::user_service::update_user_theme(&state, user.id, &theme).await?;
+    }
+
+    let cookie_val = format!(
+        "ff2k_theme={}; Path=/; SameSite=Lax; Max-Age={}",
+        theme,
+        365 * 24 * 60 * 60
+    );
+
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::SET_COOKIE,
+        cookie_val
+            .parse()
+            .map_err(|e: axum::http::header::InvalidHeaderValue| {
+                shared::AppError::InternalServerError(e.to_string())
+            })?,
+    );
+
+    let body = Json(serde_json::json!({
+        "status": "ok",
+        "theme": theme
+    }));
+
+    Ok((headers, body).into_response())
 }

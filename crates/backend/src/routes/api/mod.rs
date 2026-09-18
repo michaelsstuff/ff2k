@@ -17,7 +17,10 @@ use crate::{
             __path_create_personal_access_token, __path_list_personal_access_tokens,
             __path_revoke_personal_access_token,
         },
-        users::{__path_get_current_user, __path_update_user_preferences, UserProfileResponse},
+        users::{
+            __path_get_current_user, __path_update_theme_preference,
+            __path_update_user_preferences, UserProfileResponse,
+        },
         works::{
             __path_create_chapter, __path_create_work, __path_download_epub_api,
             __path_download_pdf_api, __path_get_chapter, __path_get_work,
@@ -96,7 +99,8 @@ impl Modify for SecurityAddon {
         list_taxonomy,
         list_fandom_scoped_tags,
         get_current_user,
-        update_user_preferences
+        update_user_preferences,
+        update_theme_preference
     ),
     components(schemas(
         HealthResponse,
@@ -107,6 +111,7 @@ impl Modify for SecurityAddon {
         PatCreatedResponse,
         PatListItem,
         UpdatePreferencesRequest,
+        shared::models::UpdateThemePreferenceRequest,
         UserProfileResponse,
         CreateWorkRequest,
         CreateChapterRequest,
