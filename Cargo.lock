@@ -6724,7 +6724,6 @@ dependencies = [
  "flate2",
  "form_urlencoded",
  "futures-channel",
- "futures-core",
  "futures-sink",
  "futures-util",
  "generic-array",

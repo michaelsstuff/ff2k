@@ -1,0 +1,28 @@
+# Cargo Audit Configuration
+# https://docs.rs/cargo-audit/latest/cargo_audit/config/
+
+[advisories]
+ignore = [
+    # h2 unbounded empty DATA frames (required by aws-smithy-http-client -> hyper 0.14)
+    "RUSTSEC-2026-0258",
+
+    # quick-xml quadratic run time & memory-exhaustion DoS (required by typst -> citationberg)
+    "RUSTSEC-2026-0194",
+    "RUSTSEC-2026-0195",
+
+    # rsa Marvin Attack sidechannel (locked in Cargo.lock by sqlx optional mysql driver)
+    "RUSTSEC-2023-0071",
+
+    # rustls-webpki name constraints & CRL parsing vulnerabilities (required by aws-smithy-http-client -> rustls 0.21)
+    "RUSTSEC-2026-0099",
+    "RUSTSEC-2026-0104",
+    "RUSTSEC-2026-0098",
+
+    # Unmaintained crates in deep transitive dependencies
+    "RUSTSEC-2025-0141", # bincode
+    "RUSTSEC-2024-0436", # paste
+    "RUSTSEC-2026-0173", # proc-macro-error2
+    "RUSTSEC-2026-0206", # rustybuzz (typst)
+    "RUSTSEC-2026-0192", # ttf-parser (typst)
+    "RUSTSEC-2024-0320", # yaml-rust (typst -> syntect)
+]

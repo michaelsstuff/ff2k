@@ -57,12 +57,10 @@ jobs:
         run: cargo binstall cargo-audit cargo-deny --no-confirm
 
       - name: Run cargo audit (Advisories)
-        run: cargo audit || echo "::warning::cargo audit found vulnerabilities!"
-        continue-on-error: true
+        run: cargo audit
 
       - name: Run cargo deny (Advisories)
-        run: cargo deny check advisories || echo "::warning::cargo deny found advisories!"
-        continue-on-error: true
+        run: cargo deny check advisories
 
       - name: Run cargo deny (Licenses, Bans, Sources)
         run: cargo deny check bans licenses sources
