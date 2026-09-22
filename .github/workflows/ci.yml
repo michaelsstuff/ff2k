@@ -104,6 +104,8 @@ jobs:
 
   build-artifacts:
     name: "Build & Archive Artifacts"
+    # Disabled to conserve GitHub Actions artifact storage quota; tests compile directly with rust-cache
+    if: false
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout Code
@@ -160,17 +162,19 @@ jobs:
 
   unit-tests:
     name: "Unit Tests"
-    needs: build-artifacts
+    needs: lint
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
 
-      - name: Download Test Archive
-        uses: actions/download-artifact@v8
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
         with:
-          name: tests-archive
-          path: .
+          shared-key: "ff2k-ci"
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@v2
@@ -178,11 +182,11 @@ jobs:
           tool: nextest
 
       - name: Run Fast Unit Tests
-        run: cargo nextest run --archive-file tests.tar.zst --workspace-remap . -E 'kind(lib) | kind(bin)'
+        run: cargo nextest run --workspace -E 'kind(lib) | kind(bin)'
 
   backend-integration-tests:
     name: "Backend Integration Tests"
-    needs: build-artifacts
+    needs: [lint, unit-tests]
     runs-on: ubuntu-26.04
     services:
       postgres:
@@ -217,11 +221,13 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v7
 
-      - name: Download Test Archive
-        uses: actions/download-artifact@v8
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
         with:
-          name: tests-archive
-          path: .
+          shared-key: "ff2k-ci"
 
       - name: Install cargo-nextest and SQLx CLI
         uses: taiki-e/install-action@v2
@@ -253,12 +259,12 @@ jobs:
           sqlx migrate run
 
       - name: Run Integration Tests
-        run: cargo nextest run --archive-file tests.tar.zst --workspace-remap . -E 'kind(test)'
+        run: cargo nextest run --workspace -E 'kind(test)'
 
 
   e2e-playwright-tests:
     name: "E2E Playwright Tests"
-    needs: build-artifacts
+    needs: [lint, unit-tests]
     runs-on: ubuntu-26.04
     services:
       postgres:
@@ -293,14 +299,16 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v7
 
-      - name: Download Application Binaries
-        uses: actions/download-artifact@v8
-        with:
-          name: app-binaries
-          path: target/debug
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Make Binaries Executable
-        run: chmod +x target/debug/*
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "ff2k-ci"
+
+      - name: Build Application Binaries
+        run: cargo build --workspace --bins
 
       - name: Install SQLx CLI
         uses: taiki-e/install-action@v2
@@ -386,8 +394,9 @@ jobs:
 
   build-dev-images:
     name: "Build and Push Alpha Images"
+    # Disabled to conserve GitHub Container Registry storage until production deployment is needed
+    if: false # was: github.ref == 'refs/heads/develop' && github.event_name == 'push'
     needs: [lint, unit-tests, backend-integration-tests, e2e-playwright-tests]
-    if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout Code
