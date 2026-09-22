@@ -41,19 +41,19 @@
             <!-- Tags Row -->
             <div class="tags-container" style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.75rem; align-items: center; font-size: 0.85rem;">
                 {% for fandom in work.fandoms %}
-                    <a href="/fandoms/{{ fandom.1 }}" class="badge badge-fandom" style="font-weight: 600;">{{ fandom.0 }}</a>
+                    <a href="/fandoms/{{ fandom.slug }}" class="badge badge-fandom" style="font-weight: 600;">{{ fandom.name }}</a>
                 {% endfor %}
 
-                {% for (name, desc) in work.warnings %}
-                    <span class="badge badge-warning"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+                {% for warning in work.warnings %}
+                    <span class="badge badge-warning"{% if let Some(d) = warning.description %} title="{{ d }}"{% endif %}>{{ warning.name }}</span>
                 {% endfor %}
 
-                {% for (name, desc) in work.categories %}
-                    <span class="badge badge-category"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+                {% for category in work.categories %}
+                    <span class="badge badge-category"{% if let Some(d) = category.description %} title="{{ d }}"{% endif %}>{{ category.name }}</span>
                 {% endfor %}
 
-                {% for (name, desc) in work.flavors %}
-                    <span class="badge badge-flavor"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+                {% for flavor in work.flavors %}
+                    <span class="badge badge-flavor"{% if let Some(d) = flavor.description %} title="{{ d }}"{% endif %}>{{ flavor.name }}</span>
                 {% endfor %}
             </div>
 

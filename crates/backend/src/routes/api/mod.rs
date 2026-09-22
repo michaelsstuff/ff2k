@@ -11,11 +11,15 @@ use crate::{
             __path_clear_reading_history, __path_delete_work_progress,
             __path_get_my_reading_history, __path_get_public_reading_list,
             __path_get_work_progress, __path_update_chapter_progress_session,
+            ReadingHistoryListResponse,
         },
-        tags::{__path_list_fandom_scoped_tags, __path_list_taxonomy, TagTaxonomyResponse},
+        tags::{
+            __path_list_fandom_scoped_tags, __path_list_taxonomy, ScopedTagListResponse,
+            TagTaxonomyResponse,
+        },
         tokens::{
             __path_create_personal_access_token, __path_list_personal_access_tokens,
-            __path_revoke_personal_access_token,
+            __path_revoke_personal_access_token, PatListResponse,
         },
         users::{
             __path_get_current_user, __path_update_theme_preference,
@@ -26,7 +30,8 @@ use crate::{
             __path_download_pdf_api, __path_get_chapter, __path_get_work,
             __path_get_work_export_status, __path_like_work_api, __path_list_works,
             __path_queue_work_export_api, ExportQueuedResponse, ExportReadyResponse,
-            ExportStatusQueuedResponse, LikeWorkResponse, WorkExportStatusResponse, WorkResponse,
+            ExportStatusQueuedResponse, LikeWorkResponse, WorkExportStatusResponse,
+            WorkListResponse, WorkResponse,
         },
     },
     state::AppState,
@@ -34,10 +39,11 @@ use crate::{
 use axum::Router;
 use shared::models::{
     AuthResponse, ChapterDetailsResponse, CompletionStatus, ContentRating, CreateChapterRequest,
-    CreatePatRequest, CreateWorkRequest, Fandom, GlobalTag, GlobalTagType, LoginRequest,
+    CreatePatRequest, CreateWorkRequest, Fandom, FandomTag, GlobalTag, GlobalTagType, LoginRequest,
     PatCreatedResponse, PatListItem, ReadingHistoryItem, ReadingTimeEstimate, RegisterRequest,
     ScopedTag, ScopedTagType, UpdatePreferencesRequest, UpdateReadingProgressRequest,
     UserReadingState, UserRole, UserStatus, WorkProgressResponse, WorkSortOrder, WorkStatus,
+    WorkTag,
 };
 
 use utoipa::{
@@ -117,6 +123,7 @@ impl Modify for SecurityAddon {
         CreateChapterRequest,
         ChapterDetailsResponse,
         WorkResponse,
+        WorkListResponse,
         LikeWorkResponse,
         ContentRating,
         WorkStatus,
@@ -126,6 +133,7 @@ impl Modify for SecurityAddon {
         ReadingTimeEstimate,
         WorkProgressResponse,
         ReadingHistoryItem,
+        ReadingHistoryListResponse,
         UpdateReadingProgressRequest,
         WorkExportStatusResponse,
         ExportQueuedResponse,
@@ -135,8 +143,12 @@ impl Modify for SecurityAddon {
         ScopedTagType,
         GlobalTag,
         Fandom,
+        FandomTag,
+        WorkTag,
         ScopedTag,
+        ScopedTagListResponse,
         TagTaxonomyResponse,
+        PatListResponse,
         UserRole,
         UserStatus
     )),
@@ -222,8 +234,26 @@ mod tests {
         assert!(tag_names.contains(&"Tags"));
         assert!(tag_names.contains(&"Users"));
 
-        // Verify JSON serializability
+        // Verify components contain newly refactored models
+        assert!(components.schemas.contains_key("FandomTag"));
+        assert!(components.schemas.contains_key("WorkTag"));
+        assert!(components.schemas.contains_key("WorkListResponse"));
+        assert!(components
+            .schemas
+            .contains_key("ReadingHistoryListResponse"));
+        assert!(components.schemas.contains_key("PatListResponse"));
+        assert!(components.schemas.contains_key("ScopedTagListResponse"));
+
+        // Verify JSON serializability and absence of tuple anti-patterns
         let json_str = serde_json::to_string_pretty(&openapi).expect("valid JSON");
         assert!(!json_str.is_empty());
+        assert!(
+            !json_str.contains("\"items\": false"),
+            "OpenAPI spec must not contain 'items: false' tuple anti-pattern"
+        );
+        assert!(
+            !json_str.contains("\"prefixItems\""),
+            "OpenAPI spec must not contain 'prefixItems' tuple anti-pattern"
+        );
     }
 }

@@ -5,11 +5,17 @@ use axum::{
     response::IntoResponse,
     Json,
 };
+use serde::Serialize;
 use shared::{
     models::{CreatePatRequest, PatCreatedResponse, PatListItem},
     AppResult,
 };
 use uuid::Uuid;
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct PatListResponse {
+    pub data: Vec<PatListItem>,
+}
 
 #[utoipa::path(
     post,
@@ -40,7 +46,7 @@ pub async fn create_personal_access_token(
     path = "/api/v1/tokens",
     tag = "Tokens",
     responses(
-        (status = 200, description = "List of user's personal access tokens", body = Vec<PatListItem>),
+        (status = 200, description = "List of user's personal access tokens", body = PatListResponse),
         (status = 401, description = "Authentication required")
     ),
     security(
@@ -50,10 +56,10 @@ pub async fn create_personal_access_token(
 pub async fn list_personal_access_tokens(
     State(state): State<AppState>,
     session_auth: SessionAuth,
-) -> AppResult<Json<Vec<PatListItem>>> {
+) -> AppResult<Json<PatListResponse>> {
     let user = session_auth.require_user()?;
     let list = token_service::list_tokens(&state, user.id).await?;
-    Ok(Json(list))
+    Ok(Json(PatListResponse { data: list }))
 }
 
 #[utoipa::path(

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use shared::{
     models::{
         ChapterDetailsResponse, CompletionStatus, ContentRating, CreateChapterRequest,
-        CreateWorkRequest, Work, WorkStatus,
+        CreateWorkRequest, FandomTag, WorkStatus, WorkTag,
     },
     AppError, AppResult,
 };
@@ -48,30 +48,42 @@ pub struct WorkResponse {
     pub cover_image_url: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
+    pub fandoms: Vec<FandomTag>,
+    pub warnings: Vec<WorkTag>,
 }
 
-impl From<Work> for WorkResponse {
-    fn from(w: Work) -> Self {
+impl From<work_service::WorkFullMetadata> for WorkResponse {
+    fn from(m: work_service::WorkFullMetadata) -> Self {
         Self {
-            id: w.id,
-            title: w.title,
-            summary: w.summary,
-            authors_note: w.authors_note,
-            rating: w.rating,
-            language: w.language,
-            word_count: w.word_count,
-            chapter_count: w.chapter_count,
-            likes_count: w.likes_count,
-            views_count: w.views_count,
-            bayesian_score: w.bayesian_score,
-            status: w.status,
-            completion_status: w.completion_status,
-            is_locked: w.is_locked,
-            cover_image_url: w.cover_image_url,
-            created_at: w.created_at,
-            updated_at: w.updated_at,
+            id: m.id,
+            title: m.title,
+            summary: m.summary,
+            authors_note: m.authors_note,
+            rating: m.rating,
+            language: m.language,
+            word_count: m.word_count,
+            chapter_count: m.chapter_count,
+            likes_count: m.likes_count,
+            views_count: m.views_count,
+            bayesian_score: m.bayesian_score,
+            status: m.status,
+            completion_status: m.completion_status,
+            is_locked: m.is_locked,
+            cover_image_url: m.cover_image_url,
+            created_at: m.created_at,
+            updated_at: m.updated_at,
+            fandoms: m.fandoms,
+            warnings: m.warnings,
         }
     }
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct WorkListResponse {
+    pub data: Vec<WorkResponse>,
+    pub limit: i64,
+    pub offset: i64,
+    pub total: i64,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -117,30 +129,35 @@ pub struct LikeWorkResponse {
         ListWorksQuery
     ),
     responses(
-        (status = 200, description = "List published works", body = Vec<WorkResponse>)
+        (status = 200, description = "List published works", body = WorkListResponse)
     )
 )]
 pub async fn list_works(
     State(state): State<AppState>,
     Query(query): Query<ListWorksQuery>,
     age_ctx: AgeGateContext,
-) -> AppResult<Json<Vec<WorkResponse>>> {
-    let works = work_service::list_published_works(
-        &state,
-        work_service::ListWorksFilter {
-            fandom_id: query.fandom_id,
-            fandom_slug: None,
-            query: query.q,
-            sort: query.sort,
-            is_adult_verified: age_ctx.is_adult_verified,
-            limit: query.limit.unwrap_or(20),
-            offset: query.offset.unwrap_or(0),
-        },
-    )
-    .await?;
+) -> AppResult<Json<WorkListResponse>> {
+    let limit = query.limit.unwrap_or(20);
+    let offset = query.offset.unwrap_or(0);
+    let filter = work_service::ListWorksFilter {
+        fandom_id: query.fandom_id,
+        fandom_slug: None,
+        query: query.q,
+        sort: query.sort,
+        is_adult_verified: age_ctx.is_adult_verified,
+        limit,
+        offset,
+    };
 
+    let total = work_service::count_published_works(&state, &filter).await?;
+    let works = work_service::list_published_works_full(&state, filter).await?;
     let response = works.into_iter().map(WorkResponse::from).collect();
-    Ok(Json(response))
+    Ok(Json(WorkListResponse {
+        data: response,
+        limit,
+        offset,
+        total,
+    }))
 }
 
 #[utoipa::path(
@@ -168,7 +185,8 @@ pub async fn get_work(
         age_ctx.require_adult_access()?;
     }
 
-    let response = WorkResponse::from(work);
+    let meta = work_service::fetch_work_full_metadata(&state, work).await?;
+    let response = WorkResponse::from(meta);
     Ok(Json(response))
 }
 
@@ -193,7 +211,8 @@ pub async fn create_work(
 ) -> AppResult<impl IntoResponse> {
     let user = session_auth.require_user()?;
     let work = work_service::create_work(&state, user, req).await?;
-    Ok((StatusCode::CREATED, Json(WorkResponse::from(work))))
+    let meta = work_service::fetch_work_full_metadata(&state, work).await?;
+    Ok((StatusCode::CREATED, Json(WorkResponse::from(meta))))
 }
 
 #[utoipa::path(

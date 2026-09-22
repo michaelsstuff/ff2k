@@ -1,3 +1,4 @@
+use super::tag::FandomTag;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::Type;
@@ -123,7 +124,7 @@ pub struct ReadingHistoryItem {
     pub slug: String,
     pub summary: String,
     pub authors: Vec<String>,
-    pub fandoms: Vec<(String, String)>,
+    pub fandoms: Vec<FandomTag>,
     pub rating: String,
     pub rating_class: String,
     pub completion_status_label: String,

@@ -6,6 +6,7 @@ use crate::{
 use askama::Template;
 use askama_axum::IntoResponse;
 use axum::extract::State;
+use shared::models::{FandomTag, WorkTag};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -26,13 +27,13 @@ pub struct WorkViewItem {
     pub views_count: i32,
     #[allow(dead_code)]
     pub bayesian_score: f64,
-    pub fandoms: Vec<(String, String)>,
+    pub fandoms: Vec<FandomTag>,
     pub authors: Vec<String>,
-    pub warnings: Vec<(String, Option<String>)>,
-    pub categories: Vec<(String, Option<String>)>,
+    pub warnings: Vec<WorkTag>,
+    pub categories: Vec<WorkTag>,
     pub relationships: Vec<String>,
     pub characters: Vec<String>,
-    pub flavors: Vec<(String, Option<String>)>,
+    pub flavors: Vec<WorkTag>,
 }
 
 impl From<work_service::WorkFullMetadata> for WorkViewItem {

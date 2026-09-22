@@ -4,8 +4,9 @@ use deadpool_redis::redis::AsyncCommands;
 use shared::{
     models::{
         calculate_reading_time_minutes, calculate_remaining_time_minutes, format_reading_time,
-        format_remaining_time, Chapter, CompletionStatus, ReadingHistoryItem, ReadingTimeEstimate,
-        UpdateReadingProgressRequest, User, UserReadingState, WorkProgressResponse,
+        format_remaining_time, Chapter, CompletionStatus, FandomTag, ReadingHistoryItem,
+        ReadingTimeEstimate, UpdateReadingProgressRequest, User, UserReadingState,
+        WorkProgressResponse,
     },
     AppError, AppResult,
 };
@@ -459,13 +460,11 @@ pub async fn get_user_reading_history(
         .await
         .unwrap_or_default();
 
-        let fandoms: Vec<(String, String)> = fandom_rows
+        let fandoms: Vec<FandomTag> = fandom_rows
             .into_iter()
-            .map(|fr| {
-                (
-                    fr.try_get("name").unwrap_or_default(),
-                    fr.try_get("slug").unwrap_or_default(),
-                )
+            .map(|fr| FandomTag {
+                name: fr.try_get("name").unwrap_or_default(),
+                slug: fr.try_get("slug").unwrap_or_default(),
             })
             .collect();
 

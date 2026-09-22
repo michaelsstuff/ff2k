@@ -9,7 +9,7 @@ use axum::{
     response::IntoResponse,
     Json,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use shared::{
     models::{
         ReadingHistoryItem, UpdateReadingProgressRequest, UserReadingState, WorkProgressResponse,
@@ -17,6 +17,11 @@ use shared::{
     AppError, AppResult,
 };
 use uuid::Uuid;
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct ReadingHistoryListResponse {
+    pub data: Vec<ReadingHistoryItem>,
+}
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 pub struct ReadingHistoryQuery {
@@ -113,7 +118,7 @@ pub async fn update_chapter_progress_session(
         ReadingHistoryQuery
     ),
     responses(
-        (status = 200, description = "Current user's reading history", body = Vec<ReadingHistoryItem>),
+        (status = 200, description = "Current user's reading history", body = ReadingHistoryListResponse),
         (status = 401, description = "Authentication required")
     ),
     security(
@@ -124,12 +129,12 @@ pub async fn get_my_reading_history(
     State(state): State<AppState>,
     session_auth: SessionAuth,
     Query(query): Query<ReadingHistoryQuery>,
-) -> AppResult<Json<Vec<ReadingHistoryItem>>> {
+) -> AppResult<Json<ReadingHistoryListResponse>> {
     let user = session_auth.require_user()?;
 
     let items =
         reading_progress_service::get_user_reading_history(&state, user, query.state).await?;
-    Ok(Json(items))
+    Ok(Json(ReadingHistoryListResponse { data: items }))
 }
 
 #[utoipa::path(
@@ -186,7 +191,7 @@ pub async fn clear_reading_history(
         ("username" = String, Path, description = "User's username")
     ),
     responses(
-        (status = 200, description = "Public reading list", body = Vec<ReadingHistoryItem>),
+        (status = 200, description = "Public reading list", body = ReadingHistoryListResponse),
         (status = 403, description = "Reading list is private"),
         (status = 404, description = "User not found")
     ),
@@ -198,7 +203,7 @@ pub async fn get_public_reading_list(
     State(state): State<AppState>,
     session_auth: SessionAuth,
     Path(username): Path<String>,
-) -> AppResult<Json<Vec<ReadingHistoryItem>>> {
+) -> AppResult<Json<ReadingHistoryListResponse>> {
     let target_user =
         crate::services::user_service::get_user_by_username(&state, &username).await?;
 
@@ -211,5 +216,5 @@ pub async fn get_public_reading_list(
 
     let items =
         reading_progress_service::get_user_reading_history(&state, &target_user, None).await?;
-    Ok(Json(items))
+    Ok(Json(ReadingHistoryListResponse { data: items }))
 }

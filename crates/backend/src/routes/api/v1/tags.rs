@@ -16,6 +16,11 @@ pub struct TagTaxonomyResponse {
     pub fandoms: Vec<Fandom>,
 }
 
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct ScopedTagListResponse {
+    pub data: Vec<ScopedTag>,
+}
+
 #[utoipa::path(
     get,
     path = "/api/v1/tags/taxonomy",
@@ -42,14 +47,14 @@ pub async fn list_taxonomy(State(state): State<AppState>) -> AppResult<Json<TagT
         ("fandom_id" = Uuid, Path, description = "Fandom UUID")
     ),
     responses(
-        (status = 200, description = "Scoped tags for fandom", body = Vec<ScopedTag>),
+        (status = 200, description = "Scoped tags for fandom", body = ScopedTagListResponse),
         (status = 404, description = "Fandom not found")
     )
 )]
 pub async fn list_fandom_scoped_tags(
     State(state): State<AppState>,
     Path(fandom_id): Path<Uuid>,
-) -> AppResult<Json<Vec<ScopedTag>>> {
+) -> AppResult<Json<ScopedTagListResponse>> {
     let tags = tag_service::list_fandom_scoped_tags(&state, fandom_id).await?;
-    Ok(Json(tags))
+    Ok(Json(ScopedTagListResponse { data: tags }))
 }

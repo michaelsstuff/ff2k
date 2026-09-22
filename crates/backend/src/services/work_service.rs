@@ -4,7 +4,7 @@ use shared::{
     content::{calculate_word_count, sanitize_html},
     models::{
         Chapter, ChapterDetailsResponse, ContentRating, CreateChapterRequest, CreateWorkRequest,
-        ScopedTagType, UpdateChapterRequest, UpdateWorkRequest, User, Work,
+        FandomTag, ScopedTagType, UpdateChapterRequest, UpdateWorkRequest, User, Work, WorkTag,
     },
     AppError, AppResult, BackgroundJob,
 };
@@ -52,12 +52,12 @@ pub struct WorkFullMetadata {
     pub is_locked: bool,
     #[allow(dead_code)]
     pub cover_image_url: Option<String>,
-    pub fandoms: Vec<(String, String)>,
-    pub warnings: Vec<(String, Option<String>)>,
-    pub categories: Vec<(String, Option<String>)>,
+    pub fandoms: Vec<FandomTag>,
+    pub warnings: Vec<WorkTag>,
+    pub categories: Vec<WorkTag>,
     pub relationships: Vec<String>,
     pub characters: Vec<String>,
-    pub flavors: Vec<(String, Option<String>)>,
+    pub flavors: Vec<WorkTag>,
     pub authors: Vec<String>,
     #[allow(dead_code)]
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -963,6 +963,73 @@ pub async fn list_published_works(
     Ok(works)
 }
 
+pub async fn count_published_works(state: &AppState, filter: &ListWorksFilter) -> AppResult<i64> {
+    let mut builder =
+        sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT COUNT(DISTINCT w.id) FROM works w");
+
+    if filter
+        .fandom_slug
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+    {
+        builder.push(
+            " JOIN work_fandoms wf ON w.id = wf.work_id JOIN fandoms f ON wf.fandom_id = f.id ",
+        );
+    } else if filter.fandom_id.is_some() {
+        builder.push(" JOIN work_fandoms wf ON w.id = wf.work_id ");
+    }
+
+    builder.push(" WHERE w.status = 'published' ");
+
+    if !filter.is_adult_verified {
+        builder.push(" AND w.rating != 'explicit' ");
+    }
+
+    if let Some(fandom_slug) = filter
+        .fandom_slug
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        builder.push(" AND f.slug = ").push_bind(fandom_slug.trim());
+    } else if let Some(fandom_id) = filter.fandom_id {
+        builder.push(" AND wf.fandom_id = ").push_bind(fandom_id);
+    }
+
+    if let Some(q) = filter.query.as_deref() {
+        let q_clean = q.trim();
+        if !q_clean.is_empty() {
+            let pattern = format!("%{}%", q_clean);
+            builder
+                .push(" AND (w.title ILIKE ")
+                .push_bind(pattern.clone())
+                .push(" OR w.summary ILIKE ")
+                .push_bind(pattern)
+                .push(") ");
+        }
+    }
+
+    let count: i64 = builder
+        .build_query_scalar()
+        .fetch_one(state.db())
+        .await
+        .map_err(AppError::DatabaseError)?;
+
+    Ok(count)
+}
+
+pub async fn list_published_works_full(
+    state: &AppState,
+    filter: ListWorksFilter,
+) -> AppResult<Vec<WorkFullMetadata>> {
+    let works = list_published_works(state, filter).await?;
+    let mut results = Vec::with_capacity(works.len());
+    for w in works {
+        results.push(fetch_work_full_metadata(state, w).await?);
+    }
+    Ok(results)
+}
+
 pub async fn fetch_work_by_id(state: &AppState, work_id: Uuid) -> AppResult<Work> {
     let work = sqlx::query_as::<_, Work>(
         r#"
@@ -1009,13 +1076,11 @@ pub async fn fetch_work_full_metadata(state: &AppState, work: Work) -> AppResult
     .await
     .unwrap_or_default();
 
-    let fandoms: Vec<(String, String)> = fandom_rows
+    let fandoms: Vec<FandomTag> = fandom_rows
         .into_iter()
-        .map(|r| {
-            (
-                r.try_get("name").unwrap_or_default(),
-                r.try_get("slug").unwrap_or_default(),
-            )
+        .map(|r| FandomTag {
+            name: r.try_get("name").unwrap_or_default(),
+            slug: r.try_get("slug").unwrap_or_default(),
         })
         .collect();
 
@@ -1047,11 +1112,12 @@ pub async fn fetch_work_full_metadata(state: &AppState, work: Work) -> AppResult
             .unwrap_or(shared::models::GlobalTagType::Category);
         let name: String = row.try_get("name").unwrap_or_default();
         let description: Option<String> = row.try_get("description").unwrap_or(None);
+        let tag = WorkTag { name, description };
 
         match tag_type {
-            shared::models::GlobalTagType::Warning => warnings.push((name, description)),
-            shared::models::GlobalTagType::Category => categories.push((name, description)),
-            shared::models::GlobalTagType::Flavor => flavors.push((name, description)),
+            shared::models::GlobalTagType::Warning => warnings.push(tag),
+            shared::models::GlobalTagType::Category => categories.push(tag),
+            shared::models::GlobalTagType::Flavor => flavors.push(tag),
         }
     }
 

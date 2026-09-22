@@ -60,3 +60,15 @@ pub struct TagAlias {
     pub normalized_alias: String,
     pub created_at: DateTime<Utc>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct FandomTag {
+    pub name: String,
+    pub slug: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct WorkTag {
+    pub name: String,
+    pub description: Option<String>,
+}

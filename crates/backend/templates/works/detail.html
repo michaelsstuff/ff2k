@@ -28,8 +28,8 @@
             {% endfor %}
         ],
         "genre": [
-            {% for (name, _slug) in work.fandoms %}
-            {{ name|json }}{% if !loop.last %},{% endif %}
+            {% for fandom in work.fandoms %}
+            {{ fandom.name|json }}{% if !loop.last %},{% endif %}
             {% endfor %}
         ]
     }
@@ -71,8 +71,8 @@
         {% if !work.fandoms.is_empty() %}
         <div>
             <strong style="color: var(--text-muted);">Fandoms:</strong>
-            {% for (name, slug) in work.fandoms %}
-            <a href="/fandoms/{{ slug }}" class="badge badge-fandom" style="margin-left: 0.25rem;">{{ name }}</a>
+            {% for fandom in work.fandoms %}
+            <a href="/fandoms/{{ fandom.slug }}" class="badge badge-fandom" style="margin-left: 0.25rem;">{{ fandom.name }}</a>
             {% endfor %}
         </div>
         {% endif %}
@@ -81,8 +81,8 @@
         {% if !work.warnings.is_empty() %}
         <div>
             <strong style="color: var(--text-muted);">Warnings:</strong>
-            {% for (name, desc) in work.warnings %}
-            <span class="badge badge-warning" style="margin-left: 0.25rem;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+            {% for warning in work.warnings %}
+            <span class="badge badge-warning" style="margin-left: 0.25rem;"{% if let Some(d) = warning.description %} title="{{ d }}"{% endif %}>{{ warning.name }}</span>
             {% endfor %}
         </div>
         {% endif %}
@@ -91,8 +91,8 @@
         {% if !work.categories.is_empty() %}
         <div>
             <strong style="color: var(--text-muted);">Categories:</strong>
-            {% for (name, desc) in work.categories %}
-            <span class="badge badge-category" style="margin-left: 0.25rem;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+            {% for category in work.categories %}
+            <span class="badge badge-category" style="margin-left: 0.25rem;"{% if let Some(d) = category.description %} title="{{ d }}"{% endif %}>{{ category.name }}</span>
             {% endfor %}
         </div>
         {% endif %}
@@ -121,8 +121,8 @@
         {% if !work.flavors.is_empty() %}
         <div>
             <strong style="color: var(--text-muted);">Tags & Tropes:</strong>
-            {% for (name, desc) in work.flavors %}
-            <span class="badge badge-flavor" style="margin-left: 0.25rem;"{% if let Some(d) = desc %} title="{{ d }}"{% endif %}>{{ name }}</span>
+            {% for flavor in work.flavors %}
+            <span class="badge badge-flavor" style="margin-left: 0.25rem;"{% if let Some(d) = flavor.description %} title="{{ d }}"{% endif %}>{{ flavor.name }}</span>
             {% endfor %}
         </div>
         {% endif %}
