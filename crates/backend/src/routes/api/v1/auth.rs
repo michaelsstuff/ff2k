@@ -21,8 +21,8 @@ use shared::{
     request_body = RegisterRequest,
     responses(
         (status = 201, description = "User registered successfully", body = AuthResponse),
-        (status = 400, description = "Validation error or username/email already taken"),
-        (status = 422, description = "Unprocessable request payload")
+        (status = 400, description = "Validation error or username/email already taken", body = shared::models::ApiErrorResponse),
+        (status = 422, description = "Unprocessable request payload", body = shared::models::ApiErrorResponse)
     )
 )]
 pub async fn register(
@@ -51,8 +51,8 @@ pub async fn register(
     request_body = LoginRequest,
     responses(
         (status = 200, description = "Logged in successfully", body = AuthResponse),
-        (status = 401, description = "Invalid credentials"),
-        (status = 422, description = "Unprocessable request payload")
+        (status = 401, description = "Invalid credentials", body = shared::models::ApiErrorResponse),
+        (status = 422, description = "Unprocessable request payload", body = shared::models::ApiErrorResponse)
     )
 )]
 pub async fn login(
@@ -108,7 +108,7 @@ pub async fn logout(
     tag = "Auth",
     responses(
         (status = 200, description = "Account successfully orphaned and pseudonymized"),
-        (status = 401, description = "Authentication required")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])
@@ -141,7 +141,7 @@ pub async fn orphan_account(
     tag = "Auth",
     responses(
         (status = 200, description = "Account permanently deleted"),
-        (status = 401, description = "Authentication required")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])

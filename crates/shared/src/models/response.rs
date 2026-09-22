@@ -35,3 +35,15 @@ impl<T> PaginatedResponse<T> {
         }
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ApiErrorDetail {
+    pub code: String,
+    pub message: String,
+    pub status: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ApiErrorResponse {
+    pub error: ApiErrorDetail,
+}

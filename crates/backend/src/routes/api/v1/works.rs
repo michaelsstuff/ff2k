@@ -169,8 +169,8 @@ pub async fn list_works(
     ),
     responses(
         (status = 200, description = "Work details", body = WorkResponse),
-        (status = 403, description = "Adult content age verification required"),
-        (status = 404, description = "Work not found")
+        (status = 403, description = "Adult content age verification required", body = shared::models::ApiErrorResponse),
+        (status = 404, description = "Work not found", body = shared::models::ApiErrorResponse)
     )
 )]
 pub async fn get_work(
@@ -197,8 +197,8 @@ pub async fn get_work(
     request_body = CreateWorkRequest,
     responses(
         (status = 201, description = "Work created successfully", body = WorkResponse),
-        (status = 401, description = "Authentication required"),
-        (status = 422, description = "Unprocessable request payload")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse),
+        (status = 422, description = "Unprocessable request payload", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])
@@ -225,10 +225,10 @@ pub async fn create_work(
     request_body = CreateChapterRequest,
     responses(
         (status = 201, description = "Chapter created successfully", body = ChapterDetailsResponse),
-        (status = 401, description = "Authentication required"),
-        (status = 403, description = "Forbidden - not author of this work"),
-        (status = 404, description = "Work not found"),
-        (status = 422, description = "Unprocessable request payload")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse),
+        (status = 403, description = "Forbidden - not author of this work", body = shared::models::ApiErrorResponse),
+        (status = 404, description = "Work not found", body = shared::models::ApiErrorResponse),
+        (status = 422, description = "Unprocessable request payload", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])
@@ -255,8 +255,8 @@ pub async fn create_chapter(
     ),
     responses(
         (status = 200, description = "Chapter details", body = ChapterDetailsResponse),
-        (status = 403, description = "Adult content age verification required"),
-        (status = 404, description = "Work or chapter not found")
+        (status = 403, description = "Adult content age verification required", body = shared::models::ApiErrorResponse),
+        (status = 404, description = "Work or chapter not found", body = shared::models::ApiErrorResponse)
     )
 )]
 pub async fn get_chapter(
@@ -284,9 +284,9 @@ pub async fn get_chapter(
     ),
     responses(
         (status = 200, description = "Work liked or unliked", body = LikeWorkResponse),
-        (status = 401, description = "Authentication required"),
-        (status = 403, description = "Missing write:likes scope"),
-        (status = 404, description = "Work not found")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse),
+        (status = 403, description = "Missing write:likes scope", body = shared::models::ApiErrorResponse),
+        (status = 404, description = "Work not found", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("bearer_auth" = []),
@@ -318,7 +318,7 @@ pub async fn like_work_api(
     tag = "Works",
     responses(
         (status = 200, description = "Export availability status", body = WorkExportStatusResponse),
-        (status = 404, description = "Work not found")
+        (status = 404, description = "Work not found", body = shared::models::ApiErrorResponse)
     ),
     params(
         ("work_id" = Uuid, Path, description = "Work UUID")
@@ -348,10 +348,10 @@ pub async fn get_work_export_status(
     tag = "Works",
     responses(
         (status = 202, description = "Export compilation job queued", body = ExportQueuedResponse),
-        (status = 400, description = "Unsupported format"),
-        (status = 401, description = "Authentication required"),
-        (status = 403, description = "Age verification required"),
-        (status = 429, description = "Daily generation quota reached")
+        (status = 400, description = "Unsupported format", body = shared::models::ApiErrorResponse),
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse),
+        (status = 403, description = "Age verification required", body = shared::models::ApiErrorResponse),
+        (status = 429, description = "Daily generation quota reached", body = shared::models::ApiErrorResponse)
     ),
     params(
         ("work_id" = Uuid, Path, description = "Work UUID"),
@@ -410,9 +410,9 @@ pub async fn queue_work_export_api(
     responses(
         (status = 200, description = "EPUB presigned download URL", body = ExportReadyResponse),
         (status = 202, description = "Export not ready yet; compilation job queued", body = ExportStatusQueuedResponse),
-        (status = 401, description = "Authentication required"),
-        (status = 403, description = "Age verification required"),
-        (status = 404, description = "Work not found")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse),
+        (status = 403, description = "Age verification required", body = shared::models::ApiErrorResponse),
+        (status = 404, description = "Work not found", body = shared::models::ApiErrorResponse)
     ),
     params(
         ("work_id" = Uuid, Path, description = "Work UUID")
@@ -478,9 +478,9 @@ pub async fn download_epub_api(
     responses(
         (status = 200, description = "PDF presigned download URL", body = ExportReadyResponse),
         (status = 202, description = "Export not ready yet; compilation job queued", body = ExportStatusQueuedResponse),
-        (status = 401, description = "Authentication required"),
-        (status = 403, description = "Age verification required"),
-        (status = 404, description = "Work not found")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse),
+        (status = 403, description = "Age verification required", body = shared::models::ApiErrorResponse),
+        (status = 404, description = "Work not found", body = shared::models::ApiErrorResponse)
     ),
     params(
         ("work_id" = Uuid, Path, description = "Work UUID")

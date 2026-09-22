@@ -24,8 +24,8 @@ pub struct PatListResponse {
     request_body = CreatePatRequest,
     responses(
         (status = 201, description = "Personal access token created", body = PatCreatedResponse),
-        (status = 401, description = "Authentication required"),
-        (status = 422, description = "Unprocessable request payload")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse),
+        (status = 422, description = "Unprocessable request payload", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])
@@ -47,7 +47,7 @@ pub async fn create_personal_access_token(
     tag = "Tokens",
     responses(
         (status = 200, description = "List of user's personal access tokens", body = PatListResponse),
-        (status = 401, description = "Authentication required")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])
@@ -71,8 +71,8 @@ pub async fn list_personal_access_tokens(
     ),
     responses(
         (status = 200, description = "API token revoked successfully"),
-        (status = 401, description = "Authentication required"),
-        (status = 404, description = "Token not found")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse),
+        (status = 404, description = "Token not found", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])

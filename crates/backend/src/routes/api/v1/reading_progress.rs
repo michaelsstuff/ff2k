@@ -37,7 +37,7 @@ pub struct ReadingHistoryQuery {
     ),
     responses(
         (status = 200, description = "Work reading progress", body = WorkProgressResponse),
-        (status = 404, description = "Work not found")
+        (status = 404, description = "Work not found", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])
@@ -87,9 +87,9 @@ pub async fn update_chapter_progress_api(
     request_body = UpdateReadingProgressRequest,
     responses(
         (status = 200, description = "Updated work reading progress", body = WorkProgressResponse),
-        (status = 401, description = "Authentication required"),
-        (status = 404, description = "Work or chapter not found"),
-        (status = 422, description = "Unprocessable request payload")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse),
+        (status = 404, description = "Work or chapter not found", body = shared::models::ApiErrorResponse),
+        (status = 422, description = "Unprocessable request payload", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])
@@ -119,7 +119,7 @@ pub async fn update_chapter_progress_session(
     ),
     responses(
         (status = 200, description = "Current user's reading history", body = ReadingHistoryListResponse),
-        (status = 401, description = "Authentication required")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])
@@ -146,7 +146,7 @@ pub async fn get_my_reading_history(
     ),
     responses(
         (status = 204, description = "Work progress deleted"),
-        (status = 401, description = "Authentication required")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])
@@ -168,7 +168,7 @@ pub async fn delete_work_progress(
     tag = "Reading Progress",
     responses(
         (status = 204, description = "Reading history cleared"),
-        (status = 401, description = "Authentication required")
+        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])
@@ -192,8 +192,8 @@ pub async fn clear_reading_history(
     ),
     responses(
         (status = 200, description = "Public reading list", body = ReadingHistoryListResponse),
-        (status = 403, description = "Reading list is private"),
-        (status = 404, description = "User not found")
+        (status = 403, description = "Reading list is private", body = shared::models::ApiErrorResponse),
+        (status = 404, description = "User not found", body = shared::models::ApiErrorResponse)
     ),
     security(
         ("session_cookie" = [])

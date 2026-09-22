@@ -48,7 +48,7 @@ pub async fn list_taxonomy(State(state): State<AppState>) -> AppResult<Json<TagT
     ),
     responses(
         (status = 200, description = "Scoped tags for fandom", body = ScopedTagListResponse),
-        (status = 404, description = "Fandom not found")
+        (status = 404, description = "Fandom not found", body = shared::models::ApiErrorResponse)
     )
 )]
 pub async fn list_fandom_scoped_tags(

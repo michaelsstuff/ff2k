@@ -109,6 +109,8 @@ impl Modify for SecurityAddon {
         update_theme_preference
     ),
     components(schemas(
+        shared::models::ApiErrorResponse,
+        shared::models::ApiErrorDetail,
         HealthResponse,
         RegisterRequest,
         LoginRequest,
