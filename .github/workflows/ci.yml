@@ -239,7 +239,7 @@ jobs:
           docker run -d --name minio -p 9000:9000 \
             -e MINIO_ROOT_USER=minioadmin \
             -e MINIO_ROOT_PASSWORD=minioadmin \
-            quay.io/minio/minio:latest server /data
+            quay.io/minio/aistor/minio:latest server /data
           for i in {1..30}; do
             if curl -s http://localhost:9000/minio/health/live; then
               echo "MinIO is ready!"
@@ -320,7 +320,7 @@ jobs:
           docker run -d --name minio -p 9000:9000 \
             -e MINIO_ROOT_USER=minioadmin \
             -e MINIO_ROOT_PASSWORD=minioadmin \
-            quay.io/minio/minio:latest server /data
+            quay.io/minio/aistor/minio:latest server /data
           for i in {1..30}; do
             if curl -s http://localhost:9000/minio/health/live; then
               echo "MinIO is ready!"
