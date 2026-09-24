@@ -323,9 +323,9 @@ pub async fn download_epub_web(
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
@@ -382,9 +382,9 @@ pub async fn download_pdf_web(
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {

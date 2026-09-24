@@ -194,9 +194,9 @@ fn parse_tags_string(s: Option<&str>) -> Vec<String> {
 // Work Routes
 pub async fn new_work_page(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
     let current_theme = session_auth.theme().to_string();
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     if user.role == UserRole::Reader {
@@ -208,7 +208,7 @@ pub async fn new_work_page(State(state): State<AppState>, session_auth: SessionA
 
     let current_user_role = user.role.as_str().to_string();
     let template = WorkFormTemplate {
-        current_username: user.username,
+        current_username: user.username.clone(),
         current_user_role,
         current_theme,
         is_editing: false,
@@ -236,9 +236,9 @@ pub async fn new_work_submit(
     axum::Form(form): axum::Form<WorkFormPayload>,
 ) -> Response {
     let current_theme = session_auth.theme().to_string();
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     if user.role == UserRole::Reader {
@@ -272,7 +272,7 @@ pub async fn new_work_submit(
         },
     };
 
-    match work_service::create_work(&state, &user, req).await {
+    match work_service::create_work(&state, user, req).await {
         Ok(work) => {
             Redirect::to(&format!("/author/works/{}/chapters/new", work.id)).into_response()
         }
@@ -281,7 +281,7 @@ pub async fn new_work_submit(
             let global_tags = load_global_tag_options(&state, &form.global_tag_ids).await;
             let current_user_role = user.role.as_str().to_string();
             let template = WorkFormTemplate {
-                current_username: user.username,
+                current_username: user.username.clone(),
                 current_user_role,
                 current_theme,
                 is_editing: false,
@@ -312,9 +312,9 @@ pub async fn edit_work_page(
     Path(work_id): Path<Uuid>,
 ) -> Response {
     let current_theme = session_auth.theme().to_string();
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let work = match work_service::fetch_work_by_id(&state, work_id).await {
@@ -341,7 +341,7 @@ pub async fn edit_work_page(
 
     let current_user_role = user.role.as_str().to_string();
     let template = WorkFormTemplate {
-        current_username: user.username,
+        current_username: user.username.clone(),
         current_user_role,
         current_theme,
         is_editing: true,
@@ -379,9 +379,9 @@ pub async fn edit_work_submit(
     axum::Form(form): axum::Form<WorkFormPayload>,
 ) -> Response {
     let current_theme = session_auth.theme().to_string();
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let character_tags = parse_tags_string(form.character_tags.as_deref());
@@ -416,14 +416,14 @@ pub async fn edit_work_submit(
         },
     };
 
-    match work_service::update_work(&state, &user, work_id, req).await {
+    match work_service::update_work(&state, user, work_id, req).await {
         Ok(_) => Redirect::to("/author/dashboard").into_response(),
         Err(e) => {
             let fandoms = load_fandom_options(&state, &form.fandom_ids).await;
             let global_tags = load_global_tag_options(&state, &form.global_tag_ids).await;
             let current_user_role = user.role.as_str().to_string();
             let template = WorkFormTemplate {
-                current_username: user.username,
+                current_username: user.username.clone(),
                 current_user_role,
                 current_theme,
                 is_editing: true,
@@ -453,12 +453,12 @@ pub async fn delete_work_submit(
     session_auth: SessionAuth,
     Path(work_id): Path<Uuid>,
 ) -> Response {
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
-    if let Err(e) = work_service::delete_work(&state, &user, work_id).await {
+    if let Err(e) = work_service::delete_work(&state, user, work_id).await {
         return render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
     }
 
@@ -472,9 +472,9 @@ pub async fn chapters_list_page(
     Path(work_id): Path<Uuid>,
 ) -> Response {
     let current_theme = session_auth.theme().to_string();
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let work = match work_service::fetch_work_by_id(&state, work_id).await {
@@ -497,7 +497,7 @@ pub async fn chapters_list_page(
 
     let current_user_role = user.role.as_str().to_string();
     let template = ChaptersListTemplate {
-        current_username: user.username,
+        current_username: user.username.clone(),
         current_user_role,
         current_theme,
         work: meta,
@@ -513,9 +513,9 @@ pub async fn new_chapter_page(
     Path(work_id): Path<Uuid>,
 ) -> Response {
     let current_theme = session_auth.theme().to_string();
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     if let Err(e) = work_service::check_work_authorization(&state, work_id, user.id, false).await {
@@ -529,7 +529,7 @@ pub async fn new_chapter_page(
 
     let current_user_role = user.role.as_str().to_string();
     let template = ChapterEditorTemplate {
-        current_username: user.username,
+        current_username: user.username.clone(),
         current_user_role,
         current_theme,
         is_editing: false,
@@ -555,9 +555,9 @@ pub async fn new_chapter_submit(
     axum::Form(form): axum::Form<ChapterFormPayload>,
 ) -> Response {
     let current_theme = session_auth.theme().to_string();
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let publish = form.action.as_deref() != Some("draft");
@@ -570,7 +570,7 @@ pub async fn new_chapter_submit(
         publish: Some(publish),
     };
 
-    match work_service::create_chapter(&state, &user, work_id, req).await {
+    match work_service::create_chapter(&state, user, work_id, req).await {
         Ok(_) => Redirect::to(&format!("/author/works/{}/chapters", work_id)).into_response(),
         Err(e) => {
             let work = match work_service::fetch_work_by_id(&state, work_id).await {
@@ -579,7 +579,7 @@ pub async fn new_chapter_submit(
             };
             let current_user_role = user.role.as_str().to_string();
             let template = ChapterEditorTemplate {
-                current_username: user.username,
+                current_username: user.username.clone(),
                 current_user_role,
                 current_theme,
                 is_editing: false,
@@ -605,9 +605,9 @@ pub async fn edit_chapter_page(
     Path((work_id, seq)): Path<(Uuid, i32)>,
 ) -> Response {
     let current_theme = session_auth.theme().to_string();
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let work = match work_service::fetch_work_by_id(&state, work_id).await {
@@ -628,7 +628,7 @@ pub async fn edit_chapter_page(
 
     let current_user_role = user.role.as_str().to_string();
     let template = ChapterEditorTemplate {
-        current_username: user.username,
+        current_username: user.username.clone(),
         current_user_role,
         current_theme,
         is_editing: true,
@@ -654,9 +654,9 @@ pub async fn edit_chapter_submit(
     axum::Form(form): axum::Form<ChapterFormPayload>,
 ) -> Response {
     let current_theme = session_auth.theme().to_string();
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let publish = form.action.as_deref() != Some("draft");
@@ -669,7 +669,7 @@ pub async fn edit_chapter_submit(
         publish: Some(publish),
     };
 
-    match work_service::update_chapter(&state, &user, work_id, seq, req).await {
+    match work_service::update_chapter(&state, user, work_id, seq, req).await {
         Ok(_) => Redirect::to(&format!("/author/works/{}/chapters", work_id)).into_response(),
         Err(e) => {
             let work = match work_service::fetch_work_by_id(&state, work_id).await {
@@ -678,7 +678,7 @@ pub async fn edit_chapter_submit(
             };
             let current_user_role = user.role.as_str().to_string();
             let template = ChapterEditorTemplate {
-                current_username: user.username,
+                current_username: user.username.clone(),
                 current_user_role,
                 current_theme,
                 is_editing: true,
@@ -703,12 +703,12 @@ pub async fn delete_chapter_submit(
     session_auth: SessionAuth,
     Path((work_id, seq)): Path<(Uuid, i32)>,
 ) -> Response {
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
-    if let Err(e) = work_service::delete_chapter(&state, &user, work_id, seq).await {
+    if let Err(e) = work_service::delete_chapter(&state, user, work_id, seq).await {
         return render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
     }
 

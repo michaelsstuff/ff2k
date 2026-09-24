@@ -130,9 +130,9 @@ pub struct PublicReadingListTemplate {
 
 pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
     let current_theme = session_auth.theme().to_string();
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let user_db = match crate::services::user_service::get_user_by_id(&state, user.id).await {
@@ -200,9 +200,9 @@ pub async fn profile_submit(
     session_auth: SessionAuth,
     Form(form): Form<UpdateProfileForm>,
 ) -> Response {
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let mut error_msg = String::new();
@@ -310,7 +310,7 @@ pub async fn profile_submit(
     // Load fresh user data
     let user_db = crate::services::user_service::get_user_by_id(&state, user.id)
         .await
-        .unwrap_or(user);
+        .unwrap_or(user.clone());
 
     let is_author = matches!(
         user_db.role,
@@ -377,9 +377,9 @@ pub async fn profile_submit(
 }
 
 pub async fn become_author(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let _ = crate::services::user_service::set_user_role(&state, user.id, UserRole::Author).await;
@@ -392,9 +392,9 @@ pub async fn author_dashboard(
     session_auth: SessionAuth,
 ) -> Response {
     let current_theme = session_auth.theme().to_string();
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let dashboard_data =
@@ -429,7 +429,7 @@ pub async fn author_dashboard(
 
     let current_user_role = user.role.as_str().to_string();
     let template = AuthorDashboardTemplate {
-        current_username: user.username,
+        current_username: user.username.clone(),
         current_user_role,
         current_theme,
         author_stats: AuthorStatsItem {
@@ -445,9 +445,9 @@ pub async fn author_dashboard(
 }
 
 pub async fn moderator_dashboard(session_auth: SessionAuth) -> Response {
-    let user = match &session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     if !session_auth.is_moderator() {
@@ -464,9 +464,9 @@ pub async fn moderator_dashboard(session_auth: SessionAuth) -> Response {
 }
 
 pub async fn admin_dashboard(session_auth: SessionAuth) -> Response {
-    let user = match &session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     if !session_auth.is_admin() {
@@ -563,9 +563,9 @@ pub async fn clear_reading_history_web(
     State(state): State<AppState>,
     session_auth: SessionAuth,
 ) -> Response {
-    let user = match session_auth.user {
-        Some(u) => u,
-        None => return Redirect::to("/login").into_response(),
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
     };
 
     let _ = reading_progress_service::clear_user_reading_history(&state, user.id).await;

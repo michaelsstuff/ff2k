@@ -43,7 +43,27 @@ pub struct RegisterTemplate {
 pub async fn login_page(
     session_auth: SessionAuth,
     Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
 ) -> impl IntoResponse {
+    if session_auth.user.is_some() {
+        return axum::response::Redirect::to(resolve_redirect_url(query.next.as_deref()))
+            .into_response();
+    }
+
+    let mut next_val = query.next;
+    if next_val.is_none() {
+        if let Some(referer) = headers
+            .get(axum::http::header::REFERER)
+            .and_then(|v| v.to_str().ok())
+        {
+            if let Ok(uri) = referer.parse::<Uri>() {
+                if uri.path() != "/login" && uri.path() != "/register" {
+                    next_val = uri.path_and_query().map(|pq| pq.as_str().to_string());
+                }
+            }
+        }
+    }
+
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
     let current_theme = session_auth.theme().to_string();
@@ -52,8 +72,9 @@ pub async fn login_page(
         current_user_role,
         current_theme,
         error_message: String::new(),
-        next: query.next,
+        next: next_val,
     }
+    .into_response()
 }
 
 fn resolve_redirect_url(next: Option<&str>) -> &str {
@@ -74,9 +95,10 @@ fn resolve_redirect_url(next: Option<&str>) -> &str {
 
 pub async fn login_submit(
     State(state): State<AppState>,
+    Query(query): Query<AuthQuery>,
     Form(req): Form<LoginRequest>,
 ) -> Response {
-    let next_val = req.next.clone();
+    let next_val = req.next.clone().or(query.next.clone());
     let redirect_url = resolve_redirect_url(next_val.as_deref());
 
     match auth_service::login_user(&state, req).await {
@@ -121,7 +143,26 @@ pub async fn register_page(
     geo: EdgeGeo,
     session_auth: SessionAuth,
     Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
 ) -> impl IntoResponse {
+    if session_auth.user.is_some() {
+        return axum::response::Redirect::to(resolve_redirect_url(query.next.as_deref()))
+            .into_response();
+    }
+
+    let mut next_val = query.next;
+    if next_val.is_none() {
+        if let Some(referer) = headers
+            .get(axum::http::header::REFERER)
+            .and_then(|v| v.to_str().ok())
+        {
+            if let Ok(uri) = referer.parse::<axum::http::Uri>() {
+                if uri.path() != "/login" && uri.path() != "/register" {
+                    next_val = uri.path_and_query().map(|pq| pq.as_str().to_string());
+                }
+            }
+        }
+    }
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
     let current_theme = session_auth.theme().to_string();
@@ -131,17 +172,19 @@ pub async fn register_page(
         current_theme,
         country_code: geo.country_code,
         error_message: String::new(),
-        next: query.next,
+        next: next_val,
     }
+    .into_response()
 }
 
 pub async fn register_submit(
     State(state): State<AppState>,
     geo: EdgeGeo,
+    Query(query): Query<AuthQuery>,
     Form(req): Form<RegisterRequest>,
 ) -> Response {
     let country = geo.country_code.clone();
-    let next_val = req.next.clone();
+    let next_val = req.next.clone().or(query.next.clone());
     let redirect_url = resolve_redirect_url(next_val.as_deref());
 
     match auth_service::register_user(&state, req, Some(country.clone())).await {

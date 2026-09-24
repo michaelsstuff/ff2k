@@ -12,9 +12,17 @@ pub struct SessionAuth {
     pub user: Option<User>,
     pub session_id: Option<String>,
     pub theme: String,
+    pub original_uri: String,
 }
 
 impl SessionAuth {
+    pub fn require_user_web(&self) -> Result<&User, axum::response::Redirect> {
+        self.user.as_ref().ok_or_else(|| {
+            let encoded = urlencoding::encode(&self.original_uri);
+            axum::response::Redirect::to(&format!("/login?next={}", encoded))
+        })
+    }
+
     pub fn require_user(&self) -> Result<&User, AppError> {
         self.user.as_ref().ok_or_else(|| {
             AppError::Unauthorized("Login required to perform this action".to_string())
@@ -83,6 +91,19 @@ impl FromRequestParts<AppState> for SessionAuth {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
+        let original_uri = parts
+            .extensions
+            .get::<axum::extract::OriginalUri>()
+            .map(|u| u.0.path_and_query().map(|pq| pq.as_str()).unwrap_or("/"))
+            .unwrap_or_else(|| {
+                parts
+                    .uri
+                    .path_and_query()
+                    .map(|pq| pq.as_str())
+                    .unwrap_or("/")
+            })
+            .to_string();
+
         let cookie_header = parts.headers.get(axum::http::header::COOKIE);
         let mut session_id = None;
         let mut theme_cookie = None;
@@ -112,6 +133,7 @@ impl FromRequestParts<AppState> for SessionAuth {
                     user: None,
                     session_id: None,
                     theme: fallback_theme,
+                    original_uri: original_uri.clone(),
                 })
             }
         };
@@ -125,6 +147,7 @@ impl FromRequestParts<AppState> for SessionAuth {
                     user: None,
                     session_id: Some(session_id),
                     theme: fallback_theme,
+                    original_uri: original_uri.clone(),
                 });
             }
         };
@@ -139,6 +162,7 @@ impl FromRequestParts<AppState> for SessionAuth {
                     user: None,
                     session_id: Some(session_id),
                     theme: fallback_theme,
+                    original_uri: original_uri.clone(),
                 })
             }
         };
@@ -170,6 +194,7 @@ impl FromRequestParts<AppState> for SessionAuth {
             user,
             session_id: Some(session_id),
             theme: final_theme,
+            original_uri,
         })
     }
 }
@@ -209,6 +234,7 @@ mod tests {
             user: Some(mock_user_with_role(UserRole::Reader)),
             session_id: Some("sess1".to_string()),
             theme: "auto".to_string(),
+            original_uri: "/".to_string(),
         };
         assert_eq!(auth_reader.username(), "testuser");
         assert_eq!(auth_reader.role_str(), "reader");
@@ -221,6 +247,7 @@ mod tests {
             user: Some(mock_user_with_role(UserRole::Author)),
             session_id: Some("sess2".to_string()),
             theme: "dark".to_string(),
+            original_uri: "/".to_string(),
         };
         assert_eq!(auth_author.role_str(), "author");
         assert_eq!(auth_author.theme(), "dark");
@@ -232,6 +259,7 @@ mod tests {
             user: Some(mock_user_with_role(UserRole::Moderator)),
             session_id: Some("sess3".to_string()),
             theme: "light".to_string(),
+            original_uri: "/".to_string(),
         };
         assert_eq!(auth_moderator.role_str(), "moderator");
         assert_eq!(auth_moderator.theme(), "light");
@@ -243,6 +271,7 @@ mod tests {
             user: Some(mock_user_with_role(UserRole::Admin)),
             session_id: Some("sess4".to_string()),
             theme: "auto".to_string(),
+            original_uri: "/".to_string(),
         };
         assert_eq!(auth_admin.role_str(), "admin");
         assert!(auth_admin.is_author());
@@ -256,6 +285,7 @@ mod tests {
             user: None,
             session_id: None,
             theme: "auto".to_string(),
+            original_uri: "/".to_string(),
         };
         assert_eq!(auth_anon.username(), "");
         assert_eq!(auth_anon.role_str(), "");

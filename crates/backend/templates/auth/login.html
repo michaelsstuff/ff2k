@@ -15,7 +15,7 @@
         </div>
         {% endif %}
 
-        <form action="/login" method="POST">
+        <form action="/login{% if let Some(n) = next %}?next={{ n }}{% endif %}" method="POST">
             {% if let Some(n) = next %}
             <input type="hidden" name="next" value="{{ n }}">
             {% endif %}
