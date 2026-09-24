@@ -11,7 +11,7 @@ use uuid::Uuid;
 use validator::Validate;
 
 const SESSION_TTL_SECONDS: u64 = 60 * 60 * 24 * 30; // 30 days
-const ANONYMOUS_USER_ID: &str = "00000000-0000-0000-0000-000000000000";
+const ANONYMOUS_USER_ID: Uuid = Uuid::nil();
 
 pub fn calculate_age(date_of_birth: chrono::NaiveDate, today: chrono::NaiveDate) -> i32 {
     today.year()
@@ -246,7 +246,7 @@ pub async fn logout_user(state: &AppState, session_id: &str) -> AppResult<()> {
 
 pub async fn orphan_user_account(state: &AppState, user: &User) -> AppResult<()> {
     let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
-    let anon_uuid = Uuid::parse_str(ANONYMOUS_USER_ID).unwrap();
+    let anon_uuid = ANONYMOUS_USER_ID;
 
     // 1. Reassign works to Anonymous user
     sqlx::query("UPDATE work_authors SET user_id = $1 WHERE user_id = $2")

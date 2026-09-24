@@ -100,10 +100,9 @@ pub async fn index_handler(
 
     let mut work_items = Vec::with_capacity(works.len());
     for w in works {
-        let meta = work_service::fetch_work_full_metadata(&state, w)
-            .await
-            .unwrap();
-        work_items.push(WorkViewItem::from(meta));
+        if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
+            work_items.push(WorkViewItem::from(meta));
+        }
     }
 
     IndexTemplate {

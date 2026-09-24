@@ -36,7 +36,9 @@ pub fn compute_minhash_signature(text: &str, num_hashes: usize) -> Vec<u64> {
             let hash_bytes = hasher.finalize();
 
             // Extract first 8 bytes as u64
-            let hash_val = u64::from_le_bytes(hash_bytes[0..8].try_into().unwrap());
+            let mut buf = [0u8; 8];
+            buf.copy_from_slice(&hash_bytes[0..8]);
+            let hash_val = u64::from_le_bytes(buf);
             if hash_val < *hash_slot {
                 *hash_slot = hash_val;
             }

@@ -573,9 +573,10 @@ pub async fn new_chapter_submit(
     match work_service::create_chapter(&state, &user, work_id, req).await {
         Ok(_) => Redirect::to(&format!("/author/works/{}/chapters", work_id)).into_response(),
         Err(e) => {
-            let work = work_service::fetch_work_by_id(&state, work_id)
-                .await
-                .unwrap();
+            let work = match work_service::fetch_work_by_id(&state, work_id).await {
+                Ok(w) => w,
+                Err(fetch_err) => return fetch_err.into_response(),
+            };
             let current_user_role = user.role.as_str().to_string();
             let template = ChapterEditorTemplate {
                 current_username: user.username,
@@ -671,9 +672,10 @@ pub async fn edit_chapter_submit(
     match work_service::update_chapter(&state, &user, work_id, seq, req).await {
         Ok(_) => Redirect::to(&format!("/author/works/{}/chapters", work_id)).into_response(),
         Err(e) => {
-            let work = work_service::fetch_work_by_id(&state, work_id)
-                .await
-                .unwrap();
+            let work = match work_service::fetch_work_by_id(&state, work_id).await {
+                Ok(w) => w,
+                Err(fetch_err) => return fetch_err.into_response(),
+            };
             let current_user_role = user.role.as_str().to_string();
             let template = ChapterEditorTemplate {
                 current_username: user.username,

@@ -7,7 +7,7 @@ use askama::Template;
 use askama_axum::IntoResponse;
 use axum::{
     extract::{Query, State},
-    http::{header, HeaderMap, Uri},
+    http::{header, HeaderMap, HeaderValue, Uri},
     response::Response,
     Form,
 };
@@ -92,9 +92,15 @@ pub async fn login_submit(
             );
 
             let mut headers = HeaderMap::new();
-            headers.append(header::SET_COOKIE, session_cookie_val.parse().unwrap());
-            headers.append(header::SET_COOKIE, theme_cookie_val.parse().unwrap());
-            headers.insert(header::LOCATION, redirect_url.parse().unwrap());
+            if let Ok(val) = HeaderValue::try_from(session_cookie_val) {
+                headers.append(header::SET_COOKIE, val);
+            }
+            if let Ok(val) = HeaderValue::try_from(theme_cookie_val) {
+                headers.append(header::SET_COOKIE, val);
+            }
+            let location_val = HeaderValue::try_from(redirect_url)
+                .unwrap_or_else(|_| HeaderValue::from_static("/works"));
+            headers.insert(header::LOCATION, location_val);
 
             (axum::http::StatusCode::SEE_OTHER, headers).into_response()
         }
@@ -151,9 +157,15 @@ pub async fn register_submit(
             );
 
             let mut headers = HeaderMap::new();
-            headers.append(header::SET_COOKIE, session_cookie_val.parse().unwrap());
-            headers.append(header::SET_COOKIE, theme_cookie_val.parse().unwrap());
-            headers.insert(header::LOCATION, redirect_url.parse().unwrap());
+            if let Ok(val) = HeaderValue::try_from(session_cookie_val) {
+                headers.append(header::SET_COOKIE, val);
+            }
+            if let Ok(val) = HeaderValue::try_from(theme_cookie_val) {
+                headers.append(header::SET_COOKIE, val);
+            }
+            let location_val = HeaderValue::try_from(redirect_url)
+                .unwrap_or_else(|_| HeaderValue::from_static("/works"));
+            headers.insert(header::LOCATION, location_val);
 
             (axum::http::StatusCode::SEE_OTHER, headers).into_response()
         }
@@ -176,10 +188,12 @@ pub async fn logout_page(State(state): State<AppState>, session_auth: SessionAut
         let _ = auth_service::logout_user(&state, session_id).await;
     }
 
-    let cookie_val = "ff2k_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
     let mut headers = HeaderMap::new();
-    headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
-    headers.insert(header::LOCATION, "/".parse().unwrap());
+    headers.insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static("ff2k_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"),
+    );
+    headers.insert(header::LOCATION, HeaderValue::from_static("/"));
 
     (axum::http::StatusCode::SEE_OTHER, headers).into_response()
 }

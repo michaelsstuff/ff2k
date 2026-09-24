@@ -5,13 +5,13 @@ use crate::{
 };
 use axum::{
     extract::State,
-    http::{header, HeaderMap, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::IntoResponse,
     Json,
 };
 use shared::{
     models::{AuthResponse, LoginRequest, RegisterRequest},
-    AppResult,
+    AppError, AppResult,
 };
 
 #[utoipa::path(
@@ -39,7 +39,9 @@ pub async fn register(
     );
 
     let mut headers = HeaderMap::new();
-    headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
+    let cookie_header = HeaderValue::try_from(cookie_val)
+        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    headers.insert(header::SET_COOKIE, cookie_header);
 
     Ok((StatusCode::CREATED, headers, Json(auth_res)))
 }
@@ -68,7 +70,9 @@ pub async fn login(
     );
 
     let mut headers = HeaderMap::new();
-    headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
+    let cookie_header = HeaderValue::try_from(cookie_val)
+        .map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    headers.insert(header::SET_COOKIE, cookie_header);
 
     Ok((StatusCode::OK, headers, Json(auth_res)))
 }
@@ -92,9 +96,11 @@ pub async fn logout(
         let _ = auth_service::logout_user(&state, session_id).await;
     }
 
-    let cookie_val = "ff2k_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
     let mut headers = HeaderMap::new();
-    headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
+    headers.insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static("ff2k_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"),
+    );
 
     Ok((
         headers,
@@ -125,9 +131,11 @@ pub async fn orphan_account(
         let _ = auth_service::logout_user(&state, session_id).await;
     }
 
-    let cookie_val = "ff2k_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
     let mut headers = HeaderMap::new();
-    headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
+    headers.insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static("ff2k_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"),
+    );
 
     Ok((
         headers,
@@ -158,9 +166,11 @@ pub async fn hard_delete_account(
         let _ = auth_service::logout_user(&state, session_id).await;
     }
 
-    let cookie_val = "ff2k_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
     let mut headers = HeaderMap::new();
-    headers.insert(header::SET_COOKIE, cookie_val.parse().unwrap());
+    headers.insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static("ff2k_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"),
+    );
 
     Ok((
         headers,

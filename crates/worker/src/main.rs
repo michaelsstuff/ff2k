@@ -74,8 +74,12 @@ async fn main() -> anyhow::Result<()> {
                 break;
             }
             _ = stale_check_interval.tick() => {
-                if let Err(e) = handlers::abandonment::handle_check_abandoned_works(&db).await {
-                    tracing::error!("Periodic stale works abandonment check failed: {:?}", e);
+                if try_acquire_lock(&redis_pool, "ff2k:lock:check_abandoned_works", 1800).await {
+                    if let Err(e) = handlers::abandonment::handle_check_abandoned_works(&db).await {
+                        tracing::error!("Periodic stale works abandonment check failed: {:?}", e);
+                    }
+                } else {
+                    tracing::debug!("Stale works abandonment check skipped; locked by another worker");
                 }
             }
             _ = views_flush_interval.tick() => {
@@ -89,8 +93,12 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
             _ = constants_calc_interval.tick() => {
-                if let Err(e) = handlers::scoring::handle_calculate_bayesian_scores(&db, &redis_pool).await {
-                    tracing::error!("Periodic Bayesian scoring calculation failed: {:?}", e);
+                if try_acquire_lock(&redis_pool, "ff2k:lock:calculate_bayesian_scores", 1800).await {
+                    if let Err(e) = handlers::scoring::handle_calculate_bayesian_scores(&db, &redis_pool).await {
+                        tracing::error!("Periodic Bayesian scoring calculation failed: {:?}", e);
+                    }
+                } else {
+                    tracing::debug!("Bayesian scoring calculation skipped; locked by another worker");
                 }
             }
             res = poll_and_execute_job(&db, &redis_pool, &storage) => {
@@ -103,6 +111,29 @@ async fn main() -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+async fn try_acquire_lock(
+    redis_pool: &deadpool_redis::Pool,
+    lock_key: &str,
+    ttl_seconds: usize,
+) -> bool {
+    let mut conn = match redis_pool.get().await {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+
+    let result: Option<String> = deadpool_redis::redis::cmd("SET")
+        .arg(lock_key)
+        .arg("1")
+        .arg("NX")
+        .arg("EX")
+        .arg(ttl_seconds)
+        .query_async(&mut conn)
+        .await
+        .unwrap_or(None);
+
+    result.is_some()
 }
 
 async fn poll_and_execute_job(
@@ -119,26 +150,29 @@ async fn poll_and_execute_job(
         }
     };
 
-    // 1. Check delayed queue for retry jobs whose scheduled time has passed
+    // 1. Atomically pop from delayed queue for retry jobs whose scheduled time has passed
     let now_ts = chrono::Utc::now().timestamp();
-    let delayed_jobs: Vec<String> = deadpool_redis::redis::cmd("ZRANGEBYSCORE")
-        .arg(shared::queue::REDIS_DELAYED_JOB_QUEUE)
-        .arg("-inf")
-        .arg(now_ts)
-        .arg("LIMIT")
-        .arg(0)
+    let pop_delayed_script = r#"
+        local key = KEYS[1]
+        local max_score = ARGV[1]
+        local items = redis.call('ZRANGEBYSCORE', key, '-inf', max_score, 'LIMIT', 0, 1)
+        if #items > 0 then
+            redis.call('ZREM', key, items[1])
+            return items[1]
+        end
+        return nil
+    "#;
+
+    let delayed_payload: Option<String> = deadpool_redis::redis::cmd("EVAL")
+        .arg(pop_delayed_script)
         .arg(1)
+        .arg(shared::queue::REDIS_DELAYED_JOB_QUEUE)
+        .arg(now_ts)
         .query_async(&mut conn)
         .await
-        .unwrap_or_default();
+        .unwrap_or(None);
 
-    let job_payload = if let Some(p) = delayed_jobs.into_iter().next() {
-        let _: () = deadpool_redis::redis::cmd("ZREM")
-            .arg(shared::queue::REDIS_DELAYED_JOB_QUEUE)
-            .arg(&p)
-            .query_async(&mut conn)
-            .await
-            .unwrap_or(());
+    let job_payload = if let Some(p) = delayed_payload {
         Some(p)
     } else {
         // 2. Check main job queue
