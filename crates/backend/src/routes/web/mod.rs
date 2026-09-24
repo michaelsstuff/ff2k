@@ -99,6 +99,7 @@ pub fn router() -> Router<AppState> {
             get(works_web::get_like_button_web),
         )
         .route("/works/:slug/like", post(works_web::post_work_like_web))
+        .route("/works/:slug/view", post(works_web::post_work_view_web))
         .route(
             "/works/:slug/chapters/:seq",
             get(works_web::read_chapter_web),

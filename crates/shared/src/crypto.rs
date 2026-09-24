@@ -177,6 +177,90 @@ pub fn verify_ephemeral_like_token(
     true
 }
 
+/// Generates an HMAC-signed ephemeral engagement token bound to a work, IP subnet, and timestamp.
+pub fn sign_engagement_token(work_id: &uuid::Uuid, subnet: &str, secret: &str) -> String {
+    sign_engagement_token_with_timestamp(work_id, subnet, secret, chrono::Utc::now().timestamp())
+}
+
+/// Generates an engagement token with an explicit timestamp (useful for tests or delayed loading).
+pub fn sign_engagement_token_with_timestamp(
+    work_id: &uuid::Uuid,
+    subnet: &str,
+    secret: &str,
+    timestamp: i64,
+) -> String {
+    let payload = format!("{}:{}:{}", work_id, subnet, timestamp);
+
+    let mut mac =
+        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC can take key of any size");
+    mac.update(payload.as_bytes());
+    let sig = hex::encode(mac.finalize().into_bytes());
+
+    format!("{}.{}", payload, sig)
+}
+
+/// Verifies a subnet-bound engagement token.
+/// Requires the token to be at least 5 seconds old (Proof of Engagement) and at most 1 hour (3600 seconds) old.
+pub fn verify_engagement_token(
+    token: &str,
+    expected_work_id: &uuid::Uuid,
+    expected_subnet: &str,
+    secret: &str,
+) -> bool {
+    let (payload, signature) = match token.rsplit_once('.') {
+        Some(p) => p,
+        None => return false,
+    };
+
+    let mut mac = match HmacSha256::new_from_slice(secret.as_bytes()) {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    mac.update(payload.as_bytes());
+    let expected_sig = hex::encode(mac.finalize().into_bytes());
+
+    if signature != expected_sig {
+        return false;
+    }
+
+    // Payload format: <work_id>:<subnet>:<timestamp>
+    let (token_work_id_str, rest) = match payload.split_once(':') {
+        Some(r) => r,
+        None => return false,
+    };
+
+    let (token_subnet, token_timestamp_str) = match rest.rsplit_once(':') {
+        Some(r) => r,
+        None => return false,
+    };
+
+    let token_work_id = match uuid::Uuid::parse_str(token_work_id_str) {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+
+    if token_work_id != *expected_work_id {
+        return false;
+    }
+
+    if token_subnet != expected_subnet {
+        return false;
+    }
+
+    let token_timestamp = match token_timestamp_str.parse::<i64>() {
+        Ok(ts) => ts,
+        Err(_) => return false,
+    };
+
+    let now = chrono::Utc::now().timestamp();
+    // Enforce >= 5 seconds reading time and <= 3600 seconds (1 hour) validity.
+    if now < token_timestamp + 5 || now - token_timestamp > 3600 {
+        return false;
+    }
+
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,6 +288,79 @@ mod tests {
             &token,
             &work_id,
             "wrong_secret"
+        ));
+    }
+
+    #[test]
+    fn test_engagement_token_lifecycle() {
+        let secret = "engagement_secret_test";
+        let work_id = uuid::Uuid::new_v4();
+        let other_work_id = uuid::Uuid::new_v4();
+        let subnet = "198.51.100.0/24";
+        let other_subnet = "203.0.113.0/24";
+        let now = chrono::Utc::now().timestamp();
+
+        // 1. Valid token generated 10 seconds ago
+        let valid_token = sign_engagement_token_with_timestamp(&work_id, subnet, secret, now - 10);
+        assert!(verify_engagement_token(
+            &valid_token,
+            &work_id,
+            subnet,
+            secret
+        ));
+
+        // 2. Mismatched work_id
+        assert!(!verify_engagement_token(
+            &valid_token,
+            &other_work_id,
+            subnet,
+            secret
+        ));
+
+        // 3. Mismatched subnet
+        assert!(!verify_engagement_token(
+            &valid_token,
+            &work_id,
+            other_subnet,
+            secret
+        ));
+
+        // 4. Invalid secret
+        assert!(!verify_engagement_token(
+            &valid_token,
+            &work_id,
+            subnet,
+            "wrong_secret"
+        ));
+
+        // 5. Too fresh (generated right now, < 5s reading time elapsed)
+        let fresh_token = sign_engagement_token_with_timestamp(&work_id, subnet, secret, now);
+        assert!(!verify_engagement_token(
+            &fresh_token,
+            &work_id,
+            subnet,
+            secret
+        ));
+
+        // 6. Expired (> 3600 seconds)
+        let expired_token =
+            sign_engagement_token_with_timestamp(&work_id, subnet, secret, now - 3601);
+        assert!(!verify_engagement_token(
+            &expired_token,
+            &work_id,
+            subnet,
+            secret
+        ));
+
+        // 7. IPv6 subnet with multiple colons
+        let ipv6_subnet = "2001:db8:85a3:0::/64";
+        let ipv6_token =
+            sign_engagement_token_with_timestamp(&work_id, ipv6_subnet, secret, now - 10);
+        assert!(verify_engagement_token(
+            &ipv6_token,
+            &work_id,
+            ipv6_subnet,
+            secret
         ));
     }
 

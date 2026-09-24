@@ -25,7 +25,7 @@ pub async fn handle_flush_views(
         return Ok(0);
     }
 
-    // 2. Atomically move pending views to a unique flushing key
+    // 2. Atomically move pending views to a unique flushing key with 1h TTL safety
     let flushing_key = format!("ff2k:views:flushing:{}", Uuid::new_v4());
     if let Err(e) = conn
         .rename::<_, _, ()>(REDIS_PENDING_VIEWS_KEY, &flushing_key)
@@ -34,6 +34,7 @@ pub async fn handle_flush_views(
         tracing::debug!("No pending views to rename or rename error: {:?}", e);
         return Ok(0);
     }
+    let _: () = conn.expire(&flushing_key, 3600).await.unwrap_or(());
 
     // 3. Read all pending view increments
     let pending_map: HashMap<String, i32> = match conn.hgetall(&flushing_key).await {
@@ -54,21 +55,29 @@ pub async fn handle_flush_views(
         return Ok(0);
     }
 
-    let mut work_ids = Vec::with_capacity(pending_map.len());
-    let mut delta_views = Vec::with_capacity(pending_map.len());
-
+    // Distributed Systems Guard: Sort entries by work_id to guarantee deterministic
+    // row lock ordering in PostgreSQL and prevent concurrent worker deadlocks.
+    let mut entries: Vec<(Uuid, i32)> = Vec::with_capacity(pending_map.len());
     for (id_str, count) in pending_map {
         if let Ok(work_id) = Uuid::parse_str(&id_str) {
             if count > 0 {
-                work_ids.push(work_id);
-                delta_views.push(count);
+                entries.push((work_id, count));
             }
         }
     }
 
-    if work_ids.is_empty() {
+    if entries.is_empty() {
         let _: () = conn.del(&flushing_key).await.unwrap_or(());
         return Ok(0);
+    }
+
+    entries.sort_by_key(|(id, _)| *id);
+
+    let mut work_ids = Vec::with_capacity(entries.len());
+    let mut delta_views = Vec::with_capacity(entries.len());
+    for (id, count) in entries {
+        work_ids.push(id);
+        delta_views.push(count);
     }
 
     // 4. Fetch current dynamic site scoring constants (C and R)

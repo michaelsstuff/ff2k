@@ -35,6 +35,22 @@ impl ApiAuth {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct OptionalApiAuth(pub Option<ApiAuth>);
+
+#[async_trait]
+impl FromRequestParts<AppState> for OptionalApiAuth {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let auth = ApiAuth::from_request_parts(parts, state).await.ok();
+        Ok(OptionalApiAuth(auth))
+    }
+}
+
 #[async_trait]
 impl FromRequestParts<AppState> for ApiAuth {
     type Rejection = AppError;

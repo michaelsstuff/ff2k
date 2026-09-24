@@ -1375,3 +1375,230 @@ async fn test_search_and_customizable_sorting() {
         .execute(&db)
         .await;
 }
+
+#[tokio::test]
+async fn test_redis_buffered_likes_and_views_unified_lifecycle() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+
+    let redis_cfg = RedisConfig::from_url(&config.redis_url);
+    let redis = match redis_cfg.create_pool(Some(Runtime::Tokio1)) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("Skipping integration test; Redis not available: {:?}", e);
+            return;
+        }
+    };
+
+    let storage = BlobStorageClient::new(&config).await;
+    let state = backend::state::AppState::new(db.clone(), redis.clone(), config.clone(), storage);
+
+    let work_id = Uuid::new_v4();
+    let user_id = Uuid::new_v4();
+    let slug = format!("unified-work-{}", &work_id.simple().to_string()[..8]);
+
+    // 1. Seed user and work
+    let user: shared::models::User = sqlx::query_as(
+        r#"
+        INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code)
+        VALUES ($1, $2, $3, 'reader'::user_role, '1995-05-05', true, 'US')
+        RETURNING id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
+        "#,
+    )
+    .bind(user_id)
+    .bind(format!("user_{}", &user_id.simple().to_string()[..8]))
+    .bind(format!("user_{}@example.com", &user_id.simple().to_string()[..8]))
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, language, likes_count, views_count, bayesian_score, status) VALUES ($1, 'Unified Work', $2, 'Summary', 'general'::content_rating, 'en', 0, 0, 0.0, 'published'::work_status)"
+    )
+    .bind(work_id)
+    .bind(&slug)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let now = chrono::Utc::now().timestamp();
+
+    // 2. Record view with engagement token
+    let view_subnet = "198.51.100.0/24";
+    let view_ip = "198.51.100.42";
+    let view_token = shared::crypto::sign_engagement_token_with_timestamp(
+        &work_id,
+        view_subnet,
+        &config.edge_hmac_secret,
+        now - 10,
+    );
+
+    let view_recorded = backend::services::views_service::record_work_view(
+        &state,
+        work_id,
+        view_ip,
+        Some(&view_token),
+    )
+    .await
+    .expect("record_work_view failed");
+    assert!(view_recorded, "First view should be recorded in Redis");
+
+    // Verify DB views_count is still 0 (only written to Redis!)
+    let db_views_before: i32 = sqlx::query_scalar("SELECT views_count FROM works WHERE id = $1")
+        .bind(work_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        db_views_before, 0,
+        "DB views_count must remain 0 before worker flush"
+    );
+
+    // 3. Record authenticated user like
+    let (auth_likes, auth_liked) = backend::services::likes_service::record_work_like(
+        &state,
+        work_id,
+        Some(&user),
+        view_ip,
+        None,
+    )
+    .await
+    .expect("record_work_like for auth user failed");
+
+    assert_eq!(auth_likes, 1);
+    assert!(auth_liked);
+
+    // Verify DB likes_count is still 0 (buffered in Redis!)
+    let db_likes_before: i32 = sqlx::query_scalar("SELECT likes_count FROM works WHERE id = $1")
+        .bind(work_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        db_likes_before, 0,
+        "DB likes_count must remain 0 before worker flush"
+    );
+
+    // Verify Read-Your-Writes eventual consistency jitter compensation:
+    let liked_works = backend::services::likes_service::fetch_user_liked_works(&state, user_id)
+        .await
+        .expect("fetch_user_liked_works failed");
+    assert!(
+        liked_works.iter().any(|w| w.id == work_id),
+        "Recently liked work must appear in fetch_user_liked_works via Redis jitter compensation"
+    );
+
+    // 4. Record guest like with engagement token
+    let guest_subnet = "203.0.113.0/24";
+    let guest_ip = "203.0.113.99";
+    let guest_token = shared::crypto::sign_engagement_token_with_timestamp(
+        &work_id,
+        guest_subnet,
+        &config.edge_hmac_secret,
+        now - 10,
+    );
+
+    let (guest_likes, guest_liked) = backend::services::likes_service::record_work_like(
+        &state,
+        work_id,
+        None,
+        guest_ip,
+        Some(&guest_token),
+    )
+    .await
+    .expect("record_work_like for guest failed");
+
+    assert_eq!(guest_likes, 2);
+    assert!(guest_liked);
+
+    // Duplicate guest like from same subnet must be rejected/deduplicated
+    let (dup_likes, dup_liked) = backend::services::likes_service::record_work_like(
+        &state,
+        work_id,
+        None,
+        guest_ip,
+        Some(&guest_token),
+    )
+    .await
+    .expect("duplicate guest like failed");
+    assert_eq!(dup_likes, 2);
+    assert!(
+        !dup_liked,
+        "Duplicate guest like from same subnet must return false"
+    );
+
+    // 5. Verify Redis buffering: all engagement data is in Redis, nothing yet in PostgreSQL
+    let mut conn = redis.get().await.unwrap();
+    let pending_views: Option<i32> = conn
+        .hget("ff2k:views:pending", work_id.to_string())
+        .await
+        .unwrap();
+    assert_eq!(pending_views, Some(1), "Redis must hold 1 pending view");
+
+    let pending_likes: Option<i32> = conn
+        .hget("ff2k:likes:pending", work_id.to_string())
+        .await
+        .unwrap();
+    assert_eq!(
+        pending_likes,
+        Some(2),
+        "Redis must hold 2 pending likes (1 auth + 1 guest)"
+    );
+
+    let auth_pair = format!("{}:{}", work_id, user_id);
+    let is_auth_pending: bool = conn
+        .sismember("ff2k:likes:auth_pending", &auth_pair)
+        .await
+        .unwrap();
+    assert!(is_auth_pending, "Redis must hold pending auth like mapping");
+
+    let guest_subnets_key = format!("work:{}:subnets", work_id);
+    let is_guest_recorded: bool = conn
+        .sismember(&guest_subnets_key, guest_subnet)
+        .await
+        .unwrap();
+    assert!(
+        is_guest_recorded,
+        "Redis must record guest subnet to prevent double-likes"
+    );
+
+    // Clean up Redis keys
+    let _: () = conn
+        .hdel("ff2k:views:pending", work_id.to_string())
+        .await
+        .unwrap_or(());
+    let _: () = conn
+        .hdel("ff2k:likes:pending", work_id.to_string())
+        .await
+        .unwrap_or(());
+    let _: () = conn
+        .srem("ff2k:likes:auth_pending", &auth_pair)
+        .await
+        .unwrap_or(());
+    let _: () = conn.del(&guest_subnets_key).await.unwrap_or(());
+    let _: () = conn
+        .del(format!("work:{}:likes_count", work_id))
+        .await
+        .unwrap_or(());
+    let _: () = conn
+        .del(format!("user:{}:recent_likes", user_id))
+        .await
+        .unwrap_or(());
+
+    // Cleanup
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(&db)
+        .await;
+}

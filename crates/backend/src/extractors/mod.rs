@@ -4,6 +4,6 @@ pub mod geo;
 pub mod session;
 
 pub use age_gate::AgeGateContext;
-pub use api_auth::ApiAuth;
+pub use api_auth::{ApiAuth, OptionalApiAuth};
 pub use geo::EdgeGeo;
 pub use session::SessionAuth;

@@ -50,7 +50,7 @@ async fn test_redis_state_and_ttl_deduplication() {
     };
 
     let storage = BlobStorageClient::new(&config).await;
-    let state = AppState::new(db, redis_pool.clone(), config, storage);
+    let state = AppState::new(db, redis_pool.clone(), config.clone(), storage);
 
     let work_id = Uuid::new_v4();
     let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
@@ -63,9 +63,17 @@ async fn test_redis_state_and_ttl_deduplication() {
         "Isolated view key should not exist initially"
     );
 
+    let now = chrono::Utc::now().timestamp();
+
     // --- Hit 1: First view from Subnet A (198.51.100.25) ---
     let ip_1a = "198.51.100.25";
-    let is_first_hit = record_work_view(&state, work_id, ip_1a)
+    let token_1a = shared::crypto::sign_engagement_token_with_timestamp(
+        &work_id,
+        &mask_ip_to_subnet(ip_1a),
+        &config.edge_hmac_secret,
+        now - 10,
+    );
+    let is_first_hit = record_work_view(&state, work_id, ip_1a, Some(&token_1a))
         .await
         .expect("record_work_view failed on first hit");
 
@@ -97,7 +105,13 @@ async fn test_redis_state_and_ttl_deduplication() {
 
     // --- Hit 2: Duplicate view from Subnet A (198.51.100.99) ---
     let ip_1b = "198.51.100.99"; // Same /24 subnet!
-    let is_dup_hit = record_work_view(&state, work_id, ip_1b)
+    let token_1b = shared::crypto::sign_engagement_token_with_timestamp(
+        &work_id,
+        &mask_ip_to_subnet(ip_1b),
+        &config.edge_hmac_secret,
+        now - 10,
+    );
+    let is_dup_hit = record_work_view(&state, work_id, ip_1b, Some(&token_1b))
         .await
         .expect("record_work_view failed on duplicate hit");
 
@@ -139,7 +153,13 @@ async fn test_redis_state_and_ttl_deduplication() {
 
     // --- Hit 3: View from different Subnet B (203.0.113.7) ---
     let ip_2 = "203.0.113.7";
-    let is_second_hit = record_work_view(&state, work_id, ip_2)
+    let token_2 = shared::crypto::sign_engagement_token_with_timestamp(
+        &work_id,
+        &mask_ip_to_subnet(ip_2),
+        &config.edge_hmac_secret,
+        now - 10,
+    );
+    let is_second_hit = record_work_view(&state, work_id, ip_2, Some(&token_2))
         .await
         .expect("record_work_view failed on hit from subnet B");
 

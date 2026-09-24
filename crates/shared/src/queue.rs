@@ -40,6 +40,7 @@ pub enum BackgroundJob {
     },
     CheckAbandonedWorks,
     FlushViews,
+    FlushLikes,
     CalculateBayesianScores,
 }
 
@@ -110,6 +111,7 @@ mod tests {
             },
             BackgroundJob::CheckAbandonedWorks,
             BackgroundJob::FlushViews,
+            BackgroundJob::FlushLikes,
             BackgroundJob::CalculateBayesianScores,
         ];
 

@@ -1,53 +1,45 @@
 use crate::state::AppState;
 use deadpool_redis::redis::AsyncCommands;
 use shared::{
-    crypto::{mask_ip_to_subnet, verify_ephemeral_like_token},
     models::{User, Work},
     AppError, AppResult,
 };
 use uuid::Uuid;
 
-async fn fetch_cached_scoring_constants(redis_conn: &mut deadpool_redis::Connection) -> (f64, f64) {
-    let vals: Vec<Option<f64>> = deadpool_redis::redis::cmd("HMGET")
-        .arg("ff2k:scoring:constants")
-        .arg("c")
-        .arg("r")
+pub const REDIS_PENDING_LIKES_KEY: &str = "ff2k:likes:pending";
+pub const REDIS_PENDING_AUTH_LIKES_KEY: &str = "ff2k:likes:auth_pending";
+
+/// Helper to fetch the current likes count, reading from Redis cache or falling back to PostgreSQL.
+pub async fn get_or_cache_likes_count(
+    state: &AppState,
+    redis_conn: &mut deadpool_redis::Connection,
+    work_id: Uuid,
+) -> AppResult<i32> {
+    let redis_likes_key = format!("work:{}:likes_count", work_id);
+    let cached: Option<i32> = redis_conn.get(&redis_likes_key).await.unwrap_or(None);
+    if let Some(count) = cached {
+        return Ok(count);
+    }
+
+    let db_count: i32 = sqlx::query_scalar("SELECT likes_count FROM works WHERE id = $1")
+        .bind(work_id)
+        .fetch_optional(state.db())
+        .await
+        .map_err(AppError::DatabaseError)?
+        .unwrap_or(0);
+
+    let _: () = deadpool_redis::redis::cmd("SETNX")
+        .arg(&redis_likes_key)
+        .arg(db_count)
         .query_async(redis_conn)
         .await
-        .unwrap_or(vec![None, None]);
+        .unwrap_or(());
 
-    let c = vals.first().copied().flatten().unwrap_or(50.0);
-    let r = vals.get(1).copied().flatten().unwrap_or(0.0);
-    (c, r)
-}
-
-/// Updates the work's likes count and bayesian score, returning the new likes count.
-async fn increment_work_like_and_scoring(
-    executor: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    work_id: Uuid,
-    c: f64,
-    r: f64,
-) -> AppResult<i32> {
-    let new_count: i32 = sqlx::query_scalar(
-        r#"
-        UPDATE works
-        SET likes_count = likes_count + 1,
-            bayesian_score = (likes_count + 1 + ($1::float8 * $2::float8)) / (views_count::float8 + $1::float8)
-        WHERE id = $3
-        RETURNING likes_count
-        "#,
-    )
-    .bind(c)
-    .bind(r)
-    .bind(work_id)
-    .fetch_one(&mut **executor)
-    .await
-    .map_err(AppError::DatabaseError)?;
-
-    Ok(new_count)
+    Ok(db_count)
 }
 
 /// Records a like from an authenticated user.
+/// Checks existing like status in Redis and PostgreSQL, then atomically writes to the Redis buffer.
 pub async fn record_user_like(
     state: &AppState,
     work_id: Uuid,
@@ -59,54 +51,98 @@ pub async fn record_user_like(
         .await
         .map_err(|e| AppError::InternalServerError(e.to_string()))?;
 
-    let (c, r) = fetch_cached_scoring_constants(&mut redis_conn).await;
+    // 1. Check if user already liked (Redis buffer or PostgreSQL)
+    let auth_pair = format!("{}:{}", work_id, user_id);
+    let recent_likes_key = format!("user:{}:recent_likes", user_id);
 
-    let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
+    let in_recent: bool = redis_conn
+        .sismember(&recent_likes_key, work_id.to_string())
+        .await
+        .unwrap_or(false);
+    let in_pending: bool = redis_conn
+        .sismember(REDIS_PENDING_AUTH_LIKES_KEY, &auth_pair)
+        .await
+        .unwrap_or(false);
 
-    let insert_res = sqlx::query(
-        "INSERT INTO work_likes (work_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-    )
-    .bind(work_id)
-    .bind(user_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(AppError::DatabaseError)?;
-
-    if insert_res.rows_affected() > 0 {
-        let new_count = increment_work_like_and_scoring(&mut tx, work_id, c, r).await?;
-
-        tx.commit().await.map_err(AppError::DatabaseError)?;
-
-        let redis_key = format!("work:{}:likes_count", work_id);
-        let _: () = redis_conn.set(&redis_key, new_count).await.unwrap_or(());
-
-        Ok((new_count, true))
+    let already_liked = if in_recent || in_pending {
+        true
     } else {
-        tx.rollback().await.map_err(AppError::DatabaseError)?;
-        let current_count: i32 = sqlx::query_scalar("SELECT likes_count FROM works WHERE id = $1")
-            .bind(work_id)
-            .fetch_one(state.db())
-            .await
-            .map_err(AppError::DatabaseError)?;
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM work_likes WHERE work_id = $1 AND user_id = $2)",
+        )
+        .bind(work_id)
+        .bind(user_id)
+        .fetch_one(state.db())
+        .await
+        .map_err(AppError::DatabaseError)?;
+        exists
+    };
 
-        Ok((current_count, false))
+    let base_count = get_or_cache_likes_count(state, &mut redis_conn, work_id).await?;
+
+    if already_liked {
+        return Ok((base_count, false));
     }
+
+    // 2. User daily rate limit (e.g. max 100 likes / 24h)
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let rate_key = format!("user_likes_rate:{}:{}", user_id, today);
+    let rate_count: i64 = redis_conn.incr(&rate_key, 1).await.unwrap_or(1);
+    if rate_count == 1 {
+        let _: () = redis_conn.expire(&rate_key, 86400).await.unwrap_or(());
+    }
+    if rate_count > 100 {
+        return Err(AppError::RateLimitExceeded);
+    }
+
+    // 3. Atomically buffer like in Redis using a Pipeline
+    let redis_likes_key = format!("work:{}:likes_count", work_id);
+    let mut pipe = deadpool_redis::redis::pipe();
+    pipe.atomic()
+        .cmd("HINCRBY")
+        .arg(REDIS_PENDING_LIKES_KEY)
+        .arg(work_id.to_string())
+        .arg(1)
+        .cmd("SADD")
+        .arg(REDIS_PENDING_AUTH_LIKES_KEY)
+        .arg(&auth_pair)
+        .cmd("SADD")
+        .arg(&recent_likes_key)
+        .arg(work_id.to_string())
+        .cmd("EXPIRE")
+        .arg(&recent_likes_key)
+        .arg(60)
+        .cmd("INCR")
+        .arg(&redis_likes_key);
+
+    let results: Vec<i64> = pipe
+        .query_async(&mut redis_conn)
+        .await
+        .map_err(AppError::RedisError)?;
+
+    // The last command was INCR on redis_likes_key
+    let new_count = results.last().copied().unwrap_or((base_count + 1) as i64) as i32;
+
+    Ok((new_count, true))
 }
 
 /// Records a like from an anonymous/guest reader after verifying proof of engagement.
+/// Enforces subnet-bound token, time lock (5s), rate limiting, and subnet uniqueness.
 pub async fn record_guest_like(
     state: &AppState,
     work_id: Uuid,
     client_ip: &str,
     token: &str,
 ) -> AppResult<(i32, bool)> {
-    let secret = &state.config().edge_hmac_secret;
-    if !verify_ephemeral_like_token(token, &work_id, secret) {
-        return Err(AppError::BadRequest(
-            "Invalid or expired reading proof token. Please scroll and finish reading to like."
-                .to_string(),
-        ));
-    }
+    let subnet = crate::services::engagement_service::validate_engagement(
+        state,
+        work_id,
+        client_ip,
+        token,
+        "subnet_rate",
+        10, // Max 10 guest likes per subnet per 24h
+    )
+    .await?;
 
     let mut redis_conn = state
         .redis()
@@ -114,52 +150,38 @@ pub async fn record_guest_like(
         .await
         .map_err(|e| AppError::InternalServerError(e.to_string()))?;
 
-    let subnet = mask_ip_to_subnet(client_ip);
     let work_subnets_key = format!("work:{}:subnets", work_id);
-
     let already_liked: bool = redis_conn
         .sismember(&work_subnets_key, &subnet)
         .await
         .unwrap_or(false);
 
+    let base_count = get_or_cache_likes_count(state, &mut redis_conn, work_id).await?;
+
     if already_liked {
-        let current_count: i32 = sqlx::query_scalar("SELECT likes_count FROM works WHERE id = $1")
-            .bind(work_id)
-            .fetch_one(state.db())
-            .await
-            .map_err(AppError::DatabaseError)?;
-
-        return Ok((current_count, false));
+        return Ok((base_count, false));
     }
 
-    let subnet_rate_key = format!("subnet_rate:{}:24h", subnet);
-    let rate_count: i64 = redis_conn.incr(&subnet_rate_key, 1).await.unwrap_or(1);
-    if rate_count == 1 {
-        let _: () = redis_conn
-            .expire(&subnet_rate_key, 86400)
-            .await
-            .unwrap_or(());
-    }
-
-    if rate_count > 10 {
-        return Err(AppError::RateLimitExceeded);
-    }
-
-    let (c, r) = fetch_cached_scoring_constants(&mut redis_conn).await;
-    let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
-
-    let new_count = increment_work_like_and_scoring(&mut tx, work_id, c, r).await?;
-    tx.commit().await.map_err(AppError::DatabaseError)?;
-
-    let _: () = redis_conn
-        .sadd(&work_subnets_key, &subnet)
-        .await
-        .unwrap_or(());
+    // Atomically record guest like in Redis
     let redis_likes_key = format!("work:{}:likes_count", work_id);
-    let _: () = redis_conn
-        .set(&redis_likes_key, new_count)
+    let mut pipe = deadpool_redis::redis::pipe();
+    pipe.atomic()
+        .cmd("SADD")
+        .arg(&work_subnets_key)
+        .arg(&subnet)
+        .cmd("HINCRBY")
+        .arg(REDIS_PENDING_LIKES_KEY)
+        .arg(work_id.to_string())
+        .arg(1)
+        .cmd("INCR")
+        .arg(&redis_likes_key);
+
+    let results: Vec<i64> = pipe
+        .query_async(&mut redis_conn)
         .await
-        .unwrap_or(());
+        .map_err(AppError::RedisError)?;
+
+    let new_count = results.last().copied().unwrap_or((base_count + 1) as i64) as i32;
 
     Ok((new_count, true))
 }
@@ -184,7 +206,7 @@ pub async fn record_work_like(
 }
 
 pub async fn fetch_user_liked_works(state: &AppState, user_id: Uuid) -> AppResult<Vec<Work>> {
-    let works: Vec<Work> = sqlx::query_as::<_, Work>(
+    let mut works: Vec<Work> = sqlx::query_as::<_, Work>(
         r#"
         SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating, w.language, w.word_count, w.chapter_count,
                w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status, w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
@@ -192,12 +214,30 @@ pub async fn fetch_user_liked_works(state: &AppState, user_id: Uuid) -> AppResul
         JOIN work_likes wl ON w.id = wl.work_id
         WHERE wl.user_id = $1 AND w.status = 'published'
         ORDER BY wl.created_at DESC
-        "#
+        "#,
     )
     .bind(user_id)
     .fetch_all(state.db())
     .await
     .map_err(AppError::DatabaseError)?;
+
+    // Read-your-writes eventual consistency jitter compensation:
+    // If the user liked works within the last 60 seconds that haven't been flushed to DB yet, include them.
+    if let Ok(mut redis_conn) = state.redis().get().await {
+        let recent_key = format!("user:{}:recent_likes", user_id);
+        let recent_ids: Vec<String> = redis_conn.smembers(&recent_key).await.unwrap_or_default();
+        for id_str in recent_ids {
+            if let Ok(w_id) = Uuid::parse_str(&id_str) {
+                if !works.iter().any(|w| w.id == w_id) {
+                    if let Ok(recent_work) =
+                        crate::services::work_service::fetch_work_by_id(state, w_id).await
+                    {
+                        works.insert(0, recent_work);
+                    }
+                }
+            }
+        }
+    }
 
     Ok(works)
 }

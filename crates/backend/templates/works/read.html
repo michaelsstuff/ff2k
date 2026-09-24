@@ -66,6 +66,17 @@
          }
      }"
      x-init="
+         setTimeout(() => {
+             let params = new URLSearchParams();
+             params.append('token', '{{ engagement_token }}');
+             fetch('/works/{{ work_slug }}/view', {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                 body: params,
+                 keepalive: true
+             }).catch(() => {});
+         }, 5000);
+
          if (trackingEnabled) {
              timer = setInterval(() => {
                  dwellSeconds++;

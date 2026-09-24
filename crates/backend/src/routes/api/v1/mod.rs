@@ -34,6 +34,7 @@ pub fn router() -> Router<AppState> {
         .route("/works", get(works::list_works).post(works::create_work))
         .route("/works/:work_id", get(works::get_work))
         .route("/works/:work_id/like", post(works::like_work_api))
+        .route("/works/:work_id/view", post(works::record_work_view_api))
         .route("/works/:work_id/chapters", post(works::create_chapter))
         .route("/works/:work_id/chapters/:seq", get(works::get_chapter))
         .route(

@@ -64,6 +64,7 @@ async fn main() -> anyhow::Result<()> {
     let mut shutdown_signal = tokio::spawn(wait_for_shutdown());
     let mut stale_check_interval = tokio::time::interval(Duration::from_secs(3600));
     let mut views_flush_interval = tokio::time::interval(Duration::from_secs(30));
+    let mut likes_flush_interval = tokio::time::interval(Duration::from_secs(30));
     let mut constants_calc_interval = tokio::time::interval(Duration::from_secs(12 * 3600));
 
     loop {
@@ -80,6 +81,11 @@ async fn main() -> anyhow::Result<()> {
             _ = views_flush_interval.tick() => {
                 if let Err(e) = handlers::views::handle_flush_views(&db, &redis_pool).await {
                     tracing::error!("Periodic story views batch flush failed: {:?}", e);
+                }
+            }
+            _ = likes_flush_interval.tick() => {
+                if let Err(e) = handlers::likes::handle_flush_likes(&db, &redis_pool).await {
+                    tracing::error!("Periodic story likes batch flush failed: {:?}", e);
                 }
             }
             _ = constants_calc_interval.tick() => {
@@ -234,6 +240,9 @@ async fn poll_and_execute_job(
         }
         BackgroundJob::FlushViews => {
             handlers::views::handle_flush_views(db, redis_pool).await?;
+        }
+        BackgroundJob::FlushLikes => {
+            handlers::likes::handle_flush_likes(db, redis_pool).await?;
         }
         BackgroundJob::CalculateBayesianScores => {
             handlers::scoring::handle_calculate_bayesian_scores(db, redis_pool).await?;

@@ -1,5 +1,5 @@
 use crate::{
-    extractors::{AgeGateContext, SessionAuth},
+    extractors::{AgeGateContext, EdgeGeo, OptionalApiAuth, SessionAuth},
     services::work_service,
     state::AppState,
 };
@@ -117,8 +117,19 @@ pub struct WorkExportStatusResponse {
 pub struct LikeWorkResponse {
     pub work_id: Uuid,
     pub likes_count: i32,
-    pub user_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<Uuid>,
     pub liked: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
+pub struct RecordViewApiRequest {
+    pub token: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
+pub struct LikeWorkApiRequest {
+    pub token: Option<String>,
 }
 
 #[utoipa::path(
@@ -263,6 +274,7 @@ pub async fn get_chapter(
     State(state): State<AppState>,
     Path((work_id, seq)): Path<(Uuid, i32)>,
     age_ctx: AgeGateContext,
+    geo: EdgeGeo,
 ) -> AppResult<impl IntoResponse> {
     let work = work_service::fetch_work_by_id(&state, work_id).await?;
 
@@ -270,9 +282,52 @@ pub async fn get_chapter(
         age_ctx.require_adult_access()?;
     }
 
-    let chapter = work_service::get_chapter_details(&state, work_id, seq).await?;
+    let mut chapter = work_service::get_chapter_details(&state, work_id, seq).await?;
+    let client_ip = geo.client_ip.unwrap_or_else(|| "127.0.0.1".to_string());
+    let subnet = shared::crypto::mask_ip_to_subnet(&client_ip);
+    let token =
+        shared::crypto::sign_engagement_token(&work.id, &subnet, &state.config().edge_hmac_secret);
+    chapter.engagement_token = Some(token);
 
     Ok(Json(chapter))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/works/{work_id}/view",
+    tag = "Works",
+    params(
+        ("work_id" = Uuid, Path, description = "Work UUID")
+    ),
+    request_body = RecordViewApiRequest,
+    responses(
+        (status = 200, description = "View recorded", body = serde_json::Value),
+        (status = 400, description = "Invalid or expired token", body = shared::models::ApiErrorResponse)
+    )
+)]
+pub async fn record_work_view_api(
+    State(state): State<AppState>,
+    geo: EdgeGeo,
+    Path(work_id): Path<Uuid>,
+    Json(payload): Json<RecordViewApiRequest>,
+) -> AppResult<impl IntoResponse> {
+    let client_ip = geo.client_ip.unwrap_or_else(|| "127.0.0.1".to_string());
+    let recorded = crate::services::views_service::record_work_view(
+        &state,
+        work_id,
+        &client_ip,
+        Some(&payload.token),
+    )
+    .await?;
+
+    Ok((
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "work_id": work_id,
+            "status": "recorded",
+            "is_new": recorded
+        })),
+    ))
 }
 
 #[utoipa::path(
@@ -282,33 +337,50 @@ pub async fn get_chapter(
     params(
         ("work_id" = Uuid, Path, description = "Work UUID")
     ),
+    request_body(content = Option<LikeWorkApiRequest>, description = "Optional engagement token for guest likes"),
     responses(
         (status = 200, description = "Work liked or unliked", body = LikeWorkResponse),
-        (status = 401, description = "Authentication required", body = shared::models::ApiErrorResponse),
+        (status = 400, description = "Missing or invalid token", body = shared::models::ApiErrorResponse),
         (status = 403, description = "Missing write:likes scope", body = shared::models::ApiErrorResponse),
         (status = 404, description = "Work not found", body = shared::models::ApiErrorResponse)
     ),
     security(
+        (),
         ("bearer_auth" = []),
         ("session_cookie" = [])
     )
 )]
 pub async fn like_work_api(
     State(state): State<AppState>,
-    auth: crate::extractors::ApiAuth,
+    opt_auth: OptionalApiAuth,
+    session_auth: SessionAuth,
+    geo: EdgeGeo,
     Path(work_id): Path<Uuid>,
+    payload: Option<Json<LikeWorkApiRequest>>,
 ) -> AppResult<impl IntoResponse> {
-    auth.require_scope("write:likes")?;
-    let (likes_count, liked) =
-        crate::services::likes_service::record_user_like(&state, work_id, auth.user.id).await?;
+    let user_opt = if let Some(ref auth) = opt_auth.0 {
+        auth.require_scope("write:likes")?;
+        Some(&auth.user)
+    } else {
+        session_auth.user.as_ref()
+    };
+
+    let client_ip = geo.client_ip.unwrap_or_else(|| "127.0.0.1".to_string());
+    let token = payload.as_ref().and_then(|p| p.token.as_deref());
+
+    let (likes_count, liked) = crate::services::likes_service::record_work_like(
+        &state, work_id, user_opt, &client_ip, token,
+    )
+    .await?;
+
     Ok((
         StatusCode::OK,
-        Json(serde_json::json!({
-            "work_id": work_id,
-            "likes_count": likes_count,
-            "user_id": auth.user.id,
-            "liked": liked
-        })),
+        Json(LikeWorkResponse {
+            work_id,
+            likes_count,
+            user_id: user_opt.map(|u| u.id),
+            liked,
+        }),
     ))
 }
 

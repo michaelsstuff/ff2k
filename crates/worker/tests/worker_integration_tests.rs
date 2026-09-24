@@ -3,7 +3,10 @@ use shared::config::AppConfig;
 use sqlx::postgres::PgPoolOptions;
 use std::time::Duration;
 use uuid::Uuid;
-use worker::handlers::views::{handle_flush_views, REDIS_PENDING_VIEWS_KEY};
+use worker::handlers::{
+    likes::{handle_flush_likes, REDIS_PENDING_AUTH_LIKES_KEY, REDIS_PENDING_LIKES_KEY},
+    views::{handle_flush_views, REDIS_PENDING_VIEWS_KEY},
+};
 
 async fn get_test_pool(config: &AppConfig) -> Option<sqlx::PgPool> {
     let db = match PgPoolOptions::new()
@@ -186,4 +189,149 @@ async fn test_postgres_batch_flush_and_bayesian_score_unnest() {
     assert_eq!(views_2, 100); // 80 + 20
     let expected_bayes_2 = (20.0 + (c * r)) / (100.0 + c); // 22.0 / 110.0 = 0.2
     assert!((bayes_2 - expected_bayes_2).abs() < 1e-5);
+}
+
+#[tokio::test]
+async fn test_postgres_batch_flush_likes_and_work_likes_unnest() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let pool = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+    let redis_cfg = RedisConfig::from_url(&config.redis_url);
+    let redis_pool = match redis_cfg.create_pool(Some(Runtime::Tokio1)) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("Skipping Redis-dependent flush test: {:?}", e);
+            return;
+        }
+    };
+
+    let mut conn = match redis_pool.get().await {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Skipping Redis-dependent flush test: {:?}", e);
+            return;
+        }
+    };
+
+    // 1. Seed site scoring constants
+    let c = 10.0f64;
+    let r = 0.2f64;
+    sqlx::query(
+        r#"
+        INSERT INTO site_scoring_constants (id, confidence_c, global_ratio_r)
+        VALUES (1, $1, $2)
+        ON CONFLICT (id) DO UPDATE SET confidence_c = EXCLUDED.confidence_c, global_ratio_r = EXCLUDED.global_ratio_r
+        "#,
+    )
+    .bind(c)
+    .bind(r)
+    .execute(&pool)
+    .await
+    .expect("Failed to seed site scoring constants");
+
+    // 2. Seed a test work and user in PostgreSQL
+    let work_id = Uuid::new_v4();
+    let user_id = Uuid::new_v4();
+    let slug = format!("worker-like-work-{}", &work_id.simple().to_string()[..8]);
+    let username = format!("liker_{}", &user_id.simple().to_string()[..8]);
+    let email = format!("liker_{}@example.com", &user_id.simple().to_string()[..8]);
+
+    sqlx::query(
+        "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code) VALUES ($1, $2, $3, 'reader'::user_role, '1990-01-01', true, 'US')",
+    )
+    .bind(user_id)
+    .bind(&username)
+    .bind(&email)
+    .execute(&pool)
+    .await
+    .expect("Failed to seed user");
+
+    let initial_likes = 5;
+    let initial_views = 20;
+    sqlx::query(
+        r#"
+        INSERT INTO works (id, title, slug, summary, rating, language, likes_count, views_count, bayesian_score, status)
+        VALUES ($1, 'Worker Likes Batch Test', $2, 'Testing likes flush', 'general'::content_rating, 'en', $3, $4, 0.0, 'published'::work_status)
+        "#,
+    )
+    .bind(work_id)
+    .bind(&slug)
+    .bind(initial_likes)
+    .bind(initial_views)
+    .execute(&pool)
+    .await
+    .expect("Failed to seed work");
+
+    // 3. Mock pending likes hash and auth pending set in Redis
+    let delta_likes = 3;
+    let _: () = deadpool_redis::redis::cmd("HSET")
+        .arg(REDIS_PENDING_LIKES_KEY)
+        .arg(work_id.to_string())
+        .arg(delta_likes)
+        .query_async(&mut conn)
+        .await
+        .expect("Failed to mock pending likes in Redis");
+
+    let auth_pair = format!("{}:{}", work_id, user_id);
+    let _: () = deadpool_redis::redis::cmd("SADD")
+        .arg(REDIS_PENDING_AUTH_LIKES_KEY)
+        .arg(&auth_pair)
+        .query_async(&mut conn)
+        .await
+        .expect("Failed to mock auth like in Redis");
+
+    // 4. Trigger flush handler
+    let flushed_count = handle_flush_likes(&pool, &redis_pool)
+        .await
+        .expect("handle_flush_likes execution failed");
+    assert_eq!(flushed_count, 1, "Should update 1 work in DB");
+
+    // 5. Verify database state
+    let (db_likes, db_bayes): (i32, f64) =
+        sqlx::query_as("SELECT likes_count, bayesian_score FROM works WHERE id = $1")
+            .bind(work_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    assert_eq!(db_likes, 8); // 5 + 3
+    let expected_bayes = (8.0 + (c * r)) / (20.0 + c); // (8.0 + 2.0) / 30.0 = 10 / 30 = 0.3333333
+    assert!((db_bayes - expected_bayes).abs() < 1e-5);
+
+    let has_work_like: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM work_likes WHERE work_id = $1 AND user_id = $2)",
+    )
+    .bind(work_id)
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        has_work_like,
+        "User like must be recorded in work_likes table"
+    );
+
+    // 6. Verify Redis pending keys are cleared
+    let pending_exists: bool = conn.exists(REDIS_PENDING_LIKES_KEY).await.unwrap_or(false);
+    let auth_exists: bool = conn
+        .exists(REDIS_PENDING_AUTH_LIKES_KEY)
+        .await
+        .unwrap_or(false);
+    assert!(!pending_exists, "Pending likes key must be cleaned up");
+    assert!(!auth_exists, "Pending auth likes key must be cleaned up");
+
+    // Cleanup
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(&pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(&pool)
+        .await;
 }

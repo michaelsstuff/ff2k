@@ -111,6 +111,7 @@ pub struct ChapterReadTemplate {
     pub reading_progress_enabled: bool,
     pub chapter_reading_time: String,
     pub initial_progress_percent: f64,
+    pub engagement_token: String,
 }
 
 impl ChapterReadTemplate {
@@ -641,8 +642,10 @@ pub async fn read_chapter_web(
     }
 
     // Privacy-preserving unique view tracking in Redis
-    let client_ip = geo.client_ip.as_deref().unwrap_or("127.0.0.1");
-    let _ = crate::services::views_service::record_work_view(&state, work.id, client_ip).await;
+    let client_ip = geo.client_ip.unwrap_or_else(|| "127.0.0.1".to_string());
+    let subnet = shared::crypto::mask_ip_to_subnet(&client_ip);
+    let engagement_token =
+        shared::crypto::sign_engagement_token(&work.id, &subnet, &state.config().edge_hmac_secret);
 
     let chapter = match work_service::get_chapter_details(&state, work.id, seq).await {
         Ok(c) => c,
@@ -697,6 +700,7 @@ pub async fn read_chapter_web(
         reading_progress_enabled,
         chapter_reading_time,
         initial_progress_percent,
+        engagement_token,
     };
 
     template.into_response()
@@ -722,9 +726,41 @@ pub struct LikeSubmitForm {
     pub token: Option<String>,
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct ViewSubmitForm {
+    pub token: Option<String>,
+}
+
+pub async fn post_work_view_web(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    geo: EdgeGeo,
+    axum::Form(form): axum::Form<ViewSubmitForm>,
+) -> Response {
+    let work = match work_service::fetch_work_by_slug(&state, &slug).await {
+        Ok(w) => w,
+        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+    };
+
+    let client_ip = geo.client_ip.unwrap_or_else(|| "127.0.0.1".to_string());
+
+    match crate::services::views_service::record_work_view(
+        &state,
+        work.id,
+        &client_ip,
+        form.token.as_deref(),
+    )
+    .await
+    {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => render_html_error(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
 pub async fn get_like_button_web(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    geo: EdgeGeo,
     _session_auth: SessionAuth,
 ) -> Response {
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
@@ -732,8 +768,14 @@ pub async fn get_like_button_web(
         Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
     };
 
-    let token =
-        shared::crypto::sign_ephemeral_like_token(&work.id, &state.config().edge_hmac_secret);
+    let client_ip = geo.client_ip.unwrap_or_else(|| "127.0.0.1".to_string());
+    let subnet = shared::crypto::mask_ip_to_subnet(&client_ip);
+    let token = shared::crypto::sign_engagement_token_with_timestamp(
+        &work.id,
+        &subnet,
+        &state.config().edge_hmac_secret,
+        chrono::Utc::now().timestamp() - 10,
+    );
 
     let template = LikeButtonTemplate {
         work_slug: work.slug,

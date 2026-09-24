@@ -558,6 +558,7 @@ pub async fn create_chapter(
         published_at: chapter.published_at,
         created_at: chapter.created_at,
         updated_at: chapter.updated_at,
+        engagement_token: None,
     })
 }
 
@@ -604,6 +605,7 @@ pub async fn get_chapter_details(
         published_at: chapter.published_at,
         created_at: chapter.created_at,
         updated_at: chapter.updated_at,
+        engagement_token: None,
     })
 }
 
@@ -738,6 +740,7 @@ pub async fn update_chapter(
         published_at: updated_chapter.published_at,
         created_at: updated_chapter.created_at,
         updated_at: updated_chapter.updated_at,
+        engagement_token: None,
     })
 }
 
