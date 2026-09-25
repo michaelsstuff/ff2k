@@ -198,7 +198,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U ff2k_user"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -237,9 +237,11 @@ jobs:
       - name: Start MinIO Storage
         run: |
           docker run -d --name minio -p 9000:9000 \
+            --user root \
+            -v miniodata:/data \
             -e MINIO_ROOT_USER=minioadmin \
             -e MINIO_ROOT_PASSWORD=minioadmin \
-            quay.io/minio/aistor/minio:latest server /data
+            cgr.dev/chainguard/minio:latest server /data
           for i in {1..30}; do
             if curl -s http://localhost:9000/minio/health/live; then
               echo "MinIO is ready!"
@@ -276,7 +278,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U ff2k_user"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -318,9 +320,11 @@ jobs:
       - name: Start MinIO Storage
         run: |
           docker run -d --name minio -p 9000:9000 \
+            --user root \
+            -v miniodata:/data \
             -e MINIO_ROOT_USER=minioadmin \
             -e MINIO_ROOT_PASSWORD=minioadmin \
-            quay.io/minio/aistor/minio:latest server /data
+            cgr.dev/chainguard/minio:latest server /data
           for i in {1..30}; do
             if curl -s http://localhost:9000/minio/health/live; then
               echo "MinIO is ready!"
