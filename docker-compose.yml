@@ -48,6 +48,8 @@ services:
     build:
       context: .
       target: backend
+      args:
+        BUILD_FEATURES: "admin-backend/allow-dev-mode"
     container_name: ff2k-backend
     restart: unless-stopped
     ports:
@@ -71,6 +73,8 @@ services:
     build:
       context: .
       target: worker
+      args:
+        BUILD_FEATURES: "admin-backend/allow-dev-mode"
     container_name: ff2k-worker
     restart: unless-stopped
     env_file:
