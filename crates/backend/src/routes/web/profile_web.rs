@@ -93,22 +93,6 @@ pub struct AuthorWorkViewItem {
 }
 
 #[derive(Template)]
-#[template(path = "moderator/dashboard.html")]
-pub struct ModeratorDashboardTemplate {
-    pub current_username: String,
-    pub current_user_role: String,
-    pub current_theme: String,
-}
-
-#[derive(Template)]
-#[template(path = "admin/dashboard.html")]
-pub struct AdminDashboardTemplate {
-    pub current_username: String,
-    pub current_user_role: String,
-    pub current_theme: String,
-}
-
-#[derive(Template)]
 #[template(path = "users/public_likes.html")]
 pub struct PublicLikesTemplate {
     pub current_username: String,
@@ -439,44 +423,6 @@ pub async fn author_dashboard(
             subscribers_count: dashboard_data.subscribers_count,
         },
         works: work_items,
-    };
-
-    template.into_response()
-}
-
-pub async fn moderator_dashboard(session_auth: SessionAuth) -> Response {
-    let user = match session_auth.require_user_web() {
-        Ok(u) => u,
-        Err(redirect) => return redirect.into_response(),
-    };
-
-    if !session_auth.is_moderator() {
-        return Redirect::to("/profile").into_response();
-    }
-
-    let template = ModeratorDashboardTemplate {
-        current_username: user.username.clone(),
-        current_user_role: session_auth.role_str(),
-        current_theme: session_auth.theme().to_string(),
-    };
-
-    template.into_response()
-}
-
-pub async fn admin_dashboard(session_auth: SessionAuth) -> Response {
-    let user = match session_auth.require_user_web() {
-        Ok(u) => u,
-        Err(redirect) => return redirect.into_response(),
-    };
-
-    if !session_auth.is_admin() {
-        return Redirect::to("/profile").into_response();
-    }
-
-    let template = AdminDashboardTemplate {
-        current_username: user.username.clone(),
-        current_user_role: session_auth.role_str(),
-        current_theme: session_auth.theme().to_string(),
     };
 
     template.into_response()

@@ -17,8 +17,14 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY migrations ./migrations
 
-# Build release binaries for backend monolith and background worker
-RUN cargo build --release --bin backend --bin worker
+ARG BUILD_FEATURES=""
+
+# Build release binaries for backend monolith, background worker, and admin backend
+RUN if [ -n "$BUILD_FEATURES" ]; then \
+        cargo build --release --bin backend --bin worker --bin admin-backend --features "$BUILD_FEATURES"; \
+    else \
+        cargo build --release --bin backend --bin worker --bin admin-backend; \
+    fi
 
 # ==============================================================================
 # Backend Runtime Stage
@@ -55,4 +61,25 @@ WORKDIR /app
 COPY --from=builder /app/target/release/worker /usr/local/bin/worker
 
 CMD ["worker"]
+
+# ==============================================================================
+# Admin Backend Runtime Stage
+# ==============================================================================
+FROM debian:bookworm-slim AS admin-backend
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    libssl3 \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY --from=builder /app/target/release/admin-backend /usr/local/bin/admin-backend
+
+EXPOSE 8081
+
+HEALTHCHECK --interval=5s --timeout=5s --retries=5 --start-period=5s \
+    CMD curl -f http://localhost:8081/healthz || exit 1
+
+CMD ["admin-backend"]
 

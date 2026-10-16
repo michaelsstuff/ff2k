@@ -2,7 +2,7 @@ use crate::state::AppState;
 use axum::{async_trait, extract::FromRequestParts, http::request::Parts};
 use deadpool_redis::redis::AsyncCommands;
 use shared::{
-    models::{User, UserRole},
+    models::{User, UserRole, UserStatus},
     AppError,
 };
 use uuid::Uuid;
@@ -175,6 +175,16 @@ impl FromRequestParts<AppState> for SessionAuth {
         .fetch_optional(state.db())
         .await
         .map_err(AppError::DatabaseError)?;
+
+        // Immediately revoke and reject sessions for banned, suspended, or orphaned accounts
+        let user = match user {
+            Some(u) if u.status == UserStatus::Active => Some(u),
+            Some(_) => {
+                let _: Result<(), _> = redis_conn.del(&redis_key).await;
+                None
+            }
+            None => None,
+        };
 
         let final_theme = if let Some(ref t) = theme_cookie {
             if t == "dark" || t == "light" || t == "auto" {

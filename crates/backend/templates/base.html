@@ -742,20 +742,6 @@
                         </a>
                         {% endif %}
 
-                        {% if current_user_role == "moderator" || current_user_role == "admin" %}
-                        <a href="/moderator/dashboard" class="user-dropdown-item">
-                            <span>🛡️</span>
-                            <span>Moderator Dashboard</span>
-                        </a>
-                        {% endif %}
-
-                        {% if current_user_role == "admin" %}
-                        <a href="/admin/dashboard" class="user-dropdown-item">
-                            <span>⚡</span>
-                            <span>Admin Dashboard</span>
-                        </a>
-                        {% endif %}
-
                         <div class="user-dropdown-divider"></div>
                         <a href="/logout" class="user-dropdown-item danger">
                             <span>🚪</span>

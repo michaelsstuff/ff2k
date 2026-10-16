@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - FF2K Admin{% endblock %}
+
+{% block content %}
+<div style="margin-bottom: 2rem;">
+    <h1 style="margin: 0 0 0.5rem 0; font-size: 1.8rem;">Administration Overview</h1>
+    <p style="color: var(--text-muted); margin: 0;">System health, moderation telemetry, and queue metrics.</p>
+</div>
+
+<div class="grid">
+    <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b;">⏳</div>
+        <div>
+            <div class="stat-val">{{ stats.pending_reports }}</div>
+            <div class="stat-label">Pending Reports</div>
+        </div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(99, 102, 241, 0.15); color: #818cf8;">🔍</div>
+        <div>
+            <div class="stat-val">{{ stats.investigating_reports }}</div>
+            <div class="stat-label">Under Investigation</div>
+        </div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(16, 185, 129, 0.15); color: #10b981;">✅</div>
+        <div>
+            <div class="stat-val">{{ stats.resolved_reports }}</div>
+            <div class="stat-label">Resolved Reports</div>
+        </div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(239, 68, 68, 0.15); color: #ef4444;">🚫</div>
+        <div>
+            <div class="stat-val">{{ stats.total_banned_users }}</div>
+            <div class="stat-label">Banned Identities</div>
+        </div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(168, 85, 247, 0.15); color: #c084fc;">🛡️</div>
+        <div>
+            <div class="stat-val">{{ stats.total_staff_users }}</div>
+            <div class="stat-label">Staff Accounts</div>
+        </div>
+    </div>
+</div>
+
+<div class="card" style="margin-bottom: 2rem;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+        <h2 style="margin: 0; font-size: 1.25rem;">Recent Moderation Reports</h2>
+        <a href="/reports" class="btn btn-secondary btn-sm">View All Queue</a>
+    </div>
+
+    {% if recent_reports.is_empty() %}
+    <p style="color: var(--text-muted); text-align: center; padding: 2rem 0; margin: 0;">
+        ✨ Great job! The moderation queue is completely empty.
+    </p>
+    {% else %}
+    <table>
+        <thead>
+            <tr>
+                <th>Target</th>
+                <th>Reason</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for report in recent_reports %}
+            <tr>
+                <td>
+                    <span style="font-weight: 600; text-transform: capitalize;">{{ report.target_type }}</span>
+                    <div style="font-size: 0.75rem; color: var(--text-muted); font-family: monospace;">{{ report.target_id }}</div>
+                </td>
+                <td style="max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ report.reason }}
+                </td>
+                <td>
+                    <span style="display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600; text-transform: uppercase;
+                        {% if report.status == "pending" %}background: var(--warning-bg); color: var(--warning);
+                        {% else if report.status == "resolved" %}background: var(--success-bg); color: var(--success);
+                        {% else %}background: var(--surface-hover); color: var(--text-muted);{% endif %}">
+                        {{ report.status }}
+                    </span>
+                </td>
+                <td style="color: var(--text-muted); font-size: 0.85rem;">
+                    {{ report.created_at }}
+                </td>
+                <td>
+                    <a href="/reports" class="btn btn-secondary btn-sm">Review</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</div>
+{% endblock %}
+

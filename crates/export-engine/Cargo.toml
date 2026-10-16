@@ -18,4 +18,5 @@ ammonia = { workspace = true }
 zip = { workspace = true }
 typst-as-lib = { workspace = true }
 typst-pdf = { workspace = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

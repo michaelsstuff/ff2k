@@ -5,6 +5,11 @@
 
 set -e
 
+# Enforce zero debug symbols and limited jobs to conserve RAM on resource-constrained hosts
+export CARGO_PROFILE_DEV_DEBUG=0
+export CARGO_PROFILE_TEST_DEBUG=0
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+
 # Terminal colors
 RED='\033[0;31m'
 GREEN='\033[0;32m'

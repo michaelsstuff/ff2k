@@ -90,6 +90,29 @@ services:
       minio:
         condition: service_started
 
+  admin-backend:
+    build:
+      context: .
+      target: admin-backend
+      args:
+        BUILD_FEATURES: "admin-backend/allow-dev-mode"
+    container_name: ff2k-admin-backend
+    restart: unless-stopped
+    ports:
+      - "${ADMIN_PORT:-8081}:8081"
+    environment:
+      DATABASE_URL: "postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgrespassword}@postgres:5432/${POSTGRES_DB:-ff2k_dev}"
+      REDIS_URL: "redis://redis:6379"
+      ADMIN_PORT: "8081"
+      DEV_MODE: "true"
+      SUPER_ADMIN_EMAILS: "admin@ff2k.local,admin1@example.com,mod1@example.com"
+      PEPPER_SECRET: ${PEPPER_SECRET:-ff2k_development_pepper_secret_never_use_in_prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
 volumes:
   pgdata:
   miniodata:

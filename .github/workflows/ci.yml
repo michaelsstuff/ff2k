@@ -133,7 +133,7 @@ jobs:
       - name: Stage Application Binaries
         run: |
           mkdir -p bin-dist
-          cp target/debug/backend target/debug/worker target/debug/seed bin-dist/
+          cp target/debug/backend target/debug/admin-backend target/debug/worker target/debug/seed bin-dist/
           chmod +x bin-dist/*
 
       # - name: Attest Build Provenance

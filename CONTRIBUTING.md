@@ -93,8 +93,8 @@ cargo run --bin seed
 #### Quick-Access QA Accounts:
 | Username | Role | Email | 18+ Age Verified | Purpose & Capabilities |
 | :--- | :--- | :--- | :--- | :--- |
-| **`admin1`** | **Admin** | `admin1@example.com` | **Yes (18+)** | System administration, `/admin/dashboard`, `/moderator/dashboard`, Author Studio. |
-| **`mod1`** | **Moderator** | `mod1@example.com` | **Yes (18+)** | Content moderation, reports triage `/moderator/dashboard`, Author Studio. |
+| **`admin1`** | **Admin** | `admin1@example.com` | **Yes (18+)** | System administration, Admin Center (`:8081`), Author Studio. |
+| **`mod1`** | **Moderator** | `mod1@example.com` | **Yes (18+)** | Content moderation, reports triage (`:8081`), Author Studio. |
 | **`author1`** | **Author** | `author1@example.com` | **Yes (18+)** | Author Studio (`/author/dashboard`), multi-chapter publishing, drafts. |
 | **`reader1`** | **Reader** | `reader1@example.com` | **Yes (18+)** | Adult reader (full access to Mature & Explicit content), reading shelf, favorites. |
 | **`reader2`** | **Reader** | `reader2@example.com` | **No (<18)** | Teen reader (General/Teen works only; 18+ adult content locked by age gate). |

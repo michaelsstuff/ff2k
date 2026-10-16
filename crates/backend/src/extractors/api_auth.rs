@@ -6,7 +6,10 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
-use shared::{models::User, AppError};
+use shared::{
+    models::{User, UserStatus},
+    AppError,
+};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -167,6 +170,12 @@ impl FromRequestParts<AppState> for ApiAuth {
                 .try_get("u_updated_at")
                 .map_err(|e| AppError::InternalServerError(e.to_string()))?,
         };
+
+        if user.status != UserStatus::Active {
+            return Err(AppError::Forbidden(
+                "Account is suspended or banned".to_string(),
+            ));
+        }
 
         Ok(ApiAuth {
             user,

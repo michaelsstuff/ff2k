@@ -130,6 +130,12 @@ ff2k/
 │   │   │       ├── user_service.rs             # Profiles, identities & author metrics
 │   │   │       └── work_service.rs             # Dynamic query builder, chapter CRUD, publishing
 │   │   └── templates/          # Askama HTML templates (index, legal, errors)
+│   ├── admin-backend/          # Isolated Admin & Moderation service (Cloudflare Access Zero Trust)
+│   │   ├── src/
+│   │   │   ├── auth/           # Cloudflare Access JWT validation & Dev Mode bypass
+│   │   │   ├── routes/         # SSR handlers (Overview, Reports queue, User management, Health)
+│   │   │   └── main.rs         # Standalone HTTP service (:8081)
+│   │   └── templates/          # Askama admin control templates
 │   └── worker/                 # Background worker daemon
 │       └── src/
 │           ├── handlers/       # Queue handlers (export, abandonment, plagiarism, scoring)
@@ -190,12 +196,23 @@ Confidential reports should be sent to:
 | `GET` / `POST` | `/author/works/:id/chapters/new` | Add new chapter & upload payload | Author / Owner |
 | `GET` / `POST` | `/author/works/:id/chapters/:seq/edit` | Edit chapter title & content | Author / Owner |
 | `POST` | `/author/works/:id/chapters/:seq/delete` | Delete chapter | Author / Owner |
-| `GET` | `/moderator/dashboard` | Reports triage & moderation interface | Moderator / Admin |
-| `GET` | `/admin/dashboard` | System administration dashboard | Admin |
 | `GET` | `/legal/privacy` | Privacy Policy (GDPR / Ban List disclosure) | Public |
 | `GET` | `/legal/tos` | Terms of Service (Plagiarism / Tags policy) | Public |
 | `GET` | `/age-de.xml` | Machine-readable age classification XML | Public |
 | `GET` | `/docs` / `/api/docs` | Interactive OpenAPI 3.1 Swagger UI | Public |
+
+### Admin & Moderation Backend Endpoints (`:8081`)
+Guarded by Cloudflare Access Zero Trust JWT assertions (`Cf-Access-Jwt-Assertion`).
+
+| Method | Endpoint | Description | Auth Requirement |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/` | Moderation overview & queue telemetry | Staff (Moderator / Admin) |
+| `GET` | `/reports` | Content infringement reports queue | Staff (Moderator / Admin) |
+| `POST` | `/reports/:id/resolve` | Resolve or dismiss report | Staff (Moderator / Admin) |
+| `GET` | `/users` | User management & identity inspection | Staff (Moderator / Admin) |
+| `POST` | `/users/:id/role` | Promote/demote user role | Admin |
+| `POST` | `/users/:id/ban` | Ban user and cryptographically hash identity | Staff (Moderator / Admin) |
+| `GET` | `/healthz` | Microservice health check | Public |
 
 
 ### REST API Endpoints (`/api/v1/*`)

@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+
+{% block title %}User Management - FF2K Admin{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+    <div>
+        <h1 style="margin: 0 0 0.5rem 0; font-size: 1.8rem;">User Management</h1>
+        <p style="color: var(--text-muted); margin: 0;">Inspect platform users, manage permissions, and enforce suspensions.</p>
+    </div>
+    <form method="GET" action="/users" style="display: flex; gap: 0.5rem;">
+        <input type="text" name="q" value="{{ search_query }}" placeholder="Search username or email..." aria-label="Search username or email" style="width: 240px;">
+        <button type="submit" class="btn btn-secondary">Search</button>
+        {% if !search_query.is_empty() %}
+        <a href="/users" class="btn btn-secondary" title="Clear search">Clear</a>
+        {% endif %}
+    </form>
+</div>
+
+<div class="card">
+    {% if users.is_empty() %}
+    <p style="color: var(--text-muted); text-align: center; padding: 3rem 0; margin: 0;">
+        No users found matching your query.
+    </p>
+    {% else %}
+    <table>
+        <thead>
+            <tr>
+                <th>User</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Age Verified</th>
+                <th>Joined</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for u in users %}
+            <tr>
+                <td>
+                    <div style="font-weight: 600;">{{ u.username }}</div>
+                    <div style="font-size: 0.8rem; color: var(--text-muted);">{{ u.email }}</div>
+                    <div style="font-size: 0.7rem; color: var(--text-muted); font-family: monospace;">{{ u.id }}</div>
+                </td>
+                <td>
+                    {% if current_is_super_admin && !u.is_self %}
+                    <form method="POST" action="/users/{{ u.id }}/role" style="display: flex; gap: 0.3rem; align-items: center;">
+                        <input type="hidden" name="q" value="{{ search_query }}">
+                        <input type="hidden" name="page" value="{{ page }}">
+                        <select name="role" aria-label="Update role for {{ u.username }}" style="padding: 0.25rem 0.5rem; font-size: 0.8rem;">
+                            <option value="reader" {% if u.role == "reader" %}selected{% endif %}>Reader</option>
+                            <option value="author" {% if u.role == "author" %}selected{% endif %}>Author</option>
+                            <option value="moderator" {% if u.role == "moderator" %}selected{% endif %}>Moderator</option>
+                            <option value="admin" {% if u.role == "admin" %}selected{% endif %}>Admin</option>
+                        </select>
+                        <button type="submit" class="btn btn-secondary btn-sm">Set</button>
+                    </form>
+                    {% else %}
+                    <span style="font-weight: 600; text-transform: uppercase; font-size: 0.8rem;">
+                        {{ u.role }}{% if u.is_self %} <small style="color: var(--primary);">(You)</small>{% endif %}
+                    </span>
+                    {% endif %}
+                </td>
+                <td>
+                    <span style="display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600; text-transform: uppercase;
+                        {% if u.status == "active" %}background: var(--success-bg); color: var(--success);
+                        {% else if u.status == "banned" %}background: var(--danger-bg); color: var(--danger);
+                        {% else %}background: var(--warning-bg); color: var(--warning);{% endif %}">
+                        {{ u.status }}
+                    </span>
+                </td>
+                <td>
+                    {% if u.is_age_verified %}
+                    <span style="color: var(--success); font-size: 0.85rem;">✅ Verified ({{ u.country_code }})</span>
+                    {% else %}
+                    <span style="color: var(--text-muted); font-size: 0.85rem;">Unverified</span>
+                    {% endif %}
+                </td>
+                <td style="color: var(--text-muted); font-size: 0.85rem;">
+                    {{ u.created_at }}
+                </td>
+                <td>
+                    {% if u.can_ban %}
+                    <form method="POST" action="/users/{{ u.id }}/ban" onsubmit="return confirm('Are you sure you want to ban this user?');" style="display: flex; gap: 0.3rem;">
+                        <input type="hidden" name="q" value="{{ search_query }}">
+                        <input type="hidden" name="page" value="{{ page }}">
+                        <input type="text" name="reason" placeholder="Ban reason..." aria-label="Ban reason for {{ u.username }}" required style="padding: 0.25rem 0.5rem; font-size: 0.8rem; width: 130px;">
+                        <button type="submit" class="btn btn-danger btn-sm">Ban</button>
+                    </form>
+                    {% else if u.status == "banned" %}
+                    <span style="color: var(--danger); font-size: 0.85rem; font-weight: 600;">Account Banned</span>
+                    {% else if u.is_self %}
+                    <span style="color: var(--text-muted); font-size: 0.85rem;">Active Account</span>
+                    {% else %}
+                    <span style="color: var(--text-muted); font-size: 0.85rem;">Protected</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {% if has_prev_page || has_next_page %}
+    <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 1.5rem; border-top: 1px solid var(--border-color); margin-top: 1rem;">
+        <div>
+            {% if has_prev_page %}
+            <a href="/users?{% if !search_query.is_empty() %}q={{ search_query }}&{% endif %}page={{ page - 1 }}" class="btn btn-secondary btn-sm">&larr; Previous Page</a>
+            {% endif %}
+        </div>
+        <div style="color: var(--text-muted); font-size: 0.85rem;">
+            Page {{ page }}
+        </div>
+        <div>
+            {% if has_next_page %}
+            <a href="/users?{% if !search_query.is_empty() %}q={{ search_query }}&{% endif %}page={{ page + 1 }}" class="btn btn-secondary btn-sm">Next Page &rarr;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}

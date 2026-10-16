@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/shared",
     "crates/backend",
+    "crates/admin-backend",
     "crates/worker",
     "crates/export-engine",
     "crates/workspace-hack",
@@ -54,12 +55,12 @@ typst-as-lib = { version = "0.16", features = ["typst-kit-fonts", "typst-kit-emb
 typst-pdf = "0.15"
 
 [profile.dev]
-# Keep line tables for stack traces, but omit variable and macro debug info to save RAM/Disk
-debug = 1
+# Strip debug symbols completely to save compilation time and RAM on weak hosts
+debug = 0
 
 [profile.test]
-# Prevent LLD linker from OOM crashing on GitHub Actions due to massive Typst debug symbols
-debug = 1
+# Strip debug symbols completely to prevent linker OOM crashes
+debug = 0
 
 [profile.dev.package."*"]
 # Strip debug symbols for dependencies completely in dev/test to save compilation time and RAM
