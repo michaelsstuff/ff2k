@@ -44,13 +44,13 @@ utoipa-swagger-ui = { version = "8.0", features = ["axum"] }
 askama = { version = "0.12", features = ["with-axum", "serde-json"] }
 askama_axum = "0.4"
 validator = { version = "0.19", features = ["derive"] }
-aws-sdk-s3 = "1.52"
+aws-sdk-s3 = { version = "1.52", default-features = false, features = ["sigv4a", "http-1x", "default-https-client", "rt-tokio"] }
 aws-config = "1.5"
 aws-smithy-types = "=1.6.3"
 reqwest = { version = "0.12", features = ["json"] }
 jsonwebtoken = "9.3"
 hex = "0.4"
-zip = { version = "2.2", default-features = false, features = ["deflate"] }
+zip = { version = "9.0", default-features = false, features = ["deflate"] }
 typst-as-lib = { version = "0.16", features = ["typst-kit-fonts", "typst-kit-embed-fonts"] }
 typst-pdf = "0.15"
 
