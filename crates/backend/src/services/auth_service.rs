@@ -74,11 +74,14 @@ pub async fn register_user(
         ));
     }
 
-    // 4. Hash password with Argon2id
+    // 4. HaveIBeenPwned password breach check
+    crate::services::hibp_service::check_password_pwned(state, &req.password).await?;
+
+    // 5. Hash password with Argon2id
     let password_hash =
         hash_password(&req.password).map_err(|e| AppError::InternalServerError(e.to_string()))?;
 
-    // 5. Begin transaction
+    // 6. Begin transaction
     let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
     let user_id = Uuid::new_v4();
     let country = req

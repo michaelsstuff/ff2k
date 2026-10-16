@@ -14,6 +14,7 @@ pub struct AppStateInner {
     pub config: AppConfig,
     pub storage: BlobStorageClient,
     pub dispatcher: JobDispatcher,
+    pub http_client: reqwest::Client,
 }
 
 impl AppState {
@@ -24,6 +25,12 @@ impl AppState {
         storage: BlobStorageClient,
     ) -> Self {
         let dispatcher = JobDispatcher::new(redis.clone());
+        let http_client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_millis(config.hibp_timeout_ms))
+            .user_agent("FF2K-Security-Check/0.1")
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+
         Self {
             inner: Arc::new(AppStateInner {
                 db,
@@ -31,6 +38,7 @@ impl AppState {
                 config,
                 storage,
                 dispatcher,
+                http_client,
             }),
         }
     }
@@ -53,5 +61,9 @@ impl AppState {
 
     pub fn dispatcher(&self) -> &JobDispatcher {
         &self.inner.dispatcher
+    }
+
+    pub fn http_client(&self) -> &reqwest::Client {
+        &self.inner.http_client
     }
 }

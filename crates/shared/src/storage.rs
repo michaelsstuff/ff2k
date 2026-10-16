@@ -251,6 +251,9 @@ mod tests {
             s3_region: "us-east-1".to_string(),
             s3_access_key: "minioadmin".to_string(),
             s3_secret_key: "minioadmin".to_string(),
+            hibp_enabled: false,
+            hibp_api_base_url: "https://api.pwnedpasswords.com".to_string(),
+            hibp_timeout_ms: 1000,
         };
 
         let storage = BlobStorageClient::new(&config).await;

@@ -89,6 +89,7 @@ pub struct UpdatePreferencesRequest {
     pub reading_list_public: Option<bool>,
     pub reading_speed_wpm: Option<i32>,
     pub theme_preference: Option<String>,
+    pub new_password: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

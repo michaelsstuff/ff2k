@@ -17,6 +17,9 @@ pub struct AppConfig {
     pub s3_region: String,
     pub s3_access_key: String,
     pub s3_secret_key: String,
+    pub hibp_enabled: bool,
+    pub hibp_api_base_url: String,
+    pub hibp_timeout_ms: u64,
 }
 
 impl AppConfig {
@@ -55,6 +58,17 @@ impl AppConfig {
                 .unwrap_or_else(|_| "minioadmin".to_string()),
             s3_secret_key: env::var("AWS_SECRET_ACCESS_KEY")
                 .unwrap_or_else(|_| "minioadmin".to_string()),
+            hibp_enabled: env::var("HIBP_ENABLED")
+                .map(|v| v.to_lowercase() != "false" && v != "0")
+                .unwrap_or(true),
+            hibp_api_base_url: env::var("HIBP_API_BASE_URL")
+                .unwrap_or_else(|_| "https://api.pwnedpasswords.com".to_string())
+                .trim_end_matches('/')
+                .to_string(),
+            hibp_timeout_ms: env::var("HIBP_TIMEOUT_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(3000),
         })
     }
 }

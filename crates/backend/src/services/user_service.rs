@@ -50,7 +50,7 @@ pub struct UpdateUserParams {
     pub reading_list_public: Option<bool>,
     pub reading_speed_wpm: Option<i32>,
     pub theme_preference: Option<String>,
-    pub new_password_hash: Option<String>,
+    pub new_password: Option<String>,
 }
 
 pub async fn update_user_profile(
@@ -68,7 +68,68 @@ pub async fn update_user_profile(
         return Err(AppError::AgeVerificationRequired);
     }
 
-    let email = params.email.or(current_user.email);
+    // 1. Email validation and uniqueness check
+    let target_email = if let Some(ref new_email) = params.email {
+        let trimmed_email = new_email.trim();
+        if !trimmed_email.is_empty() && current_user.email.as_deref() != Some(trimmed_email) {
+            let pepper = &state.config().pepper_secret;
+            let ban_hash = shared::crypto::hash_identity_peppered(trimmed_email, pepper);
+            let is_banned: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM banned_identity_hashes WHERE identity_hash = $1)",
+            )
+            .bind(&ban_hash)
+            .fetch_one(state.db())
+            .await
+            .map_err(AppError::DatabaseError)?;
+
+            if is_banned {
+                return Err(AppError::BadRequest(
+                    "Unable to update email address.".to_string(),
+                ));
+            }
+
+            let email_exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM users WHERE email = $1 AND id != $2)",
+            )
+            .bind(trimmed_email)
+            .bind(user_id)
+            .fetch_one(state.db())
+            .await
+            .map_err(AppError::DatabaseError)?;
+
+            if email_exists {
+                return Err(AppError::BadRequest(
+                    "Email address is already in use by another account.".to_string(),
+                ));
+            }
+
+            Some(trimmed_email.to_string())
+        } else {
+            current_user.email
+        }
+    } else {
+        current_user.email
+    };
+
+    // 2. Password validation, HIBP breach check, and Argon2id hashing
+    let mut new_password_hash = None;
+    if let Some(ref pwd) = params.new_password {
+        let trimmed_pwd = pwd.trim();
+        if !trimmed_pwd.is_empty() {
+            if trimmed_pwd.len() < 8 {
+                return Err(AppError::ValidationError(
+                    "New password must be at least 8 characters long.".to_string(),
+                ));
+            }
+
+            crate::services::hibp_service::check_password_pwned(state, trimmed_pwd).await?;
+
+            let hash = shared::crypto::hash_password(trimmed_pwd)
+                .map_err(|e| AppError::InternalServerError(e.to_string()))?;
+            new_password_hash = Some(hash);
+        }
+    }
+
     let bio = params.bio.or(current_user.bio);
     let avatar_url = params.avatar_url.or(current_user.avatar_url);
     let likes_public = params
@@ -110,7 +171,7 @@ pub async fn update_user_profile(
                   reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
         "#,
     )
-    .bind(email)
+    .bind(target_email)
     .bind(bio)
     .bind(avatar_url)
     .bind(adult_enabled)
@@ -124,7 +185,7 @@ pub async fn update_user_profile(
     .await
     .map_err(AppError::DatabaseError)?;
 
-    if let Some(pwd_hash) = params.new_password_hash {
+    if let Some(pwd_hash) = new_password_hash {
         sqlx::query(
             "UPDATE user_identities SET password_hash = $1, updated_at = NOW() WHERE user_id = $2 AND provider = 'email'"
         )

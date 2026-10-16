@@ -38,6 +38,87 @@ pub fn verify_password(password: &str, password_hash: &str) -> bool {
         .is_ok()
 }
 
+/// Computes a standard FIPS 180-4 SHA-1 digest returning a 40-character uppercase hexadecimal string.
+/// Self-contained to avoid extra workspace dependencies and Hakari regeneration.
+pub fn sha1_hex_upper(data: &[u8]) -> String {
+    let mut h0: u32 = 0x67452301;
+    let mut h1: u32 = 0xEFCDAB89;
+    let mut h2: u32 = 0x98BADCFE;
+    let mut h3: u32 = 0x10325476;
+    let mut h4: u32 = 0xC3D2E1F0;
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+
+    // Pre-processing: padding with 0x80 then zeros until len % 64 == 56
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0x00);
+    }
+    // Append 64-bit big-endian length
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+
+    // Process each 512-bit (64-byte) chunk
+    let (chunks, _) = msg.as_chunks::<64>();
+    for chunk in chunks {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+
+        let mut a = h0;
+        let mut b = h1;
+        let mut c = h2;
+        let mut d = h3;
+        let mut e = h4;
+
+        for (i, &w_val) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5A827999u32),
+                20..=39 => (b ^ c ^ d, 0x6ED9EBA1u32),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDCu32),
+                _ => (b ^ c ^ d, 0xCA62C1D6u32),
+            };
+
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(w_val);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+
+        h0 = h0.wrapping_add(a);
+        h1 = h1.wrapping_add(b);
+        h2 = h2.wrapping_add(c);
+        h3 = h3.wrapping_add(d);
+        h4 = h4.wrapping_add(e);
+    }
+
+    format!("{:08X}{:08X}{:08X}{:08X}{:08X}", h0, h1, h2, h3, h4)
+}
+
+/// Splits a password into its HaveIBeenPwned k-anonymity 5-character prefix and 35-character suffix.
+pub fn hibp_k_anonymity_split(password: &str) -> (String, String) {
+    let hash = sha1_hex_upper(password.as_bytes());
+    let prefix = hash[0..5].to_string();
+    let suffix = hash[5..40].to_string();
+    (prefix, suffix)
+}
+
 /// Generates a secure random hex token (e.g., for API keys or sessions).
 pub fn generate_secure_token(byte_len: usize) -> String {
     let mut bytes = vec![0u8; byte_len];
@@ -393,5 +474,35 @@ mod tests {
 
         let invalid = verify_age_token(&token, "wrong_secret");
         assert!(invalid.is_none());
+    }
+
+    #[test]
+    fn test_sha1_and_hibp_split() {
+        // NIST test vector: "" (empty string)
+        assert_eq!(
+            sha1_hex_upper(b""),
+            "DA39A3EE5E6B4B0D3255BFEF95601890AFD80709"
+        );
+
+        // NIST test vector: "abc"
+        assert_eq!(
+            sha1_hex_upper(b"abc"),
+            "A9993E364706816ABA3E25717850C26C9CD0D89D"
+        );
+
+        // Known password hash for "password"
+        assert_eq!(
+            sha1_hex_upper(b"password"),
+            "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8"
+        );
+
+        // HIBP k-anonymity prefix (5) and suffix (35) split
+        let (prefix, suffix) = hibp_k_anonymity_split("password");
+        assert_eq!(prefix, "5BAA6");
+        assert_eq!(suffix, "1E4C9B93F3F0682250B6CF8331B7EE68FD8");
+        assert_eq!(
+            format!("{}{}", prefix, suffix),
+            "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8"
+        );
     }
 }

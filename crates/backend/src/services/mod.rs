@@ -1,5 +1,6 @@
 pub mod auth_service;
 pub mod engagement_service;
+pub mod hibp_service;
 pub mod likes_service;
 pub mod reading_progress_service;
 pub mod sitemap_service;

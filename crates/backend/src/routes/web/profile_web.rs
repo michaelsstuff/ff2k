@@ -12,10 +12,7 @@ use axum::{
     Form,
 };
 use serde::Deserialize;
-use shared::{
-    crypto::{hash_identity_peppered, hash_password},
-    models::{ReadingHistoryItem, UserRole},
-};
+use shared::models::{ReadingHistoryItem, UserRole};
 use uuid::Uuid;
 
 #[derive(Template)]
@@ -203,60 +200,6 @@ pub async fn profile_submit(
         || form.reading_list_public.as_deref() == Some("on");
     let new_reading_speed = form.reading_speed_wpm.unwrap_or(200).clamp(50, 1000);
     let new_bio = form.bio.map(|b| b.trim().to_string()).unwrap_or_default();
-
-    // 1. If adult content requested, verify age
-    if new_adult_enabled && !user.is_age_verified {
-        error_msg = "Age verification (18+) is required to enable adult content.".to_string();
-    }
-
-    // 2. If email changed, check ban list and uniqueness
-    if error_msg.is_empty() && user.email.as_deref() != Some(&new_email) {
-        let pepper = &state.config().pepper_secret;
-        let ban_hash = hash_identity_peppered(&new_email, pepper);
-        let is_banned: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM banned_identity_hashes WHERE identity_hash = $1)",
-        )
-        .bind(&ban_hash)
-        .fetch_one(state.db())
-        .await
-        .unwrap_or(false);
-
-        if is_banned {
-            error_msg = "Unable to update email address.".to_string();
-        } else {
-            let email_exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM users WHERE email = $1 AND id != $2)",
-            )
-            .bind(&new_email)
-            .bind(user.id)
-            .fetch_one(state.db())
-            .await
-            .unwrap_or(false);
-
-            if email_exists {
-                error_msg = "Email address is already in use by another account.".to_string();
-            }
-        }
-    }
-
-    // 3. If password provided, validate and hash
-    let mut new_password_hash = None;
-    if error_msg.is_empty() {
-        if let Some(pwd) = &form.password {
-            let trimmed_pwd = pwd.trim();
-            if !trimmed_pwd.is_empty() {
-                if trimmed_pwd.len() < 8 {
-                    error_msg = "New password must be at least 8 characters long.".to_string();
-                } else {
-                    match hash_password(trimmed_pwd) {
-                        Ok(h) => new_password_hash = Some(h),
-                        Err(e) => error_msg = format!("Failed to hash password: {}", e),
-                    }
-                }
-            }
-        }
-    }
-
     let new_theme = form.theme_preference.as_deref().and_then(|t| {
         let trimmed = t.trim().to_lowercase();
         if trimmed == "auto" || trimmed == "dark" || trimmed == "light" {
@@ -266,29 +209,35 @@ pub async fn profile_submit(
         }
     });
 
-    // 4. Save updates to database if no error
-    if error_msg.is_empty() {
-        match crate::services::user_service::update_user_profile(
-            &state,
-            user.id,
-            crate::services::user_service::UpdateUserParams {
-                email: Some(new_email),
-                bio: Some(new_bio),
-                avatar_url: None,
-                adult_content_enabled: Some(new_adult_enabled),
-                likes_list_public: Some(new_likes_public),
-                reading_history_enabled: Some(new_reading_history_enabled),
-                reading_list_public: Some(new_reading_list_public),
-                reading_speed_wpm: Some(new_reading_speed),
-                theme_preference: new_theme,
-                new_password_hash,
-            },
-        )
-        .await
-        {
-            Ok(_) => success_msg = "Profile updated successfully!".to_string(),
-            Err(e) => error_msg = format!("Failed to update profile: {}", e),
+    let new_password = form.password.and_then(|p| {
+        let trimmed = p.trim().to_string();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
         }
+    });
+
+    match crate::services::user_service::update_user_profile(
+        &state,
+        user.id,
+        crate::services::user_service::UpdateUserParams {
+            email: Some(new_email),
+            bio: Some(new_bio),
+            avatar_url: None,
+            adult_content_enabled: Some(new_adult_enabled),
+            likes_list_public: Some(new_likes_public),
+            reading_history_enabled: Some(new_reading_history_enabled),
+            reading_list_public: Some(new_reading_list_public),
+            reading_speed_wpm: Some(new_reading_speed),
+            theme_preference: new_theme,
+            new_password,
+        },
+    )
+    .await
+    {
+        Ok(_) => success_msg = "Profile updated successfully!".to_string(),
+        Err(e) => error_msg = e.to_string(),
     }
 
     // Load fresh user data
