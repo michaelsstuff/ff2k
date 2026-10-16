@@ -4,7 +4,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 use validator::Validate;
 
-#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[derive(Debug, Clone, Deserialize, Validate, ToSchema)]
 pub struct RegisterRequest {
     #[validate(length(
         min = 3,
@@ -16,7 +16,11 @@ pub struct RegisterRequest {
     #[validate(email(message = "Invalid email format"))]
     pub email: String,
 
-    #[validate(length(min = 8, message = "Password must be at least 8 characters"))]
+    #[validate(length(
+        min = 8,
+        max = 128,
+        message = "Password must be between 8 and 128 characters"
+    ))]
     pub password: String,
 
     pub date_of_birth: NaiveDate,
@@ -89,7 +93,6 @@ pub struct UpdatePreferencesRequest {
     pub reading_list_public: Option<bool>,
     pub reading_speed_wpm: Option<i32>,
     pub theme_preference: Option<String>,
-    pub new_password: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

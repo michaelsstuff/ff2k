@@ -36,6 +36,9 @@ pub struct RegisterTemplate {
     pub current_user_role: String,
     pub current_theme: String,
     pub country_code: String,
+    pub prefill_username: String,
+    pub prefill_email: String,
+    pub prefill_dob: String,
     pub error_message: String,
     pub next: Option<String>,
 }
@@ -95,6 +98,7 @@ fn resolve_redirect_url(next: Option<&str>) -> &str {
 
 pub async fn login_submit(
     State(state): State<AppState>,
+    session_auth: SessionAuth,
     Query(query): Query<AuthQuery>,
     Form(req): Form<LoginRequest>,
 ) -> Response {
@@ -130,11 +134,11 @@ pub async fn login_submit(
             let template = LoginTemplate {
                 current_username: String::new(),
                 current_user_role: String::new(),
-                current_theme: "auto".to_string(),
-                error_message: e.to_string(),
+                current_theme: session_auth.theme().to_string(),
+                error_message: e.user_message(),
                 next: next_val,
             };
-            template.into_response()
+            (axum::http::StatusCode::UNAUTHORIZED, template).into_response()
         }
     }
 }
@@ -171,6 +175,9 @@ pub async fn register_page(
         current_user_role,
         current_theme,
         country_code: geo.country_code,
+        prefill_username: String::new(),
+        prefill_email: String::new(),
+        prefill_dob: String::new(),
         error_message: String::new(),
         next: next_val,
     }
@@ -180,6 +187,7 @@ pub async fn register_page(
 pub async fn register_submit(
     State(state): State<AppState>,
     geo: EdgeGeo,
+    session_auth: SessionAuth,
     Query(query): Query<AuthQuery>,
     Form(req): Form<RegisterRequest>,
 ) -> Response {
@@ -187,7 +195,12 @@ pub async fn register_submit(
     let next_val = req.next.clone().or(query.next.clone());
     let redirect_url = resolve_redirect_url(next_val.as_deref());
 
-    match auth_service::register_user(&state, req, Some(country.clone())).await {
+    let prefill_username = req.username.clone();
+    let prefill_email = req.email.clone();
+    let prefill_dob = req.date_of_birth.to_string();
+    let selected_country = req.country_code.clone().unwrap_or(country);
+
+    match auth_service::register_user(&state, req, Some(selected_country.clone())).await {
         Ok(auth_res) => {
             let session_cookie_val = format!(
                 "ff2k_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}",
@@ -216,12 +229,15 @@ pub async fn register_submit(
             let template = RegisterTemplate {
                 current_username: String::new(),
                 current_user_role: String::new(),
-                current_theme: "auto".to_string(),
-                country_code: country,
-                error_message: e.to_string(),
+                current_theme: session_auth.theme().to_string(),
+                country_code: selected_country,
+                prefill_username,
+                prefill_email,
+                prefill_dob,
+                error_message: e.user_message(),
                 next: next_val,
             };
-            template.into_response()
+            (axum::http::StatusCode::UNPROCESSABLE_ENTITY, template).into_response()
         }
     }
 }

@@ -71,7 +71,19 @@ pub async fn update_user_profile(
     // 1. Email validation and uniqueness check
     let target_email = if let Some(ref new_email) = params.email {
         let trimmed_email = new_email.trim();
-        if !trimmed_email.is_empty() && current_user.email.as_deref() != Some(trimmed_email) {
+        if !trimmed_email.is_empty()
+            && current_user
+                .email
+                .as_deref()
+                .map(|e| !e.eq_ignore_ascii_case(trimmed_email))
+                .unwrap_or(true)
+        {
+            if !validator::ValidateEmail::validate_email(&trimmed_email) {
+                return Err(AppError::ValidationError(
+                    "Invalid email format".to_string(),
+                ));
+            }
+
             let pepper = &state.config().pepper_secret;
             let ban_hash = shared::crypto::hash_identity_peppered(trimmed_email, pepper);
             let is_banned: bool = sqlx::query_scalar(
@@ -89,7 +101,7 @@ pub async fn update_user_profile(
             }
 
             let email_exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM users WHERE email = $1 AND id != $2)",
+                "SELECT EXISTS(SELECT 1 FROM users WHERE LOWER(email) = LOWER($1) AND id != $2)",
             )
             .bind(trimmed_email)
             .bind(user_id)
@@ -112,19 +124,26 @@ pub async fn update_user_profile(
     };
 
     // 2. Password validation, HIBP breach check, and Argon2id hashing
+    // Do not strip leading/trailing whitespace; reject passwords composed solely of whitespace.
     let mut new_password_hash = None;
     if let Some(ref pwd) = params.new_password {
-        let trimmed_pwd = pwd.trim();
-        if !trimmed_pwd.is_empty() {
-            if trimmed_pwd.len() < 8 {
+        if !pwd.is_empty() {
+            if pwd.trim().is_empty() {
                 return Err(AppError::ValidationError(
-                    "New password must be at least 8 characters long.".to_string(),
+                    "New password cannot consist solely of whitespace.".to_string(),
                 ));
             }
 
-            crate::services::hibp_service::check_password_pwned(state, trimmed_pwd).await?;
+            let pwd_chars = pwd.chars().count();
+            if !(8..=128).contains(&pwd_chars) {
+                return Err(AppError::ValidationError(
+                    "New password must be between 8 and 128 characters long.".to_string(),
+                ));
+            }
 
-            let hash = shared::crypto::hash_password(trimmed_pwd)
+            crate::services::hibp_service::check_password_pwned(state, pwd).await?;
+
+            let hash = shared::crypto::hash_password(pwd)
                 .map_err(|e| AppError::InternalServerError(e.to_string()))?;
             new_password_hash = Some(hash);
         }

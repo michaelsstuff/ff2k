@@ -209,16 +209,9 @@ pub async fn profile_submit(
         }
     });
 
-    let new_password = form.password.and_then(|p| {
-        let trimmed = p.trim().to_string();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed)
-        }
-    });
+    let new_password = form.password.filter(|p| !p.is_empty());
 
-    match crate::services::user_service::update_user_profile(
+    let user_db = match crate::services::user_service::update_user_profile(
         &state,
         user.id,
         crate::services::user_service::UpdateUserParams {
@@ -236,14 +229,17 @@ pub async fn profile_submit(
     )
     .await
     {
-        Ok(_) => success_msg = "Profile updated successfully!".to_string(),
-        Err(e) => error_msg = e.to_string(),
-    }
-
-    // Load fresh user data
-    let user_db = crate::services::user_service::get_user_by_id(&state, user.id)
-        .await
-        .unwrap_or(user.clone());
+        Ok(updated_user) => {
+            success_msg = "Profile updated successfully!".to_string();
+            updated_user
+        }
+        Err(e) => {
+            error_msg = e.user_message();
+            crate::services::user_service::get_user_by_id(&state, user.id)
+                .await
+                .unwrap_or(user.clone())
+        }
+    };
 
     let is_author = matches!(
         user_db.role,

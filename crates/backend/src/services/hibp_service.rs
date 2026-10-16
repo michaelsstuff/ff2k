@@ -34,8 +34,9 @@ pub async fn check_password_pwned(state: &AppState, password: &str) -> AppResult
     let (prefix, suffix) = hibp_k_anonymity_split(password);
     let cache_key = format!("hibp:range:{}", prefix);
 
-    let mut redis_opt = match state.redis().get().await {
-        Ok(conn) => Some(conn),
+    // 1. Check Redis cache first (connection is immediately returned to the pool)
+    let cached_body: Option<String> = match state.redis().get().await {
+        Ok(mut conn) => conn.get(&cache_key).await.unwrap_or(None),
         Err(e) => {
             tracing::warn!(
                 "Failed to obtain Redis connection for HIBP cache check: {:?}",
@@ -43,12 +44,6 @@ pub async fn check_password_pwned(state: &AppState, password: &str) -> AppResult
             );
             None
         }
-    };
-
-    let cached_body: Option<String> = if let Some(ref mut conn) = redis_opt {
-        conn.get(&cache_key).await.unwrap_or(None)
-    } else {
-        None
     };
 
     let body = match cached_body {
@@ -69,9 +64,9 @@ pub async fn check_password_pwned(state: &AppState, password: &str) -> AppResult
                 }
             };
 
-            if !resp.status().is_success() {
+            if resp.status() != reqwest::StatusCode::OK {
                 tracing::warn!(
-                    "HIBP range API returned non-success status {} (failing open)",
+                    "HIBP range API returned non-200 status {} (failing open)",
                     resp.status()
                 );
                 return Ok(());
@@ -85,8 +80,12 @@ pub async fn check_password_pwned(state: &AppState, password: &str) -> AppResult
                 }
             };
 
-            if let Some(ref mut conn) = redis_opt {
-                let _: Result<(), _> = conn.set_ex(&cache_key, &text, HIBP_CACHE_TTL_SECONDS).await;
+            // Only cache valid non-empty range responses that contain ':' lines
+            if text.contains(':') {
+                if let Ok(mut conn) = state.redis().get().await {
+                    let _: Result<(), _> =
+                        conn.set_ex(&cache_key, &text, HIBP_CACHE_TTL_SECONDS).await;
+                }
             }
 
             text

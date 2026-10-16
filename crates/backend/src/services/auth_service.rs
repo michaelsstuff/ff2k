@@ -28,8 +28,30 @@ pub async fn register_user(
     req: RegisterRequest,
     default_country: Option<String>,
 ) -> AppResult<AuthResponse> {
-    req.validate()
-        .map_err(|e| AppError::ValidationError(e.to_string()))?;
+    req.validate().map_err(|e| {
+        let msg = e
+            .field_errors()
+            .into_iter()
+            .next()
+            .and_then(|(_field, errors)| errors.first())
+            .and_then(|err| err.message.as_ref())
+            .map(|m| m.to_string())
+            .unwrap_or_else(|| e.to_string());
+        AppError::ValidationError(msg)
+    })?;
+
+    // Validate password is not solely whitespace and within 8..=128 Unicode characters
+    if req.password.trim().is_empty() {
+        return Err(AppError::ValidationError(
+            "Password cannot consist solely of whitespace.".to_string(),
+        ));
+    }
+    let password_chars = req.password.chars().count();
+    if !(8..=128).contains(&password_chars) {
+        return Err(AppError::ValidationError(
+            "Password must be between 8 and 128 characters.".to_string(),
+        ));
+    }
 
     // 1. Calculate user age
     let today = Utc::now().date_naive();
@@ -59,14 +81,15 @@ pub async fn register_user(
         return Err(AppError::BannedRegistration);
     }
 
-    // 3. Check for existing username or email
-    let user_exists: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE username = $1 OR email = $2)")
-            .bind(&req.username)
-            .bind(&req.email)
-            .fetch_one(state.db())
-            .await
-            .map_err(AppError::DatabaseError)?;
+    // 3. Check for existing username or email (case-insensitive)
+    let user_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE LOWER(username) = LOWER($1) OR LOWER(email) = LOWER($2))",
+    )
+    .bind(&req.username)
+    .bind(&req.email)
+    .fetch_one(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?;
 
     if user_exists {
         return Err(AppError::BadRequest(
@@ -366,5 +389,88 @@ mod tests {
         assert_eq!(calculate_age(leap_dob, feb_28_2024), 19);
         assert_eq!(calculate_age(leap_dob, feb_29_2024), 20);
         assert_eq!(calculate_age(leap_dob, mar_01_2024), 20);
+    }
+
+    #[test]
+    fn test_register_request_password_validation() {
+        use validator::Validate;
+
+        let base_req = RegisterRequest {
+            username: "validuser".to_string(),
+            email: "user@example.com".to_string(),
+            password: "password123".to_string(),
+            date_of_birth: NaiveDate::from_ymd_opt(2000, 1, 1).unwrap(),
+            country_code: Some("US".to_string()),
+            next: None,
+        };
+        assert!(base_req.validate().is_ok());
+
+        // Password too short (< 8)
+        let mut short_req = base_req.clone();
+        short_req.password = "short7!".to_string();
+        assert!(short_req.validate().is_err());
+
+        // Password too long (> 128)
+        let mut long_req = base_req.clone();
+        long_req.password = "a".repeat(129);
+        assert!(long_req.validate().is_err());
+
+        // Password exactly 128 chars
+        let mut max_req = base_req;
+        max_req.password = "a".repeat(128);
+        assert!(max_req.validate().is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_register_all_whitespace_password_rejected() {
+        use deadpool_redis::{Config as RedisConfig, Runtime};
+        use shared::{config::AppConfig, BlobStorageClient};
+
+        let config = AppConfig {
+            database_url: "postgres://postgres:postgres@localhost:5432/dummy".to_string(),
+            redis_url: "redis://127.0.0.1:6379".to_string(),
+            server_host: "127.0.0.1".to_string(),
+            server_port: 3000,
+            base_url: "http://localhost:3000".to_string(),
+            pepper_secret: "pepper".to_string(),
+            session_secret: "session".to_string(),
+            edge_hmac_secret: "edge".to_string(),
+            s3_endpoint: None,
+            s3_external_endpoint: None,
+            s3_bucket: "dummy".to_string(),
+            s3_region: "us-east-1".to_string(),
+            s3_access_key: "dummy".to_string(),
+            s3_secret_key: "dummy".to_string(),
+            hibp_enabled: false,
+            hibp_api_base_url: "http://127.0.0.1:9".to_string(),
+            hibp_timeout_ms: 1000,
+        };
+
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://postgres:postgres@localhost:5432/dummy")
+            .unwrap();
+        let redis = RedisConfig::from_url(&config.redis_url)
+            .create_pool(Some(Runtime::Tokio1))
+            .unwrap();
+        let storage = BlobStorageClient::new(&config).await;
+        let state = AppState::new(db, redis, config, storage);
+
+        let ws_req = RegisterRequest {
+            username: "validuser".to_string(),
+            email: "user@example.com".to_string(),
+            password: "        ".to_string(), // 8 spaces
+            date_of_birth: NaiveDate::from_ymd_opt(2000, 1, 1).unwrap(),
+            country_code: Some("US".to_string()),
+            next: None,
+        };
+
+        let res = register_user(&state, ws_req, None).await;
+        assert!(res.is_err());
+        match res.unwrap_err() {
+            AppError::ValidationError(msg) => {
+                assert!(msg.contains("whitespace"));
+            }
+            other => panic!("Expected ValidationError, got {:?}", other),
+        }
     }
 }

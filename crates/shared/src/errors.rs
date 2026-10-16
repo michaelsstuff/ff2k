@@ -81,13 +81,9 @@ impl AppError {
             AppError::InternalServerError(_) => "INTERNAL_ERROR",
         }
     }
-}
 
-impl IntoResponse for AppError {
-    fn into_response(self) -> Response {
-        let status = self.status_code();
-        let error_code = self.error_code();
-        let message = match &self {
+    pub fn user_message(&self) -> String {
+        match self {
             AppError::NotFound(msg)
             | AppError::BadRequest(msg)
             | AppError::ValidationError(msg)
@@ -116,7 +112,15 @@ impl IntoResponse for AppError {
                 tracing::error!("Internal Error: {:?}", e);
                 "An unexpected error occurred".to_string()
             }
-        };
+        }
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let status = self.status_code();
+        let error_code = self.error_code();
+        let message = self.user_message();
 
         let body = Json(json!({
             "error": {
@@ -239,5 +243,35 @@ mod tests {
         assert_eq!(json["error"]["code"], "NOT_FOUND");
         assert_eq!(json["error"]["message"], "Story not found");
         assert_eq!(json["error"]["status"], 404);
+    }
+
+    #[test]
+    fn test_app_error_user_message() {
+        let not_found = AppError::NotFound("Not found".to_string());
+        assert_eq!(not_found.user_message(), "Not found");
+
+        let val_err = AppError::ValidationError("Invalid input".to_string());
+        assert_eq!(val_err.user_message(), "Invalid input");
+
+        let age_err = AppError::AgeVerificationRequired;
+        assert_eq!(
+            age_err.user_message(),
+            "Age verification is required to view explicit or adult content."
+        );
+
+        let banned_err = AppError::BannedRegistration;
+        assert_eq!(
+            banned_err.user_message(),
+            "Unable to complete registration."
+        );
+
+        let rate_err = AppError::RateLimitExceeded;
+        assert_eq!(
+            rate_err.user_message(),
+            "Rate limit exceeded. Please try again later."
+        );
+
+        let internal_err = AppError::InternalServerError("secret db crash details".to_string());
+        assert_eq!(internal_err.user_message(), "An unexpected error occurred");
     }
 }

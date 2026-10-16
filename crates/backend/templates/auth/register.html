@@ -24,23 +24,23 @@
             {% endif %}
             <div class="form-group">
                 <label for="username">Username</label>
-                <input type="text" id="username" name="username" class="form-control" minlength="3" maxlength="30" required autofocus placeholder="your_pseudonym">
+                <input type="text" id="username" name="username" class="form-control" minlength="3" maxlength="30" required autofocus placeholder="your_pseudonym" value="{{ prefill_username }}">
             </div>
 
             <div class="form-group">
                 <label for="email">Email Address</label>
-                <input type="email" id="email" name="email" class="form-control" required placeholder="you@example.com">
+                <input type="email" id="email" name="email" class="form-control" required placeholder="you@example.com" value="{{ prefill_email }}">
                 <small style="color: var(--text-muted); font-size: 0.8rem;">Protected by our peppered cryptographic ban list.</small>
             </div>
 
             <div class="form-group">
                 <label for="password">Password (Minimum 8 characters)</label>
-                <input type="password" id="password" name="password" class="form-control" minlength="8" required placeholder="••••••••">
+                <input type="password" id="password" name="password" class="form-control" minlength="8" maxlength="128" required placeholder="••••••••">
             </div>
 
             <div class="form-group">
                 <label for="date_of_birth">Date of Birth</label>
-                <input type="date" id="date_of_birth" name="date_of_birth" class="form-control" required>
+                <input type="date" id="date_of_birth" name="date_of_birth" class="form-control" required value="{{ prefill_dob }}">
                 <small style="color: var(--text-muted); font-size: 0.8rem;">Used to verify compliance (must be at least 13 years old).</small>
             </div>
 

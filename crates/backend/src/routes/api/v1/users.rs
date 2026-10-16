@@ -115,7 +115,7 @@ pub async fn update_user_preferences(
             reading_list_public: req.reading_list_public,
             reading_speed_wpm: req.reading_speed_wpm,
             theme_preference: req.theme_preference,
-            new_password: req.new_password,
+            new_password: None,
         },
     )
     .await?;
