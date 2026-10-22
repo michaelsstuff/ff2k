@@ -42,6 +42,26 @@ pub struct WebhookActionResponse {
     pub actor_id: Uuid,
 }
 
+struct WebhookError {
+    status: StatusCode,
+    code: &'static str,
+    message: String,
+}
+
+impl WebhookError {
+    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+        }
+    }
+
+    fn into_response(self) -> Response {
+        json_error(self.status, self.code, self.message)
+    }
+}
+
 fn json_error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
     let msg = message.into();
     (
@@ -57,13 +77,13 @@ fn json_error(status: StatusCode, code: &str, message: impl Into<String>) -> Res
         .into_response()
 }
 
-fn verify_hmac_header(headers: &HeaderMap, body: &[u8], secret: &str) -> Result<(), Response> {
+fn verify_hmac_header(headers: &HeaderMap, body: &[u8], secret: &str) -> Result<(), WebhookError> {
     let sig_header = headers
         .get("x-helpdesk-signature")
         .or_else(|| headers.get("x-webhook-signature"))
         .and_then(|v| v.to_str().ok())
         .ok_or_else(|| {
-            json_error(
+            WebhookError::new(
                 StatusCode::UNAUTHORIZED,
                 "MISSING_WEBHOOK_SIGNATURE",
                 "Missing X-Helpdesk-Signature or X-Webhook-Signature header.",
@@ -71,7 +91,7 @@ fn verify_hmac_header(headers: &HeaderMap, body: &[u8], secret: &str) -> Result<
         })?;
 
     if !verify_webhook_signature(body, sig_header, secret) {
-        return Err(json_error(
+        return Err(WebhookError::new(
             StatusCode::UNAUTHORIZED,
             "INVALID_WEBHOOK_SIGNATURE",
             "Invalid HMAC-SHA256 webhook payload signature.",
@@ -81,10 +101,13 @@ fn verify_hmac_header(headers: &HeaderMap, body: &[u8], secret: &str) -> Result<
     Ok(())
 }
 
-async fn resolve_acting_moderator(state: &AdminState, agent_email: &str) -> Result<User, Response> {
+async fn resolve_acting_moderator(
+    state: &AdminState,
+    agent_email: &str,
+) -> Result<User, WebhookError> {
     let clean_email = agent_email.trim().to_lowercase();
     if clean_email.is_empty() {
-        return Err(json_error(
+        return Err(WebhookError::new(
             StatusCode::BAD_REQUEST,
             "INVALID_AGENT_EMAIL",
             "agent_email is required in the webhook payload.",
@@ -95,11 +118,10 @@ async fn resolve_acting_moderator(state: &AdminState, agent_email: &str) -> Resu
         .await
         .map_err(|e| {
             tracing::error!(
-                "Database error resolving agent_email '{}': {:?}",
-                clean_email,
+                "Database error resolving acting moderator identity: {:?}",
                 e
             );
-            json_error(
+            WebhookError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "DATABASE_ERROR",
                 "Failed to resolve moderator identity.",
@@ -107,7 +129,7 @@ async fn resolve_acting_moderator(state: &AdminState, agent_email: &str) -> Resu
         })?;
 
     let user = user_opt.ok_or_else(|| {
-        json_error(
+        WebhookError::new(
             StatusCode::FORBIDDEN,
             "MODERATOR_NOT_FOUND",
             format!(
@@ -118,7 +140,7 @@ async fn resolve_acting_moderator(state: &AdminState, agent_email: &str) -> Resu
     })?;
 
     if user.status == UserStatus::Banned || user.status == UserStatus::Suspended {
-        return Err(json_error(
+        return Err(WebhookError::new(
             StatusCode::FORBIDDEN,
             "MODERATOR_SUSPENDED",
             "Acting moderator account is suspended or banned.",
@@ -126,7 +148,7 @@ async fn resolve_acting_moderator(state: &AdminState, agent_email: &str) -> Resu
     }
 
     if !user.is_staff() {
-        return Err(json_error(
+        return Err(WebhookError::new(
             StatusCode::FORBIDDEN,
             "INSUFFICIENT_PRIVILEGES",
             "Acting user does not hold Moderator or Administrator privileges.",
@@ -145,9 +167,8 @@ pub async fn resolve_report_webhook_handler(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(err_resp) = verify_hmac_header(&headers, &body, &state.config().webhook_hmac_secret)
-    {
-        return err_resp;
+    if let Err(err) = verify_hmac_header(&headers, &body, &state.config().webhook_hmac_secret) {
+        return err.into_response();
     }
 
     let payload: ResolveReportWebhookPayload = match serde_json::from_slice(&body) {
@@ -172,7 +193,7 @@ pub async fn resolve_report_webhook_handler(
 
     let actor = match resolve_acting_moderator(&state, &payload.agent_email).await {
         Ok(u) => u,
-        Err(err_resp) => return err_resp,
+        Err(err) => return err.into_response(),
     };
 
     let normalized_action = payload.action.trim().to_lowercase();
@@ -286,9 +307,8 @@ pub async fn ban_user_webhook_handler(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(err_resp) = verify_hmac_header(&headers, &body, &state.config().webhook_hmac_secret)
-    {
-        return err_resp;
+    if let Err(err) = verify_hmac_header(&headers, &body, &state.config().webhook_hmac_secret) {
+        return err.into_response();
     }
 
     let payload: BanUserWebhookPayload = match serde_json::from_slice(&body) {
@@ -321,7 +341,7 @@ pub async fn ban_user_webhook_handler(
 
     let actor = match resolve_acting_moderator(&state, &payload.agent_email).await {
         Ok(u) => u,
-        Err(err_resp) => return err_resp,
+        Err(err) => return err.into_response(),
     };
 
     if payload.target_user_id == actor.id {

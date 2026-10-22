@@ -157,7 +157,7 @@ pub async fn handle_create_helpdesk_ticket(
 
     let default_ticket_id = format!(
         "ZAMMAD-{}",
-        &report.id.simple().to_string()[..8].to_uppercase()
+        report.id.simple().to_string()[..8].to_uppercase()
     );
 
     let external_ticket_id = if let Some(api_url) = &config.helpdesk_api_url {
