@@ -108,6 +108,12 @@
                 style="padding: 0.5rem 1rem; font-size: 0.9rem; border-radius: 6px; cursor: pointer; transition: all 0.15s ease;">
             ✍️ Creator Hub
         </button>
+        <button type="button" @click="setTab('reports')" 
+                class="btn" 
+                :style="tab === 'reports' ? 'background: var(--primary); color: var(--btn-text-primary); border-color: var(--primary); font-weight: 600;' : 'background: transparent; border: 1px solid transparent; color: var(--text-muted);'"
+                style="padding: 0.5rem 1rem; font-size: 0.9rem; border-radius: 6px; cursor: pointer; transition: all 0.15s ease; display: flex; align-items: center; gap: 0.4rem;">
+            🚩 My Reports <span class="badge" style="background: rgba(0,0,0,0.3); font-size: 0.75rem;">{{ user_reports.len() }}</span>
+        </button>
     </div>
 
     <!-- TAB 1: OVERVIEW -->
@@ -489,6 +495,56 @@
                         ✍️ Activate Author Account Now
                     </button>
                 </form>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- TAB 6: SUBMITTED MODERATION REPORTS -->
+    <div x-show="tab === 'reports'" style="display: flex; flex-direction: column; gap: 1.5rem;">
+        <div class="card" style="padding: 1.5rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 0.75rem; margin-bottom: 1.25rem;">
+                <div>
+                    <h3 style="margin: 0; color: var(--primary-light); font-size: 1.25rem;">🚩 My Submitted Reports ({{ user_reports.len() }})</h3>
+                    <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.25rem;">
+                        Track the status of reports you have submitted to the moderation helpdesk.
+                    </div>
+                </div>
+            </div>
+
+            {% if user_reports.is_empty() %}
+            <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0; text-align: center; padding: 2rem 0;">
+                You have not submitted any content or profile reports.
+            </p>
+            {% else %}
+            <div style="display: flex; flex-direction: column; gap: 0.85rem;">
+                {% for rep in user_reports %}
+                <div class="card-subtle" style="padding: 1rem; display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; border: 1px solid var(--border-color); border-radius: 8px;">
+                    <div>
+                        <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem;">
+                            <span class="badge" style="text-transform: uppercase; font-size: 0.75rem;">{{ rep.target_type }}</span>
+                            <strong style="color: var(--text-color);">{{ rep.category_label }}</strong>
+                            <span style="color: var(--text-muted); font-size: 0.8rem;">&bull; {{ rep.created_at }}</span>
+                        </div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 0.35rem;">
+                            Target ID: {{ rep.target_entity_id }} &bull; Helpdesk Ref: {{ rep.external_ticket_id }}
+                        </div>
+                        {% if !rep.details.is_empty() %}
+                        <div style="font-size: 0.9rem; color: var(--text-color);">
+                            {{ rep.details }}
+                        </div>
+                        {% endif %}
+                    </div>
+                    <div>
+                        <span class="badge" style="text-transform: uppercase; font-weight: 600; font-size: 0.75rem;
+                            {% if rep.status == "open" %}background: rgba(245, 158, 11, 0.2); color: #fbbf24;
+                            {% else if rep.status == "resolved" %}background: rgba(16, 185, 129, 0.2); color: #34d399;
+                            {% else %}background: var(--surface-color); color: var(--text-muted);{% endif %}">
+                            {{ rep.status }}
+                        </span>
+                    </div>
+                </div>
+                {% endfor %}
             </div>
             {% endif %}
         </div>

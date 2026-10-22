@@ -342,6 +342,40 @@ pub fn verify_engagement_token(
     true
 }
 
+/// Computes an HMAC-SHA256 hex signature over a raw webhook payload (e.g., Zammad / FreeScout).
+pub fn sign_webhook_payload(payload: &[u8], secret: &str) -> String {
+    let mut mac =
+        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC can take key of any size");
+    mac.update(payload);
+    hex::encode(mac.finalize().into_bytes())
+}
+
+/// Verifies an HMAC-SHA256 webhook signature in constant time.
+/// Accepts either raw 64-character hex or `sha256=<hex>` header formats.
+pub fn verify_webhook_signature(payload: &[u8], signature_header: &str, secret: &str) -> bool {
+    use subtle::ConstantTimeEq;
+
+    let clean_sig = signature_header
+        .trim()
+        .strip_prefix("sha256=")
+        .or_else(|| signature_header.trim().strip_prefix("SHA256="))
+        .unwrap_or_else(|| signature_header.trim());
+
+    let provided_bytes = match hex::decode(clean_sig) {
+        Ok(b) if b.len() == 32 => b,
+        _ => return false,
+    };
+
+    let mut mac = match HmacSha256::new_from_slice(secret.as_bytes()) {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    mac.update(payload);
+    let expected_bytes = mac.finalize().into_bytes();
+
+    expected_bytes.as_slice().ct_eq(&provided_bytes).into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -504,5 +538,28 @@ mod tests {
             format!("{}{}", prefix, suffix),
             "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8"
         );
+    }
+
+    #[test]
+    fn test_webhook_hmac_signature_verification() {
+        let secret = "helpdesk_webhook_hmac_secret";
+        let payload =
+            br#"{"report_id":"123","agent_email":"mod@ff2k.local","action":"dismiss_report"}"#;
+
+        let sig = sign_webhook_payload(payload, secret);
+        assert_eq!(sig.len(), 64);
+
+        // Raw hex
+        assert!(verify_webhook_signature(payload, &sig, secret));
+        // sha256= prefixed hex (Zammad / GitHub style)
+        assert!(verify_webhook_signature(
+            payload,
+            &format!("sha256={}", sig),
+            secret
+        ));
+        // Invalid secret or modified payload fails
+        assert!(!verify_webhook_signature(payload, &sig, "wrong_secret"));
+        assert!(!verify_webhook_signature(b"tampered", &sig, secret));
+        assert!(!verify_webhook_signature(payload, "not_hex", secret));
     }
 }

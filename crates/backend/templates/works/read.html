@@ -211,6 +211,41 @@
             {% endif %}
         </div>
     </div>
+
+    {% if !current_username.is_empty() %}
+    <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);" x-data="{ showChapterReport: false }">
+        <div style="text-align: right;">
+            <button type="button" @click="showChapterReport = !showChapterReport" style="background: none; border: none; color: var(--text-muted); font-size: 0.85rem; cursor: pointer; text-decoration: underline;">
+                🚩 Report this Chapter
+            </button>
+        </div>
+        <div x-show="showChapterReport" style="margin-top: 1rem; padding: 1rem; background-color: var(--bg-color); border: 1px solid var(--border-color); border-radius: 6px;">
+            <h4 style="margin: 0 0 0.75rem 0; font-size: 0.95rem;">Report Chapter {{ chapter.sequence_number }}</h4>
+            <form action="/reports" method="POST" style="display: flex; flex-direction: column; gap: 0.75rem;">
+                <input type="hidden" name="target_type" value="chapter">
+                <input type="hidden" name="target_entity_id" value="{{ chapter.id }}">
+                <div>
+                    <label for="chapter-report-category" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">Violation Category</label>
+                    <select id="chapter-report-category" name="category" required class="form-control" style="max-width: 280px;">
+                        <option value="spam">Spam</option>
+                        <option value="plagiarism">Plagiarism</option>
+                        <option value="harassment">Harassment</option>
+                        <option value="rating_violation">Rating Violation</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="chapter-report-details" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">Additional Details (Optional)</label>
+                    <textarea id="chapter-report-details" name="details" rows="3" maxlength="2000" placeholder="Provide specific context or evidence..." class="form-control" style="width: 100%; box-sizing: border-box;"></textarea>
+                </div>
+                <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+                    <button type="button" @click="showChapterReport = false" class="btn" style="background: transparent; border: 1px solid var(--border-color); color: var(--text-muted); padding: 0.4rem 0.85rem; font-size: 0.85rem;">Cancel</button>
+                    <button type="submit" class="btn" style="padding: 0.4rem 0.85rem; font-size: 0.85rem;">Submit Report</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
 </div>
 {% endblock %}
 

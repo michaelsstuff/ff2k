@@ -444,6 +444,8 @@ mod tests {
             hibp_enabled: false,
             hibp_api_base_url: "http://127.0.0.1:9".to_string(),
             hibp_timeout_ms: 1000,
+            helpdesk_api_url: None,
+            helpdesk_api_token: None,
         };
 
         let db = sqlx::postgres::PgPoolOptions::new()

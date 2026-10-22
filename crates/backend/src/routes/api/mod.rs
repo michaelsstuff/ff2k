@@ -13,6 +13,7 @@ use crate::{
             __path_get_work_progress, __path_update_chapter_progress_session,
             ReadingHistoryListResponse,
         },
+        reports::{__path_list_my_reports, __path_submit_user_report},
         tags::{
             __path_list_fandom_scoped_tags, __path_list_taxonomy, ScopedTagListResponse,
             TagTaxonomyResponse,
@@ -39,11 +40,12 @@ use crate::{
 use axum::Router;
 use shared::models::{
     AuthResponse, ChapterDetailsResponse, CompletionStatus, ContentRating, CreateChapterRequest,
-    CreatePatRequest, CreateWorkRequest, Fandom, FandomTag, GlobalTag, GlobalTagType, LoginRequest,
-    PatCreatedResponse, PatListItem, ReadingHistoryItem, ReadingTimeEstimate, RegisterRequest,
-    ScopedTag, ScopedTagType, UpdatePreferencesRequest, UpdateReadingProgressRequest,
-    UserReadingState, UserRole, UserStatus, WorkProgressResponse, WorkSortOrder, WorkStatus,
-    WorkTag,
+    CreatePatRequest, CreateUserReportRequest, CreateWorkRequest, Fandom, FandomTag, GlobalTag,
+    GlobalTagType, LoginRequest, PatCreatedResponse, PatListItem, ReadingHistoryItem,
+    ReadingTimeEstimate, RegisterRequest, ReportCategory, ReportTarget, ScopedTag, ScopedTagType,
+    UpdatePreferencesRequest, UpdateReadingProgressRequest, UserReadingState,
+    UserReportListResponse, UserReportResponse, UserReportStatus, UserRole, UserStatus,
+    WorkProgressResponse, WorkSortOrder, WorkStatus, WorkTag,
 };
 
 use utoipa::{
@@ -107,7 +109,9 @@ impl Modify for SecurityAddon {
         list_fandom_scoped_tags,
         get_current_user,
         update_user_preferences,
-        update_theme_preference
+        update_theme_preference,
+        submit_user_report,
+        list_my_reports
     ),
     components(schemas(
         shared::models::ApiErrorResponse,
@@ -155,7 +159,13 @@ impl Modify for SecurityAddon {
         TagTaxonomyResponse,
         PatListResponse,
         UserRole,
-        UserStatus
+        UserStatus,
+        ReportTarget,
+        ReportCategory,
+        UserReportStatus,
+        CreateUserReportRequest,
+        UserReportResponse,
+        UserReportListResponse
     )),
     tags(
         (name = "Health", description = "Service health check"),
@@ -164,7 +174,8 @@ impl Modify for SecurityAddon {
         (name = "Works", description = "Fanfiction works, chapters, and exports"),
         (name = "Reading Progress", description = "User reading progress tracking and reading lists"),
         (name = "Tags", description = "Taxonomy, global tags, and fandom-scoped tags"),
-        (name = "Users", description = "User profile and preference operations")
+        (name = "Users", description = "User profile and preference operations"),
+        (name = "Moderation", description = "User reporting and moderation ticket tracking")
     ),
     info(
         title = "FF2K Developer API",
@@ -218,6 +229,8 @@ mod tests {
             "/api/v1/users/me",
             "/api/v1/users/me/reading-history",
             "/api/v1/users/{username}/reading-list",
+            "/api/v1/reports",
+            "/api/v1/reports/me",
         ];
 
         for endpoint in expected_endpoints {
@@ -238,6 +251,7 @@ mod tests {
         assert!(tag_names.contains(&"Reading Progress"));
         assert!(tag_names.contains(&"Tags"));
         assert!(tag_names.contains(&"Users"));
+        assert!(tag_names.contains(&"Moderation"));
 
         // Verify components contain newly refactored models
         assert!(components.schemas.contains_key("FandomTag"));

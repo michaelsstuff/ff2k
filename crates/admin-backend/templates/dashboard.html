@@ -5,23 +5,15 @@
 {% block content %}
 <div style="margin-bottom: 2rem;">
     <h1 style="margin: 0 0 0.5rem 0; font-size: 1.8rem;">Administration Overview</h1>
-    <p style="color: var(--text-muted); margin: 0;">System health, moderation telemetry, and queue metrics.</p>
+    <p style="color: var(--text-muted); margin: 0;">System telemetry, helpdesk sync metrics, and immutable audit trail overview.</p>
 </div>
 
 <div class="grid">
     <div class="stat-card">
         <div class="stat-icon" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b;">⏳</div>
         <div>
-            <div class="stat-val">{{ stats.pending_reports }}</div>
-            <div class="stat-label">Pending Reports</div>
-        </div>
-    </div>
-
-    <div class="stat-card">
-        <div class="stat-icon" style="background: rgba(99, 102, 241, 0.15); color: #818cf8;">🔍</div>
-        <div>
-            <div class="stat-val">{{ stats.investigating_reports }}</div>
-            <div class="stat-label">Under Investigation</div>
+            <div class="stat-val">{{ stats.open_reports }}</div>
+            <div class="stat-label">Open Helpdesk Reports</div>
         </div>
     </div>
 
@@ -30,6 +22,14 @@
         <div>
             <div class="stat-val">{{ stats.resolved_reports }}</div>
             <div class="stat-label">Resolved Reports</div>
+        </div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-icon" style="background: rgba(99, 102, 241, 0.15); color: #818cf8;">📭</div>
+        <div>
+            <div class="stat-val">{{ stats.dismissed_reports }}</div>
+            <div class="stat-label">Dismissed Claims</div>
         </div>
     </div>
 
@@ -52,48 +52,53 @@
 
 <div class="card" style="margin-bottom: 2rem;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
-        <h2 style="margin: 0; font-size: 1.25rem;">Recent Moderation Reports</h2>
-        <a href="/reports" class="btn btn-secondary btn-sm">View All Queue</a>
+        <h2 style="margin: 0; font-size: 1.25rem;">Recent Audit Trail ({{ stats.total_audit_logs }} Total)</h2>
+        <a href="/audit-logs" class="btn btn-secondary btn-sm">View Full Audit Trail</a>
     </div>
 
-    {% if recent_reports.is_empty() %}
+    {% if recent_audit_logs.is_empty() %}
     <p style="color: var(--text-muted); text-align: center; padding: 2rem 0; margin: 0;">
-        ✨ Great job! The moderation queue is completely empty.
+        ✨ No moderation or administrative actions have been recorded yet.
     </p>
     {% else %}
     <table>
         <thead>
             <tr>
-                <th>Target</th>
-                <th>Reason</th>
-                <th>Status</th>
-                <th>Created</th>
+                <th>Timestamp</th>
+                <th>Actor</th>
                 <th>Action</th>
+                <th>Reason</th>
+                <th>Ticket Ref</th>
             </tr>
         </thead>
         <tbody>
-            {% for report in recent_reports %}
+            {% for log in recent_audit_logs %}
             <tr>
-                <td>
-                    <span style="font-weight: 600; text-transform: capitalize;">{{ report.target_type }}</span>
-                    <div style="font-size: 0.75rem; color: var(--text-muted); font-family: monospace;">{{ report.target_id }}</div>
+                <td style="color: var(--text-muted); font-size: 0.85rem; font-family: monospace;">
+                    {{ log.created_at }}
                 </td>
-                <td style="max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                    {{ report.reason }}
+                <td>
+                    <span style="font-weight: 600;">{{ log.actor_username }}</span>
+                    <div style="font-size: 0.75rem; color: var(--text-muted);">{{ log.actor_email }}</div>
                 </td>
                 <td>
                     <span style="display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600; text-transform: uppercase;
-                        {% if report.status == "pending" %}background: var(--warning-bg); color: var(--warning);
-                        {% else if report.status == "resolved" %}background: var(--success-bg); color: var(--success);
+                        {% if log.action_type == "ban_user" %}background: var(--danger-bg); color: var(--danger);
+                        {% else if log.action_type == "quarantine_work" %}background: var(--warning-bg); color: var(--warning);
+                        {% else if log.action_type == "unban_user" %}background: var(--success-bg); color: var(--success);
                         {% else %}background: var(--surface-hover); color: var(--text-muted);{% endif %}">
-                        {{ report.status }}
+                        {{ log.action_label }}
                     </span>
                 </td>
-                <td style="color: var(--text-muted); font-size: 0.85rem;">
-                    {{ report.created_at }}
+                <td style="max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    {{ log.reason }}
                 </td>
-                <td>
-                    <a href="/reports" class="btn btn-secondary btn-sm">Review</a>
+                <td style="font-family: monospace; font-size: 0.8rem;">
+                    {% if let Some(ticket) = log.ticket_reference %}
+                    {{ ticket }}
+                    {% else %}
+                    <span style="color: var(--text-muted);">Manual UI</span>
+                    {% endif %}
                 </td>
             </tr>
             {% endfor %}
@@ -102,4 +107,3 @@
     {% endif %}
 </div>
 {% endblock %}
-

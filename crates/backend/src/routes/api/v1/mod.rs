@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod health;
 pub mod reading_progress;
+pub mod reports;
 pub mod tags;
 pub mod tokens;
 pub mod users;
@@ -78,4 +79,7 @@ pub fn router() -> Router<AppState> {
             "/users/:username/reading-list",
             get(reading_progress::get_public_reading_list),
         )
+        // User reporting endpoints
+        .route("/reports", post(reports::submit_user_report))
+        .route("/reports/me", get(reports::list_my_reports))
 }

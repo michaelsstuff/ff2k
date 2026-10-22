@@ -22,12 +22,20 @@ pub struct UsersQuery {
 #[derive(Debug, Deserialize)]
 pub struct UpdateRoleForm {
     pub role: String,
+    pub reason: Option<String>,
     pub q: Option<String>,
     pub page: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct BanUserForm {
+    pub reason: String,
+    pub q: Option<String>,
+    pub page: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UnbanUserForm {
     pub reason: String,
     pub q: Option<String>,
     pub page: Option<i64>,
@@ -44,6 +52,7 @@ pub struct UserViewItem {
     pub created_at: String,
     pub is_self: bool,
     pub can_ban: bool,
+    pub can_unban: bool,
 }
 
 #[derive(Template)]
@@ -109,6 +118,10 @@ pub async fn list_users_handler(
                 && !is_admin_target
                 && (!is_moderator_target || is_super_admin);
 
+            let can_unban = !is_self
+                && (u.status == UserStatus::Banned || u.status == UserStatus::Suspended)
+                && is_super_admin;
+
             UserViewItem {
                 id: u.id,
                 username: u.username,
@@ -120,6 +133,7 @@ pub async fn list_users_handler(
                 created_at: u.created_at.format("%Y-%m-%d").to_string(),
                 is_self,
                 can_ban,
+                can_unban,
             }
         })
         .collect();
@@ -168,9 +182,25 @@ pub async fn update_user_role_handler(
         .parse()
         .map_err(|_| AdminError::BadRequest("Invalid role specified".to_string()))?;
 
-    let updated = moderation_service::update_user_role(state.db(), target_user_id, role).await?;
+    let reason = form
+        .reason
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("Updated user role to '{}'", role.as_str()));
 
-    if !updated {
+    let updated = moderation_service::update_user_role_tx(
+        state.db(),
+        admin_user.user.id,
+        target_user_id,
+        role,
+        &reason,
+        None,
+    )
+    .await?;
+
+    if updated.is_none() {
         return Err(AdminError::NotFound(format!(
             "User '{}' not found",
             target_user_id
@@ -223,13 +253,60 @@ pub async fn ban_user_handler(
         ));
     }
 
-    moderation_service::ban_user(
+    moderation_service::ban_and_nuke_user_tx(
         state.db(),
+        admin_user.user.id,
         target_user_id,
         reason,
+        None,
         &state.config().pepper_secret,
     )
     .await?;
+
+    Ok(Redirect::to(&users_redirect_url(form.q.as_deref(), form.page)).into_response())
+}
+
+pub async fn unban_user_handler(
+    State(state): State<AdminState>,
+    admin_user: AdminUser,
+    Path(target_user_id): Path<Uuid>,
+    Form(form): Form<UnbanUserForm>,
+) -> Result<Response, AdminError> {
+    if !admin_user.is_super_admin {
+        return Err(AdminError::Forbidden(
+            "Only Administrators can override or revert user bans.".to_string(),
+        ));
+    }
+
+    if target_user_id.is_nil() {
+        return Err(AdminError::BadRequest(
+            "Cannot unban the system Anonymous user.".to_string(),
+        ));
+    }
+
+    let reason = form.reason.trim();
+    if reason.is_empty() {
+        return Err(AdminError::BadRequest(
+            "A reason is required when overriding a ban.".to_string(),
+        ));
+    }
+
+    let updated = moderation_service::unban_user_tx(
+        state.db(),
+        admin_user.user.id,
+        target_user_id,
+        reason,
+        None,
+        &state.config().pepper_secret,
+    )
+    .await?;
+
+    if updated.is_none() {
+        return Err(AdminError::NotFound(format!(
+            "User '{}' not found",
+            target_user_id
+        )));
+    }
 
     Ok(Redirect::to(&users_redirect_url(form.q.as_deref(), form.page)).into_response())
 }

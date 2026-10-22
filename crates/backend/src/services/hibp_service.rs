@@ -205,6 +205,8 @@ mod tests {
             hibp_enabled: true,
             hibp_api_base_url: format!("http://{}", addr),
             hibp_timeout_ms: 1000,
+            helpdesk_api_url: None,
+            helpdesk_api_token: None,
         };
 
         let db = sqlx::postgres::PgPoolOptions::new()

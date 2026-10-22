@@ -101,7 +101,7 @@ async fn main() -> anyhow::Result<()> {
                     tracing::debug!("Bayesian scoring calculation skipped; locked by another worker");
                 }
             }
-            res = poll_and_execute_job(&db, &redis_pool, &storage) => {
+            res = poll_and_execute_job(&db, &redis_pool, &storage, &config) => {
                 if let Err(e) = res {
                     tracing::error!("Error executing background job: {:?}", e);
                     tokio::time::sleep(Duration::from_millis(1000)).await;
@@ -140,6 +140,7 @@ async fn poll_and_execute_job(
     db: &sqlx::PgPool,
     redis_pool: &deadpool_redis::Pool,
     storage: &BlobStorageClient,
+    config: &AppConfig,
 ) -> Result<(), anyhow::Error> {
     let mut conn = match redis_pool.get().await {
         Ok(c) => c,
@@ -268,6 +269,10 @@ async fn poll_and_execute_job(
                 },
             )
             .await?;
+        }
+        BackgroundJob::CreateHelpdeskTicket { report_id } => {
+            let _ =
+                handlers::helpdesk::handle_create_helpdesk_ticket(db, config, report_id).await?;
         }
         BackgroundJob::CheckAbandonedWorks => {
             handlers::abandonment::handle_check_abandoned_works(db).await?;

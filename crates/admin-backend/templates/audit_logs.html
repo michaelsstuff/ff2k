@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}Immutable Audit Trail - FF2K Admin{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;">
+    <div>
+        <h1 style="margin: 0 0 0.5rem 0; font-size: 1.8rem;">Immutable Moderation Audit Trail</h1>
+        <p style="color: var(--text-muted); margin: 0;">Append-only record of all helpdesk macro rulings and administrative overrides.</p>
+    </div>
+    <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+        <a href="/audit-logs" class="btn btn-secondary btn-sm {% if current_filter == "" %}btn-primary{% endif %}">All</a>
+        <a href="/audit-logs?action=dismiss_report" class="btn btn-secondary btn-sm {% if current_filter == "dismiss_report" %}btn-primary{% endif %}">Dismissals</a>
+        <a href="/audit-logs?action=quarantine_work" class="btn btn-secondary btn-sm {% if current_filter == "quarantine_work" %}btn-primary{% endif %}">Quarantines</a>
+        <a href="/audit-logs?action=ban_user" class="btn btn-secondary btn-sm {% if current_filter == "ban_user" %}btn-primary{% endif %}">Bans</a>
+        <a href="/audit-logs?action=unban_user" class="btn btn-secondary btn-sm {% if current_filter == "unban_user" %}btn-primary{% endif %}">Unbans</a>
+        <a href="/audit-logs?action=role_change" class="btn btn-secondary btn-sm {% if current_filter == "role_change" %}btn-primary{% endif %}">Role Changes</a>
+    </div>
+</div>
+
+<div class="card">
+    {% if logs.is_empty() %}
+    <p style="color: var(--text-muted); text-align: center; padding: 3rem 0; margin: 0;">
+        No audit log records found matching the selected filter.
+    </p>
+    {% else %}
+    <table>
+        <thead>
+            <tr>
+                <th>Timestamp</th>
+                <th>Actor</th>
+                <th>Action</th>
+                <th>Target</th>
+                <th>Justification / Reason</th>
+                <th>Ticket Ref</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for log in logs %}
+            <tr>
+                <td style="font-family: monospace; font-size: 0.8rem; color: var(--text-muted); white-space: nowrap;">
+                    <div>{{ log.created_at }}</div>
+                    <div style="font-size: 0.7rem; opacity: 0.7;">{{ log.id }}</div>
+                </td>
+                <td>
+                    <div style="font-weight: 600;">{{ log.actor_username }}</div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted);">{{ log.actor_email }}</div>
+                </td>
+                <td>
+                    <span style="display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.78rem; font-weight: 600; text-transform: uppercase;
+                        {% if log.action_type == "ban_user" %}background: var(--danger-bg); color: var(--danger);
+                        {% else if log.action_type == "quarantine_work" %}background: var(--warning-bg); color: var(--warning);
+                        {% else if log.action_type == "unban_user" %}background: var(--success-bg); color: var(--success);
+                        {% else if log.action_type == "role_change" %}background: rgba(99, 102, 241, 0.15); color: #818cf8;
+                        {% else %}background: var(--surface-hover); color: var(--text-muted);{% endif %}">
+                        {{ log.action_label }}
+                    </span>
+                </td>
+                <td>
+                    {% if let Some(uname) = log.target_username %}
+                    <div style="font-weight: 600;">{{ uname }}</div>
+                    {% endif %}
+                    {% if let Some(eid) = log.target_entity_id %}
+                    <div style="font-size: 0.75rem; color: var(--text-muted); font-family: monospace;">{{ eid }}</div>
+                    {% else if let Some(uid) = log.target_user_id %}
+                    <div style="font-size: 0.75rem; color: var(--text-muted); font-family: monospace;">{{ uid }}</div>
+                    {% else %}
+                    <span style="color: var(--text-muted); font-size: 0.8rem;">N/A</span>
+                    {% endif %}
+                </td>
+                <td style="max-width: 320px;">
+                    <div>{{ log.reason }}</div>
+                </td>
+                <td style="font-family: monospace; font-size: 0.82rem;">
+                    {% if let Some(ticket) = log.ticket_reference %}
+                    {% if ticket.starts_with("http://") || ticket.starts_with("https://") %}
+                    <a href="{{ ticket }}" target="_blank" rel="noopener" style="color: #818cf8; text-decoration: underline;">{{ ticket }} ↗</a>
+                    {% else %}
+                    <span style="color: var(--text-color); background: var(--surface-hover); padding: 0.2rem 0.45rem; border-radius: 4px;">{{ ticket }}</span>
+                    {% endif %}
+                    {% else %}
+                    <span style="color: var(--text-muted);">Manual UI</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {% if has_prev_page || has_next_page %}
+    <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 1.5rem; border-top: 1px solid var(--border-color); margin-top: 1rem;">
+        <div>
+            {% if has_prev_page %}
+            <a href="/audit-logs?{% if !current_filter.is_empty() %}action={{ current_filter }}&{% endif %}page={{ page - 1 }}" class="btn btn-secondary btn-sm">&larr; Previous Page</a>
+            {% endif %}
+        </div>
+        <div style="color: var(--text-muted); font-size: 0.85rem;">
+            Page {{ page }}
+        </div>
+        <div>
+            {% if has_next_page %}
+            <a href="/audit-logs?{% if !current_filter.is_empty() %}action={{ current_filter }}&{% endif %}page={{ page + 1 }}" class="btn btn-secondary btn-sm">Next Page &rarr;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}
+

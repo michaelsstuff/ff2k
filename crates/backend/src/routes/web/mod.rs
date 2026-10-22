@@ -74,6 +74,7 @@ pub fn router() -> Router<AppState> {
             "/profile/clear-reading-history",
             post(profile_web::clear_reading_history_web),
         )
+        .route("/reports", post(profile_web::submit_report_web))
         .route("/works", get(works_web::list_works_web))
         .route("/works/:slug", get(works_web::get_work_web))
         .route(

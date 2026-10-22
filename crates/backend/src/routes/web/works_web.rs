@@ -121,6 +121,7 @@ impl ChapterReadTemplate {
 }
 
 pub struct ChapterReadItem {
+    pub id: Uuid,
     pub sequence_number: i32,
     pub title: String,
     pub content_html: String,
@@ -690,6 +691,7 @@ pub async fn read_chapter_web(
         total_chapters: work.chapter_count,
         likes_count: work.likes_count,
         chapter: ChapterReadItem {
+            id: chapter.id,
             sequence_number: chapter.sequence_number,
             title: chapter.title,
             content_html: chapter.content_html,

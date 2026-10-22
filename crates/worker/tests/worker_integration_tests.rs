@@ -335,3 +335,65 @@ async fn test_postgres_batch_flush_likes_and_work_likes_unnest() {
         .execute(&pool)
         .await;
 }
+
+#[tokio::test]
+async fn test_worker_helpdesk_ticket_creation_populates_external_ticket_id() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let pool = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+
+    let reporter_id = Uuid::new_v4();
+    let target_work_id = Uuid::new_v4();
+
+    sqlx::query(
+        "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code) VALUES ($1, $2, $3, 'reader'::user_role, '1994-04-04', true, 'US')",
+    )
+    .bind(reporter_id)
+    .bind(format!("hd_rep_{}", &reporter_id.simple().to_string()[..8]))
+    .bind(format!("hd_rep_{}@example.com", &reporter_id.simple().to_string()[..8]))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let report_id: Uuid = sqlx::query_scalar(
+        r#"
+        INSERT INTO user_reports (reporter_id, target_type, target_entity_id, category, details, content_snapshot, status)
+        VALUES ($1, 'work', $2, 'harassment', 'Targeted harassment in author notes', '=== WORK SNAPSHOT ===\nTitle: Bad Work', 'open')
+        RETURNING id
+        "#,
+    )
+    .bind(reporter_id)
+    .bind(target_work_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let ticket_id =
+        worker::handlers::helpdesk::handle_create_helpdesk_ticket(&pool, &config, report_id)
+            .await
+            .expect("handle_create_helpdesk_ticket failed");
+
+    assert!(!ticket_id.is_empty());
+
+    let stored_ticket_id: Option<String> =
+        sqlx::query_scalar("SELECT external_ticket_id FROM user_reports WHERE id = $1")
+            .bind(report_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored_ticket_id.as_deref(), Some(ticket_id.as_str()));
+
+    let _ = sqlx::query("DELETE FROM user_reports WHERE id = $1")
+        .bind(report_id)
+        .execute(&pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(reporter_id)
+        .execute(&pool)
+        .await;
+}

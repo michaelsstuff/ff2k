@@ -38,6 +38,9 @@ pub enum BackgroundJob {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         requesting_user_id: Option<Uuid>,
     },
+    CreateHelpdeskTicket {
+        report_id: Uuid,
+    },
     CheckAbandonedWorks,
     FlushViews,
     FlushLikes,
@@ -109,6 +112,7 @@ mod tests {
                 retry_count: 0,
                 requesting_user_id: None,
             },
+            BackgroundJob::CreateHelpdeskTicket { report_id: work_id },
             BackgroundJob::CheckAbandonedWorks,
             BackgroundJob::FlushViews,
             BackgroundJob::FlushLikes,

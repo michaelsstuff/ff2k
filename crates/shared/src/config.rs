@@ -20,6 +20,10 @@ pub struct AppConfig {
     pub hibp_enabled: bool,
     pub hibp_api_base_url: String,
     pub hibp_timeout_ms: u64,
+    #[serde(default)]
+    pub helpdesk_api_url: Option<String>,
+    #[serde(default)]
+    pub helpdesk_api_token: Option<String>,
 }
 
 impl AppConfig {
@@ -69,6 +73,14 @@ impl AppConfig {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(3000),
+            helpdesk_api_url: env::var("HELPDESK_API_URL")
+                .ok()
+                .map(|s| s.trim().trim_end_matches('/').to_string())
+                .filter(|s| !s.is_empty()),
+            helpdesk_api_token: env::var("HELPDESK_API_TOKEN")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
         })
     }
 }

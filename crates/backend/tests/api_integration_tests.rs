@@ -1602,3 +1602,141 @@ async fn test_redis_buffered_likes_and_views_unified_lifecycle() {
         .execute(&db)
         .await;
 }
+
+#[tokio::test]
+async fn test_user_reporting_submission_snapshot_and_duplicate_prevention() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+
+    let redis_cfg = deadpool_redis::Config::from_url(&config.redis_url);
+    let redis = match redis_cfg.create_pool(Some(deadpool_redis::Runtime::Tokio1)) {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+
+    let storage = BlobStorageClient::new(&config).await;
+    let state = backend::state::AppState::new(db.clone(), redis.clone(), config.clone(), storage);
+
+    let reporter_id = Uuid::new_v4();
+    let author_id = Uuid::new_v4();
+    let work_id = Uuid::new_v4();
+    let slug = format!("report-target-{}", &work_id.simple().to_string()[..8]);
+
+    let reporter: shared::models::User = sqlx::query_as(
+        r#"
+        INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code)
+        VALUES ($1, $2, $3, 'reader'::user_role, '1995-05-05', true, 'US')
+        RETURNING id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
+        "#,
+    )
+    .bind(reporter_id)
+    .bind(format!("rep_{}", &reporter_id.simple().to_string()[..8]))
+    .bind(format!("rep_{}@example.com", &reporter_id.simple().to_string()[..8]))
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        r#"
+        INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code)
+        VALUES ($1, $2, $3, 'author'::user_role, '1990-01-01', true, 'US')
+        "#,
+    )
+    .bind(author_id)
+    .bind(format!("auth_{}", &author_id.simple().to_string()[..8]))
+    .bind(format!(
+        "auth_{}@example.com",
+        &author_id.simple().to_string()[..8]
+    ))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, authors_note, rating, language, status) VALUES ($1, 'Offending Work Title', $2, 'Offending summary text for snapshot', 'Offending note', 'general'::content_rating, 'en', 'published'::work_status)",
+    )
+    .bind(work_id)
+    .bind(&slug)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO work_authors (work_id, user_id, is_owner, status) VALUES ($1, $2, TRUE, 'accepted')",
+    )
+    .bind(work_id)
+    .bind(author_id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 1. Submit initial structured report
+    let report = backend::services::report_service::create_user_report(
+        &state,
+        &reporter,
+        shared::models::CreateUserReportRequest {
+            target_type: shared::models::ReportTarget::Work,
+            target_entity_id: work_id,
+            category: shared::models::ReportCategory::RatingViolation,
+            details: Some("Explicit content tagged as General Audiences.".to_string()),
+        },
+    )
+    .await
+    .expect("create_user_report should succeed");
+
+    assert_eq!(report.reporter_id, reporter_id);
+    assert_eq!(report.target_entity_id, work_id);
+    assert_eq!(report.status, shared::models::UserReportStatus::Open);
+    assert!(
+        report.content_snapshot.contains("Offending Work Title"),
+        "Immutable snapshot must capture work title"
+    );
+    assert!(
+        report
+            .content_snapshot
+            .contains("Offending summary text for snapshot"),
+        "Immutable snapshot must capture work summary"
+    );
+
+    // 2. Duplicate open report for the same entity by the same user must be rejected
+    let dup_res = backend::services::report_service::create_user_report(
+        &state,
+        &reporter,
+        shared::models::CreateUserReportRequest {
+            target_type: shared::models::ReportTarget::Work,
+            target_entity_id: work_id,
+            category: shared::models::ReportCategory::Spam,
+            details: Some("Duplicate submission attempt".to_string()),
+        },
+    )
+    .await;
+    assert!(dup_res.is_err(), "Duplicate open report must be rejected");
+
+    // 3. List user reports for dashboard
+    let listed = backend::services::report_service::list_user_reports(&state, reporter_id)
+        .await
+        .expect("list_user_reports should succeed");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, report.id);
+
+    // Cleanup
+    let _ = sqlx::query("DELETE FROM user_reports WHERE id = $1")
+        .bind(report.id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id IN ($1, $2)")
+        .bind(reporter_id)
+        .bind(author_id)
+        .execute(&db)
+        .await;
+}
