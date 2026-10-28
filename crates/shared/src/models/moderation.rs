@@ -207,6 +207,7 @@ pub enum ModerationActionType {
     DismissReport,
     QuarantineWork,
     BanUser,
+    BanAndNukeUser,
     UnbanUser,
     RoleChange,
 }
@@ -217,6 +218,7 @@ impl ModerationActionType {
             ModerationActionType::DismissReport => "dismiss_report",
             ModerationActionType::QuarantineWork => "quarantine_work",
             ModerationActionType::BanUser => "ban_user",
+            ModerationActionType::BanAndNukeUser => "ban_and_nuke_user",
             ModerationActionType::UnbanUser => "unban_user",
             ModerationActionType::RoleChange => "role_change",
         }
@@ -226,7 +228,8 @@ impl ModerationActionType {
         match self {
             ModerationActionType::DismissReport => "Dismiss Report",
             ModerationActionType::QuarantineWork => "Quarantine Content",
-            ModerationActionType::BanUser => "Ban & Nuke User",
+            ModerationActionType::BanUser => "Ban User",
+            ModerationActionType::BanAndNukeUser => "Ban & Nuke User",
             ModerationActionType::UnbanUser => "Unban User",
             ModerationActionType::RoleChange => "Role Change",
         }
@@ -249,6 +252,9 @@ impl std::str::FromStr for ModerationActionType {
                 Ok(ModerationActionType::QuarantineWork)
             }
             "ban_user" | "ban" => Ok(ModerationActionType::BanUser),
+            "ban_and_nuke_user" | "ban_and_nuke" | "ban_nuke" | "nuke" => {
+                Ok(ModerationActionType::BanAndNukeUser)
+            }
             "unban_user" | "unban" => Ok(ModerationActionType::UnbanUser),
             "role_change" | "role" => Ok(ModerationActionType::RoleChange),
             _ => Err(format!("Unknown moderation action type: {}", s)),
@@ -277,6 +283,7 @@ pub struct ModerationAuditLogEntry {
     pub target_user_id: Option<Uuid>,
     pub target_username: Option<String>,
     pub target_entity_id: Option<Uuid>,
+    pub target_entity_label: Option<String>,
     pub action_type: ModerationActionType,
     pub reason: String,
     pub ticket_reference: Option<String>,
@@ -387,6 +394,15 @@ mod tests {
         assert_eq!(
             ModerationActionType::from_str("ban_user").unwrap(),
             ModerationActionType::BanUser
+        );
+        assert_eq!(ModerationActionType::BanUser.display_label(), "Ban User");
+        assert_eq!(
+            ModerationActionType::from_str("ban_and_nuke_user").unwrap(),
+            ModerationActionType::BanAndNukeUser
+        );
+        assert_eq!(
+            ModerationActionType::BanAndNukeUser.display_label(),
+            "Ban & Nuke User"
         );
         assert_eq!(
             ModerationActionType::from_str("unban_user").unwrap(),

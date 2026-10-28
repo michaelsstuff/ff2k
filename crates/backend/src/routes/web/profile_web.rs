@@ -32,9 +32,11 @@ pub struct SubmitReportWebForm {
 }
 
 pub struct UserReportViewItem {
+    #[allow(dead_code)]
     pub id: Uuid,
     pub target_type: String,
     pub target_entity_id: Uuid,
+    pub target_label: String,
     pub category_label: String,
     pub details: String,
     pub status: String,
@@ -137,20 +139,60 @@ pub struct PublicReadingListTemplate {
     pub reading_items: Vec<ReadingHistoryItem>,
 }
 
+fn extract_snapshot_target_label(snapshot: &str, target_type: ReportTarget) -> String {
+    match target_type {
+        ReportTarget::Work => snapshot
+            .lines()
+            .find_map(|l| l.strip_prefix("Title: "))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Reported Story".to_string()),
+        ReportTarget::Chapter => {
+            let work_title = snapshot
+                .lines()
+                .find_map(|l| l.strip_prefix("Work Title: "))
+                .map(|s| s.trim());
+            let ch_line = snapshot
+                .lines()
+                .find(|l| l.starts_with("Chapter "))
+                .map(|s| s.trim());
+            match (work_title, ch_line) {
+                (Some(w), Some(c)) if !w.is_empty() => format!("{} — {}", w, c),
+                (_, Some(c)) => c.to_string(),
+                _ => "Reported Chapter".to_string(),
+            }
+        }
+        ReportTarget::User => snapshot
+            .lines()
+            .find_map(|l| l.strip_prefix("Username: "))
+            .map(|s| format!("@{}", s.trim()))
+            .unwrap_or_else(|| "User Profile".to_string()),
+        ReportTarget::Comment => snapshot
+            .lines()
+            .find_map(|l| l.strip_prefix("Author: "))
+            .map(|s| format!("Comment by {}", s.trim()))
+            .unwrap_or_else(|| "Comment".to_string()),
+    }
+}
+
 fn fetch_report_view_items(reports: Vec<shared::models::UserReport>) -> Vec<UserReportViewItem> {
     reports
         .into_iter()
-        .map(|r| UserReportViewItem {
-            id: r.id,
-            target_type: r.target_type.as_str().to_string(),
-            target_entity_id: r.target_entity_id,
-            category_label: r.category.display_label().to_string(),
-            details: r.details.unwrap_or_default(),
-            status: r.status.as_str().to_string(),
-            external_ticket_id: r
-                .external_ticket_id
-                .unwrap_or_else(|| "Pending dispatch...".to_string()),
-            created_at: r.created_at.format("%Y-%m-%d %H:%M").to_string(),
+        .map(|r| {
+            let target_label = extract_snapshot_target_label(&r.content_snapshot, r.target_type);
+            UserReportViewItem {
+                id: r.id,
+                target_type: r.target_type.as_str().to_string(),
+                target_entity_id: r.target_entity_id,
+                target_label,
+                category_label: r.category.display_label().to_string(),
+                details: r.details.unwrap_or_default(),
+                status: r.status.as_str().to_string(),
+                external_ticket_id: r
+                    .external_ticket_id
+                    .unwrap_or_else(|| "Pending dispatch...".to_string()),
+                created_at: r.created_at.format("%Y-%m-%d %H:%M").to_string(),
+            }
         })
         .collect()
 }

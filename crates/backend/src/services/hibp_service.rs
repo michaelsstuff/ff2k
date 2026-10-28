@@ -245,7 +245,7 @@ mod tests {
             .await
             .is_ok());
 
-        // 4. Server error (500) fails open
+        // 4. Server error (500 / 404) fails open (use distinct password to bypass 5BAA6 cache)
         let mut server_err_config = config.clone();
         server_err_config.hibp_api_base_url = format!("http://{}/range_error", addr);
         let server_err_state = AppState::new(
@@ -254,9 +254,11 @@ mod tests {
             server_err_config,
             state.storage().clone(),
         );
-        assert!(check_password_pwned(&server_err_state, "password")
-            .await
-            .is_ok());
+        assert!(
+            check_password_pwned(&server_err_state, "server_error_test_pwd")
+                .await
+                .is_ok()
+        );
 
         // 5. Unreachable server (invalid port) fails open
         let mut unreachable_config = config.clone();
@@ -268,8 +270,10 @@ mod tests {
             unreachable_config,
             state.storage().clone(),
         );
-        assert!(check_password_pwned(&unreachable_state, "password")
-            .await
-            .is_ok());
+        assert!(
+            check_password_pwned(&unreachable_state, "unreachable_test_pwd")
+                .await
+                .is_ok()
+        );
     }
 }

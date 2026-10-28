@@ -423,13 +423,143 @@ pub async fn quarantine_content_tx(
     Ok(Some(audit_log))
 }
 
+async fn suspend_and_hash_user_identity(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    target_user_id: Uuid,
+    reason: &str,
+    pepper: &str,
+) -> Result<bool, sqlx::Error> {
+    let user_row: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT email FROM users WHERE id = $1 AND id != '00000000-0000-0000-0000-000000000000'",
+    )
+    .bind(target_user_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    let email = match user_row {
+        Some((email_opt,)) => email_opt,
+        None => return Ok(false),
+    };
+
+    if let Some(email) = email {
+        let ban_hash = crate::crypto::hash_identity_peppered(&email, pepper);
+        sqlx::query(
+            r#"
+            INSERT INTO banned_identity_hashes (identity_hash, reason)
+            VALUES ($1, $2)
+            ON CONFLICT (identity_hash) DO UPDATE SET reason = $2
+            "#,
+        )
+        .bind(ban_hash)
+        .bind(reason.trim())
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    let provider_subs: Vec<String> = sqlx::query_scalar(
+        "SELECT provider_sub_id FROM user_identities WHERE user_id = $1 AND provider_sub_id IS NOT NULL",
+    )
+    .bind(target_user_id)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    for sub_id in provider_subs {
+        let ban_hash = crate::crypto::hash_identity_peppered(&sub_id, pepper);
+        sqlx::query(
+            r#"
+            INSERT INTO banned_identity_hashes (identity_hash, reason)
+            VALUES ($1, $2)
+            ON CONFLICT (identity_hash) DO UPDATE SET reason = $2
+            "#,
+        )
+        .bind(ban_hash)
+        .bind(reason.trim())
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    sqlx::query(
+        "UPDATE users SET status = 'banned', updated_at = NOW() WHERE id = $1 AND id != '00000000-0000-0000-0000-000000000000'",
+    )
+    .bind(target_user_id)
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query("DELETE FROM personal_access_tokens WHERE user_id = $1")
+        .bind(target_user_id)
+        .execute(&mut **tx)
+        .await?;
+
+    Ok(true)
+}
+
+/// Atomically executes the standard "Ban User" action (preserving works, chapters, and comments):
+/// 1. Suspends/bans the offending user account (`status = 'banned'`).
+/// 2. Computes their peppered identity hash (email + OAuth `sub` IDs) into `banned_identity_hashes`.
+/// 3. Revokes all active personal access tokens.
+/// 4. Marks open profile-level reports against the user (`target_type = 'user'`) as `resolved`.
+/// 5. Inserts an immutable `ban_user` record into `moderation_audit_logs`.
+pub async fn ban_user_tx(
+    pool: &PgPool,
+    actor_id: Uuid,
+    target_user_id: Uuid,
+    reason: &str,
+    ticket_reference: Option<&str>,
+    pepper: &str,
+) -> Result<Option<ModerationAuditLog>, sqlx::Error> {
+    if target_user_id.is_nil() {
+        return Ok(None);
+    }
+
+    let mut tx = pool.begin().await?;
+
+    if !suspend_and_hash_user_identity(&mut tx, target_user_id, reason, pepper).await? {
+        tx.rollback().await?;
+        return Ok(None);
+    }
+
+    let clean_ticket = ticket_reference.map(|s| s.trim()).filter(|s| !s.is_empty());
+
+    // Mark open user-profile reports as resolved, leaving works/chapters/comments untouched
+    sqlx::query(
+        r#"
+        UPDATE user_reports
+        SET status = 'resolved',
+            resolved_at = NOW(),
+            updated_at = NOW(),
+            external_ticket_id = COALESCE($2, external_ticket_id)
+        WHERE status = 'open'
+          AND target_type = 'user'
+          AND target_entity_id = $1
+        "#,
+    )
+    .bind(target_user_id)
+    .bind(clean_ticket)
+    .execute(&mut *tx)
+    .await?;
+
+    let audit_log = insert_audit_log(
+        &mut tx,
+        actor_id,
+        Some(target_user_id),
+        Some(target_user_id),
+        ModerationActionType::BanUser,
+        reason,
+        ticket_reference,
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(Some(audit_log))
+}
+
 /// Atomically executes the "Ban & Nuke User" macro / action:
 /// 1. Suspends/bans the offending user account (`status = 'banned'`).
 /// 2. Computes their peppered identity hash (email + OAuth `sub` IDs) into `banned_identity_hashes`.
 /// 3. Revokes all active personal access tokens.
 /// 4. Soft-deletes/quarantines all their authored works, chapters, and comments.
 /// 5. Marks all open reports associated with the user or their content as `resolved`.
-/// 6. Inserts an immutable `ban_user` record into `moderation_audit_logs`.
+/// 6. Inserts an immutable `ban_and_nuke_user` record into `moderation_audit_logs`.
 pub async fn ban_and_nuke_user_tx(
     pool: &PgPool,
     actor_id: Uuid,
@@ -444,69 +574,10 @@ pub async fn ban_and_nuke_user_tx(
 
     let mut tx = pool.begin().await?;
 
-    let user_row: Option<(Option<String>,)> = sqlx::query_as(
-        "SELECT email FROM users WHERE id = $1 AND id != '00000000-0000-0000-0000-000000000000'",
-    )
-    .bind(target_user_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-
-    let email = match user_row {
-        Some((email_opt,)) => email_opt,
-        None => {
-            tx.rollback().await?;
-            return Ok(None);
-        }
-    };
-
-    if let Some(email) = email {
-        let ban_hash = crate::crypto::hash_identity_peppered(&email, pepper);
-        sqlx::query(
-            r#"
-            INSERT INTO banned_identity_hashes (identity_hash, reason)
-            VALUES ($1, $2)
-            ON CONFLICT (identity_hash) DO UPDATE SET reason = $2
-            "#,
-        )
-        .bind(ban_hash)
-        .bind(reason.trim())
-        .execute(&mut *tx)
-        .await?;
+    if !suspend_and_hash_user_identity(&mut tx, target_user_id, reason, pepper).await? {
+        tx.rollback().await?;
+        return Ok(None);
     }
-
-    let provider_subs: Vec<String> = sqlx::query_scalar(
-        "SELECT provider_sub_id FROM user_identities WHERE user_id = $1 AND provider_sub_id IS NOT NULL",
-    )
-    .bind(target_user_id)
-    .fetch_all(&mut *tx)
-    .await?;
-
-    for sub_id in provider_subs {
-        let ban_hash = crate::crypto::hash_identity_peppered(&sub_id, pepper);
-        sqlx::query(
-            r#"
-            INSERT INTO banned_identity_hashes (identity_hash, reason)
-            VALUES ($1, $2)
-            ON CONFLICT (identity_hash) DO UPDATE SET reason = $2
-            "#,
-        )
-        .bind(ban_hash)
-        .bind(reason.trim())
-        .execute(&mut *tx)
-        .await?;
-    }
-
-    sqlx::query(
-        "UPDATE users SET status = 'banned', updated_at = NOW() WHERE id = $1 AND id != '00000000-0000-0000-0000-000000000000'",
-    )
-    .bind(target_user_id)
-    .execute(&mut *tx)
-    .await?;
-
-    sqlx::query("DELETE FROM personal_access_tokens WHERE user_id = $1")
-        .bind(target_user_id)
-        .execute(&mut *tx)
-        .await?;
 
     // Soft-delete / quarantine all works and chapters authored by the banned user
     sqlx::query(
@@ -567,7 +638,7 @@ pub async fn ban_and_nuke_user_tx(
         actor_id,
         Some(target_user_id),
         Some(target_user_id),
-        ModerationActionType::BanUser,
+        ModerationActionType::BanAndNukeUser,
         reason,
         ticket_reference,
     )
@@ -700,61 +771,46 @@ pub async fn list_audit_logs(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<ModerationAuditLogEntry>, sqlx::Error> {
-    if let Some(action) = action_type {
-        sqlx::query_as::<_, ModerationAuditLogEntry>(
-            r#"
-            SELECT
-                mal.id,
-                mal.actor_id,
-                actor.username AS actor_username,
-                actor.email AS actor_email,
-                mal.target_user_id,
-                target_u.username AS target_username,
-                mal.target_entity_id,
-                mal.action_type,
-                mal.reason,
-                mal.ticket_reference,
-                mal.created_at
-            FROM moderation_audit_logs mal
-            JOIN users actor ON mal.actor_id = actor.id
-            LEFT JOIN users target_u ON mal.target_user_id = target_u.id
-            WHERE mal.action_type = $1
-            ORDER BY mal.created_at DESC
-            LIMIT $2 OFFSET $3
-            "#,
-        )
-        .bind(action)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(pool)
-        .await
-    } else {
-        sqlx::query_as::<_, ModerationAuditLogEntry>(
-            r#"
-            SELECT
-                mal.id,
-                mal.actor_id,
-                actor.username AS actor_username,
-                actor.email AS actor_email,
-                mal.target_user_id,
-                target_u.username AS target_username,
-                mal.target_entity_id,
-                mal.action_type,
-                mal.reason,
-                mal.ticket_reference,
-                mal.created_at
-            FROM moderation_audit_logs mal
-            JOIN users actor ON mal.actor_id = actor.id
-            LEFT JOIN users target_u ON mal.target_user_id = target_u.id
-            ORDER BY mal.created_at DESC
-            LIMIT $1 OFFSET $2
-            "#,
-        )
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(pool)
-        .await
-    }
+    sqlx::query_as::<_, ModerationAuditLogEntry>(
+        r#"
+        SELECT
+            mal.id,
+            mal.actor_id,
+            actor.username AS actor_username,
+            actor.email AS actor_email,
+            mal.target_user_id,
+            target_u.username AS target_username,
+            mal.target_entity_id,
+            COALESCE(
+                w.title::text,
+                CASE
+                    WHEN c.id IS NOT NULL AND cw.title IS NOT NULL
+                        THEN cw.title::text || ' — Ch. ' || c.sequence_number::text || ': ' || c.title::text
+                    WHEN c.id IS NOT NULL
+                        THEN 'Ch. ' || c.sequence_number::text || ': ' || c.title::text
+                    ELSE NULL
+                END
+            ) AS target_entity_label,
+            mal.action_type,
+            mal.reason,
+            mal.ticket_reference,
+            mal.created_at
+        FROM moderation_audit_logs mal
+        JOIN users actor ON mal.actor_id = actor.id
+        LEFT JOIN users target_u ON mal.target_user_id = target_u.id
+        LEFT JOIN works w ON mal.target_entity_id = w.id
+        LEFT JOIN chapters c ON mal.target_entity_id = c.id
+        LEFT JOIN works cw ON c.work_id = cw.id
+        WHERE ($1::moderation_action_type IS NULL OR mal.action_type = $1)
+        ORDER BY mal.created_at DESC
+        LIMIT $2 OFFSET $3
+        "#,
+    )
+    .bind(action_type)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await
 }
 
 pub async fn list_moderation_reports(
@@ -792,6 +848,43 @@ pub async fn list_moderation_reports(
         .bind(limit)
         .bind(offset)
         .fetch_all(pool)
+        .await
+    }
+}
+
+pub async fn count_users_for_admin(
+    pool: &PgPool,
+    search: Option<&str>,
+) -> Result<i64, sqlx::Error> {
+    let clean_search = search.map(|s| s.trim()).filter(|s| !s.is_empty());
+
+    if let Some(term) = clean_search {
+        let escaped = term
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let pattern = format!("%{}%", escaped);
+
+        sqlx::query_scalar(
+            r#"
+            SELECT COUNT(*)
+            FROM users
+            WHERE id != '00000000-0000-0000-0000-000000000000'
+              AND (username ILIKE $1 OR email ILIKE $1)
+            "#,
+        )
+        .bind(pattern)
+        .fetch_one(pool)
+        .await
+    } else {
+        sqlx::query_scalar(
+            r#"
+            SELECT COUNT(*)
+            FROM users
+            WHERE id != '00000000-0000-0000-0000-000000000000'
+            "#,
+        )
+        .fetch_one(pool)
         .await
     }
 }

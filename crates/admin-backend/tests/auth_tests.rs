@@ -48,6 +48,118 @@ fn test_cf_claims_deserialization_multiple_aud() {
     assert_eq!(claims.email, "mod@example.com");
 }
 
+async fn cleanup_test_emails(pool: &sqlx::PgPool, emails: &[&str], pepper_secret: &str) {
+    let email_vec: Vec<String> = emails.iter().map(|s| (*s).to_lowercase()).collect();
+    let hashes: Vec<String> = emails
+        .iter()
+        .map(|e| shared::crypto::hash_identity_peppered(e, pepper_secret))
+        .collect();
+
+    if let Ok(mut tx) = pool.begin().await {
+        let _ = sqlx::query("SET LOCAL session_replication_role = 'replica'")
+            .execute(&mut *tx)
+            .await;
+
+        let user_ids: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM users WHERE LOWER(email) = ANY($1)")
+                .bind(&email_vec)
+                .fetch_all(&mut *tx)
+                .await
+                .unwrap_or_default();
+
+        if !user_ids.is_empty() {
+            let work_ids: Vec<Uuid> =
+                sqlx::query_scalar("SELECT work_id FROM work_authors WHERE user_id = ANY($1)")
+                    .bind(&user_ids)
+                    .fetch_all(&mut *tx)
+                    .await
+                    .unwrap_or_default();
+
+            let _ = sqlx::query(
+                r#"
+                DELETE FROM moderation_audit_logs
+                WHERE actor_id = ANY($1)
+                   OR target_user_id = ANY($1)
+                   OR target_entity_id = ANY($2)
+                "#,
+            )
+            .bind(&user_ids)
+            .bind(&work_ids)
+            .execute(&mut *tx)
+            .await;
+
+            let _ = sqlx::query(
+                "DELETE FROM author_moderation_notices WHERE author_id = ANY($1) OR target_entity_id = ANY($2)",
+            )
+            .bind(&user_ids)
+            .bind(&work_ids)
+            .execute(&mut *tx)
+            .await;
+
+            let _ = sqlx::query(
+                "DELETE FROM user_reports WHERE reporter_id = ANY($1) OR target_entity_id = ANY($2)",
+            )
+            .bind(&user_ids)
+            .bind(&work_ids)
+            .execute(&mut *tx)
+            .await;
+
+            let _ = sqlx::query(
+                "DELETE FROM work_authors WHERE user_id = ANY($1) OR work_id = ANY($2)",
+            )
+            .bind(&user_ids)
+            .bind(&work_ids)
+            .execute(&mut *tx)
+            .await;
+
+            if !work_ids.is_empty() {
+                let _ = sqlx::query("DELETE FROM works WHERE id = ANY($1)")
+                    .bind(&work_ids)
+                    .execute(&mut *tx)
+                    .await;
+            }
+
+            let _ = sqlx::query("DELETE FROM users WHERE id = ANY($1)")
+                .bind(&user_ids)
+                .execute(&mut *tx)
+                .await;
+        }
+
+        if !hashes.is_empty() {
+            let _ = sqlx::query("DELETE FROM banned_identity_hashes WHERE identity_hash = ANY($1)")
+                .bind(&hashes)
+                .execute(&mut *tx)
+                .await;
+        }
+
+        let _ = tx.commit().await;
+    }
+}
+
+async fn purge_stale_ff2k_local_test_data(pool: &sqlx::PgPool, pepper_secret: &str) {
+    let stale_emails: Vec<String> = sqlx::query_scalar(
+        r#"
+        SELECT email FROM users
+        WHERE email LIKE '%@ff2k.local'
+          AND email NOT IN (
+              'admin@ff2k.local',
+              'warden@ff2k.local',
+              'starlight@ff2k.local',
+              'astral@ff2k.local'
+          )
+          AND created_at < NOW() - INTERVAL '5 seconds'
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    if !stale_emails.is_empty() {
+        let refs: Vec<&str> = stale_emails.iter().map(String::as_str).collect();
+        cleanup_test_emails(pool, &refs, pepper_secret).await;
+    }
+}
+
 async fn get_test_context() -> Option<(sqlx::PgPool, AdminConfig)> {
     let config = match AdminConfig::load_from_env() {
         Ok(c) => c,
@@ -65,6 +177,7 @@ async fn get_test_context() -> Option<(sqlx::PgPool, AdminConfig)> {
     };
 
     let _ = sqlx::migrate!("../../migrations").run(&pool).await;
+    purge_stale_ff2k_local_test_data(&pool, &config.pepper_secret).await;
     Some((pool, config))
 }
 
@@ -136,7 +249,7 @@ async fn test_dev_mode_mock_identity_jit_provisioning() {
         Err(_) => return,
     };
 
-    let state = AdminState::new(db, redis, config);
+    let state = AdminState::new(db.clone(), redis, config.clone());
     let app = routes::create_router(state);
 
     let random_admin_email = format!("jit_admin_{}@ff2k.local", Uuid::new_v4().simple());
@@ -154,6 +267,8 @@ async fn test_dev_mode_mock_identity_jit_provisioning() {
     let body_str = String::from_utf8_lossy(&body_bytes);
     assert!(body_str.contains("Administration Overview"));
     assert!(body_str.contains(&random_admin_email));
+
+    cleanup_test_emails(&db, &[&random_admin_email], &config.pepper_secret).await;
 }
 
 #[tokio::test]
@@ -181,7 +296,7 @@ async fn test_dev_mode_reader_role_forbidden() {
         Err(_) => return,
     };
 
-    let state = AdminState::new(db, redis, config);
+    let state = AdminState::new(db.clone(), redis, config.clone());
     let app = routes::create_router(state);
 
     let req = Request::builder()
@@ -192,6 +307,8 @@ async fn test_dev_mode_reader_role_forbidden() {
 
     let response = app.oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    cleanup_test_emails(&db, &[&reader_email], &config.pepper_secret).await;
 }
 
 #[tokio::test]
@@ -323,6 +440,8 @@ async fn test_user_role_update_ban_and_unban_lifecycle_with_audit_logs() {
     .await
     .unwrap();
     assert!(unban_audit_exists);
+
+    cleanup_test_emails(&db, &[&admin_email, &target_email], &config.pepper_secret).await;
 }
 
 #[tokio::test]
@@ -532,6 +651,23 @@ async fn test_webhook_resolve_report_dismiss_and_quarantine_macros() {
     .unwrap();
     assert!(audit_exists);
 
+    // Verify human-readable target label ("Reported Story") and collapsible ID pill in /audit-logs
+    let app = routes::create_router(state.clone());
+    let audit_page_req = Request::builder()
+        .method("GET")
+        .uri("/audit-logs?action=quarantine_work")
+        .header("x-mock-email", &mod_email)
+        .body(Body::empty())
+        .unwrap();
+    let audit_page_resp = app.oneshot(audit_page_req).await.unwrap();
+    assert_eq!(audit_page_resp.status(), StatusCode::OK);
+    let audit_html_bytes = to_bytes(audit_page_resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let audit_html = String::from_utf8_lossy(&audit_html_bytes);
+    assert!(audit_html.contains("Reported Story"));
+    assert!(audit_html.contains("id-disclosure"));
+
     // 4. Verify append-only immutability on moderation_audit_logs (UPDATE and DELETE must fail)
     let update_err =
         sqlx::query("UPDATE moderation_audit_logs SET reason = 'tampered' WHERE actor_id = $1")
@@ -551,6 +687,13 @@ async fn test_webhook_resolve_report_dismiss_and_quarantine_macros() {
         delete_err.is_err(),
         "moderation_audit_logs must reject DELETE"
     );
+
+    cleanup_test_emails(
+        &db,
+        &[&mod_email, &author_email, &reporter_email],
+        &config.pepper_secret,
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -584,11 +727,12 @@ async fn test_webhook_ban_and_nuke_user_macro() {
     .await
     .unwrap();
 
+    let rep2_email = format!("rep2_{}@ff2k.local", Uuid::new_v4().simple());
     let reporter_id: Uuid = sqlx::query_scalar(
         "INSERT INTO users (username, email, role, date_of_birth, status) VALUES ($1, $2, 'reader', '1995-01-01', 'active') RETURNING id",
     )
     .bind(format!("rep2_{}", &Uuid::new_v4().to_string()[..6]))
-    .bind(format!("rep2_{}@ff2k.local", Uuid::new_v4().simple()))
+    .bind(&rep2_email)
     .fetch_one(&db)
     .await
     .unwrap();
@@ -680,13 +824,193 @@ async fn test_webhook_ban_and_nuke_user_macro() {
     assert_eq!(report_status, "resolved");
 
     let ban_audit_exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM moderation_audit_logs WHERE target_user_id = $1 AND action_type = 'ban_user' AND ticket_reference = 'ZAMMAD-9999')",
+        "SELECT EXISTS(SELECT 1 FROM moderation_audit_logs WHERE target_user_id = $1 AND action_type = 'ban_and_nuke_user' AND ticket_reference = 'ZAMMAD-9999')",
     )
     .bind(spammer_id)
     .fetch_one(&db)
     .await
     .unwrap();
     assert!(ban_audit_exists);
+
+    cleanup_test_emails(
+        &db,
+        &[&mod_email, &spammer_email, &rep2_email],
+        &config.pepper_secret,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn test_ban_only_preserves_stories_vs_ban_and_nuke_and_pagination() {
+    let (db, mut config) = match get_test_context().await {
+        Some(ctx) => ctx,
+        None => return,
+    };
+    config.dev_mode = true;
+
+    let admin_email = format!("admin_banmode_{}@ff2k.local", Uuid::new_v4().simple());
+    config.super_admin_emails.push(admin_email.clone());
+
+    let author_email = format!("author_banmode_{}@ff2k.local", Uuid::new_v4().simple());
+    let author_username = format!("authbm_{}", &Uuid::new_v4().to_string()[..6]);
+    let author_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO users (username, email, role, date_of_birth, status) VALUES ($1, $2, 'author', '1994-04-04', 'active') RETURNING id",
+    )
+    .bind(&author_username)
+    .bind(&author_email)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    // Create a published story owned by this author
+    let work_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, status) VALUES ($1, 'Legit Story', $2, 'Great story', 'general', 'published')",
+    )
+    .bind(work_id)
+    .bind(format!("legit-story-{}", &work_id.simple().to_string()[..8]))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO work_authors (work_id, user_id, is_owner, status) VALUES ($1, $2, TRUE, 'accepted')",
+    )
+    .bind(work_id)
+    .bind(author_id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let redis_cfg = RedisConfig::from_url(&config.redis_url);
+    let redis = match redis_cfg.create_pool(Some(Runtime::Tokio1)) {
+        Ok(r) => r,
+        Err(_) => return,
+    };
+
+    let state = AdminState::new(db.clone(), redis, config.clone());
+
+    // 1. Test pagination controls on GET /users?per_page=10&page=1
+    let app = routes::create_router(state.clone());
+    let page_req = Request::builder()
+        .method("GET")
+        .uri(format!("/users?q={}&per_page=10&page=1", author_username))
+        .header("x-mock-email", &admin_email)
+        .body(Body::empty())
+        .unwrap();
+    let page_resp = app.oneshot(page_req).await.unwrap();
+    assert_eq!(page_resp.status(), StatusCode::OK);
+    let body_bytes = axum::body::to_bytes(page_resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body_html = String::from_utf8_lossy(&body_bytes);
+    assert!(body_html.contains("Ban &amp; Nuke"));
+    assert!(body_html.contains("Showing"));
+    assert!(body_html.contains("per_page=10"));
+
+    // 2. Execute "Ban" (mode=ban) -> account is banned, but published story remains 'published'!
+    let app = routes::create_router(state.clone());
+    let ban_only_req = Request::builder()
+        .method("POST")
+        .uri(format!("/users/{}/ban", author_id))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("x-mock-email", &admin_email)
+        .body(Body::from(format!(
+            "reason=Heated+comment+conduct&mode=ban&q={}&per_page=10&page=1",
+            author_username
+        )))
+        .unwrap();
+    let ban_only_resp = app.oneshot(ban_only_req).await.unwrap();
+    assert_eq!(ban_only_resp.status(), StatusCode::SEE_OTHER);
+    let redirect_loc = ban_only_resp
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(redirect_loc.contains("per_page=10"));
+
+    let user_status: String = sqlx::query_scalar("SELECT status::text FROM users WHERE id = $1")
+        .bind(author_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(user_status, "banned");
+
+    let work_status_after_ban_only: String =
+        sqlx::query_scalar("SELECT status::text FROM works WHERE id = $1")
+            .bind(work_id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        work_status_after_ban_only, "published",
+        "Ban Only must NOT nuke or quarantine the user's published stories"
+    );
+
+    let ban_only_audit: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM moderation_audit_logs WHERE target_user_id = $1 AND action_type = 'ban_user')",
+    )
+    .bind(author_id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(ban_only_audit);
+
+    // 3. Unban user, then execute "Ban & Nuke" (mode=nuke) -> story is quarantined!
+    let app = routes::create_router(state.clone());
+    let unban_req = Request::builder()
+        .method("POST")
+        .uri(format!("/users/{}/unban", author_id))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("x-mock-email", &admin_email)
+        .body(Body::from("reason=Temporary+unban"))
+        .unwrap();
+    let _ = app.oneshot(unban_req).await.unwrap();
+
+    let app = routes::create_router(state);
+    let nuke_req = Request::builder()
+        .method("POST")
+        .uri(format!("/users/{}/ban", author_id))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("x-mock-email", &admin_email)
+        .body(Body::from("reason=Malicious+spam+account&mode=nuke"))
+        .unwrap();
+    let nuke_resp = app.oneshot(nuke_req).await.unwrap();
+    assert_eq!(nuke_resp.status(), StatusCode::SEE_OTHER);
+
+    let work_status_after_nuke: String =
+        sqlx::query_scalar("SELECT status::text FROM works WHERE id = $1")
+            .bind(work_id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        work_status_after_nuke, "held_for_review",
+        "Ban & Nuke must quarantine the user's works"
+    );
+
+    let nuke_audit: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM moderation_audit_logs WHERE target_user_id = $1 AND action_type = 'ban_and_nuke_user')",
+    )
+    .bind(author_id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(nuke_audit);
+
+    cleanup_test_emails(&db, &[&admin_email, &author_email], &config.pepper_secret).await;
+}
+
+#[test]
+fn test_build_page_numbers_pagination_window() {
+    use admin_backend::routes::users::build_page_numbers;
+
+    assert_eq!(build_page_numbers(1, 1), vec![1]);
+    assert_eq!(build_page_numbers(2, 5), vec![1, 2, 3, 4, 5]);
+    assert_eq!(build_page_numbers(1, 10), vec![1, 2, 3, 0, 10]);
+    assert_eq!(build_page_numbers(5, 10), vec![1, 0, 3, 4, 5, 6, 7, 0, 10]);
+    assert_eq!(build_page_numbers(10, 10), vec![1, 0, 8, 9, 10]);
 }
 
 #[tokio::test]
@@ -706,7 +1030,7 @@ async fn test_cannot_modify_own_role() {
         Err(_) => return,
     };
 
-    let state = AdminState::new(db.clone(), redis, config);
+    let state = AdminState::new(db.clone(), redis, config.clone());
     let app = routes::create_router(state);
 
     let req = Request::builder()
@@ -732,6 +1056,8 @@ async fn test_cannot_modify_own_role() {
 
     let response = app.oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    cleanup_test_emails(&db, &[&admin_email], &config.pepper_secret).await;
 }
 
 #[tokio::test]
@@ -753,7 +1079,7 @@ async fn test_cannot_ban_admin_account() {
         Err(_) => return,
     };
 
-    let state = AdminState::new(db.clone(), redis, config);
+    let state = AdminState::new(db.clone(), redis, config.clone());
     let app = routes::create_router(state);
 
     let req = Request::builder()
@@ -779,6 +1105,8 @@ async fn test_cannot_ban_admin_account() {
 
     let response = app.oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    cleanup_test_emails(&db, &[&admin1_email, &admin2_email], &config.pepper_secret).await;
 }
 
 #[tokio::test]
@@ -832,7 +1160,7 @@ async fn test_csrf_cross_site_rejected() {
         Err(_) => return,
     };
 
-    let state = AdminState::new(db, redis, config);
+    let state = AdminState::new(db.clone(), redis, config.clone());
     let app = routes::create_router(state);
 
     let req = Request::builder()
@@ -846,6 +1174,8 @@ async fn test_csrf_cross_site_rejected() {
 
     let response = app.oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    cleanup_test_emails(&db, &[&admin_email], &config.pepper_secret).await;
 }
 
 #[tokio::test]
@@ -865,7 +1195,7 @@ async fn test_cannot_modify_or_ban_anonymous_system_user() {
         Err(_) => return,
     };
 
-    let state = AdminState::new(db, redis, config);
+    let state = AdminState::new(db.clone(), redis, config.clone());
 
     let app = routes::create_router(state.clone());
     let req = Request::builder()
@@ -890,6 +1220,8 @@ async fn test_cannot_modify_or_ban_anonymous_system_user() {
 
     let response = app.oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    cleanup_test_emails(&db, &[&admin_email], &config.pepper_secret).await;
 }
 
 #[tokio::test]
@@ -909,7 +1241,7 @@ async fn test_not_found_on_non_existent_user_and_audit_logs_page() {
         Err(_) => return,
     };
 
-    let state = AdminState::new(db, redis, config);
+    let state = AdminState::new(db.clone(), redis, config.clone());
 
     // Audit logs page renders 200 OK
     let app = routes::create_router(state.clone());
@@ -936,4 +1268,6 @@ async fn test_not_found_on_non_existent_user_and_audit_logs_page() {
 
     let response = app.oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    cleanup_test_emails(&db, &[&admin_email], &config.pepper_secret).await;
 }

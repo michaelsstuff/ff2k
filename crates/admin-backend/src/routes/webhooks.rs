@@ -32,6 +32,7 @@ pub struct BanUserWebhookPayload {
     pub agent_email: String,
     pub reason: String,
     pub ticket_reference: Option<String>,
+    pub nuke_content: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -298,10 +299,11 @@ pub async fn resolve_report_webhook_handler(
     }
 }
 
-/// Handles `POST /api/admin/webhooks/ban-user` (**Ban & Nuke User** macro).
+/// Handles `POST /api/admin/webhooks/ban-user` (**Ban User** / **Ban & Nuke User** macro).
 /// Atomically suspends the offending user account, computes their peppered identity hash,
-/// soft-deletes/quarantines their content, resolves all associated open reports, and records
-/// an immutable `ban_user` audit log entry.
+/// optionally soft-deletes/quarantines their content when `nuke_content` is `true` (default),
+/// resolves associated open reports, and records an immutable `ban_user` or `ban_and_nuke_user`
+/// audit log entry.
 pub async fn ban_user_webhook_handler(
     State(state): State<AdminState>,
     headers: HeaderMap,
@@ -388,16 +390,30 @@ pub async fn ban_user_webhook_handler(
         );
     }
 
-    match moderation_service::ban_and_nuke_user_tx(
-        state.db(),
-        actor.id,
-        payload.target_user_id,
-        reason,
-        payload.ticket_reference.as_deref(),
-        &state.config().pepper_secret,
-    )
-    .await
-    {
+    let nuke_content = payload.nuke_content.unwrap_or(true);
+    let ban_result = if nuke_content {
+        moderation_service::ban_and_nuke_user_tx(
+            state.db(),
+            actor.id,
+            payload.target_user_id,
+            reason,
+            payload.ticket_reference.as_deref(),
+            &state.config().pepper_secret,
+        )
+        .await
+    } else {
+        moderation_service::ban_user_tx(
+            state.db(),
+            actor.id,
+            payload.target_user_id,
+            reason,
+            payload.ticket_reference.as_deref(),
+            &state.config().pepper_secret,
+        )
+        .await
+    };
+
+    match ban_result {
         Ok(Some(audit_log)) => (
             StatusCode::OK,
             Json(WebhookActionResponse {
@@ -414,7 +430,7 @@ pub async fn ban_user_webhook_handler(
             format!("Target user '{}' not found", payload.target_user_id),
         ),
         Err(e) => {
-            tracing::error!("Database error in ban_and_nuke_user_tx: {:?}", e);
+            tracing::error!("Database error in ban webhook handler: {:?}", e);
             json_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "DATABASE_ERROR",

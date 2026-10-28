@@ -32,6 +32,7 @@ pub async fn dashboard_handler(
             target_user_id: entry.target_user_id,
             target_username: entry.target_username,
             target_entity_id: entry.target_entity_id,
+            target_entity_label: entry.target_entity_label,
             action_type: entry.action_type.as_str().to_string(),
             action_label: entry.action_type.display_label().to_string(),
             reason: entry.reason,

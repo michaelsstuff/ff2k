@@ -74,26 +74,27 @@
         <tbody>
             {% for log in recent_audit_logs %}
             <tr>
-                <td style="color: var(--text-muted); font-size: 0.85rem; font-family: monospace;">
+                <td style="color: var(--text-muted); font-size: 0.85rem; font-family: monospace; white-space: nowrap;">
                     {{ log.created_at }}
                 </td>
-                <td>
-                    <span style="font-weight: 600;">{{ log.actor_username }}</span>
-                    <div style="font-size: 0.75rem; color: var(--text-muted);">{{ log.actor_email }}</div>
+                <td style="max-width: 240px;">
+                    <div style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ log.actor_username }}">{{ log.actor_username }}</div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ log.actor_email }}">{{ log.actor_email }}</div>
                 </td>
-                <td>
-                    <span style="display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600; text-transform: uppercase;
-                        {% if log.action_type == "ban_user" %}background: var(--danger-bg); color: var(--danger);
+                <td style="white-space: nowrap;">
+                    <span style="display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; white-space: nowrap;
+                        {% if log.action_type == "ban_and_nuke_user" || log.action_type == "ban_user" %}background: var(--danger-bg); color: var(--danger);
                         {% else if log.action_type == "quarantine_work" %}background: var(--warning-bg); color: var(--warning);
                         {% else if log.action_type == "unban_user" %}background: var(--success-bg); color: var(--success);
+                        {% else if log.action_type == "role_change" %}background: rgba(99, 102, 241, 0.15); color: #818cf8;
                         {% else %}background: var(--surface-hover); color: var(--text-muted);{% endif %}">
                         {{ log.action_label }}
                     </span>
                 </td>
-                <td style="max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                <td style="max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ log.reason }}">
                     {{ log.reason }}
                 </td>
-                <td style="font-family: monospace; font-size: 0.8rem;">
+                <td style="font-family: monospace; font-size: 0.8rem; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis;">
                     {% if let Some(ticket) = log.ticket_reference %}
                     {{ ticket }}
                     {% else %}

@@ -526,8 +526,8 @@
                             <strong style="color: var(--text-color);">{{ rep.category_label }}</strong>
                             <span style="color: var(--text-muted); font-size: 0.8rem;">&bull; {{ rep.created_at }}</span>
                         </div>
-                        <div style="font-size: 0.8rem; color: var(--text-muted); font-family: monospace; margin-bottom: 0.35rem;">
-                            Target ID: {{ rep.target_entity_id }} &bull; Helpdesk Ref: {{ rep.external_ticket_id }}
+                        <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.35rem;">
+                            Target: <strong style="color: var(--text-color);" title="Target ID: {{ rep.target_entity_id }}">{{ rep.target_label }}</strong> &bull; Helpdesk Ref: <code style="font-family: monospace;">{{ rep.external_ticket_id }}</code>
                         </div>
                         {% if !rep.details.is_empty() %}
                         <div style="font-size: 0.9rem; color: var(--text-color);">

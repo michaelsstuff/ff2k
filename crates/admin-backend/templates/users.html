@@ -3,16 +3,23 @@
 {% block title %}User Management - FF2K Admin{% endblock %}
 
 {% block content %}
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;">
     <div>
         <h1 style="margin: 0 0 0.5rem 0; font-size: 1.8rem;">User &amp; Staff Management</h1>
-        <p style="color: var(--text-muted); margin: 0;">Manage staff roles, execute emergency bans, and override/revert suspensions.</p>
+        <p style="color: var(--text-muted); margin: 0;">Manage staff roles, execute account bans or full content nukes, and override/revert suspensions.</p>
     </div>
-    <form method="GET" action="/users" style="display: flex; gap: 0.5rem;">
+    <form method="GET" action="/users" style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
         <input type="text" name="q" value="{{ search_query }}" placeholder="Search username or email..." aria-label="Search username or email" style="width: 240px;">
-        <button type="submit" class="btn btn-secondary">Search</button>
+        <label for="per-page-select" style="color: var(--text-muted); font-size: 0.85rem; margin-left: 0.25rem;">Per page:</label>
+        <select id="per-page-select" name="per_page" aria-label="Items per page" style="padding: 0.55rem 0.65rem; font-size: 0.9rem;">
+            <option value="10" {% if per_page == 10 %}selected{% endif %}>10</option>
+            <option value="25" {% if per_page == 25 %}selected{% endif %}>25</option>
+            <option value="50" {% if per_page == 50 %}selected{% endif %}>50</option>
+            <option value="100" {% if per_page == 100 %}selected{% endif %}>100</option>
+        </select>
+        <button type="submit" class="btn btn-secondary">Apply</button>
         {% if !search_query.is_empty() %}
-        <a href="/users" class="btn btn-secondary" title="Clear search">Clear</a>
+        <a href="/users?per_page={{ per_page }}" class="btn btn-secondary" title="Clear search">Clear</a>
         {% endif %}
     </form>
 </div>
@@ -23,6 +30,27 @@
         No users found matching your query.
     </p>
     {% else %}
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+        <div style="color: var(--text-muted); font-size: 0.85rem;">
+            Showing <strong style="color: var(--text-color);">{{ start_item }}–{{ end_item }}</strong> of <strong style="color: var(--text-color);">{{ total_users }}</strong> users (Page {{ page }} of {{ total_pages }})
+        </div>
+        <div style="display: flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: var(--text-muted);">
+            <span>Show:</span>
+            <a href="/users?{% if !search_query.is_empty() %}q={{ encoded_search_query }}&{% endif %}per_page=10&page=1"
+               class="btn btn-secondary btn-sm {% if per_page == 10 %}btn-primary{% endif %}"
+               style="padding: 0.2rem 0.5rem; font-size: 0.78rem;">10</a>
+            <a href="/users?{% if !search_query.is_empty() %}q={{ encoded_search_query }}&{% endif %}per_page=25&page=1"
+               class="btn btn-secondary btn-sm {% if per_page == 25 %}btn-primary{% endif %}"
+               style="padding: 0.2rem 0.5rem; font-size: 0.78rem;">25</a>
+            <a href="/users?{% if !search_query.is_empty() %}q={{ encoded_search_query }}&{% endif %}per_page=50&page=1"
+               class="btn btn-secondary btn-sm {% if per_page == 50 %}btn-primary{% endif %}"
+               style="padding: 0.2rem 0.5rem; font-size: 0.78rem;">50</a>
+            <a href="/users?{% if !search_query.is_empty() %}q={{ encoded_search_query }}&{% endif %}per_page=100&page=1"
+               class="btn btn-secondary btn-sm {% if per_page == 100 %}btn-primary{% endif %}"
+               style="padding: 0.2rem 0.5rem; font-size: 0.78rem;">100</a>
+        </div>
+    </div>
+
     <table>
         <thead>
             <tr>
@@ -37,16 +65,22 @@
         <tbody>
             {% for u in users %}
             <tr>
-                <td>
-                    <div style="font-weight: 600;">{{ u.username }}</div>
-                    <div style="font-size: 0.8rem; color: var(--text-muted);">{{ u.email }}</div>
-                    <div style="font-size: 0.7rem; color: var(--text-muted); font-family: monospace;">{{ u.id }}</div>
+                <td style="max-width: 260px;">
+                    <div style="display: flex; align-items: center; gap: 0.4rem;">
+                        <span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ u.username }}">{{ u.username }}</span>
+                        <details class="id-disclosure">
+                            <summary title="User ID: {{ u.id }} (click to expand)">ID</summary>
+                            <code class="id-value">{{ u.id }}</code>
+                        </details>
+                    </div>
+                    <div style="font-size: 0.8rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ u.email }}">{{ u.email }}</div>
                 </td>
-                <td>
+                <td style="white-space: nowrap;">
                     {% if current_is_super_admin && !u.is_self %}
-                    <form method="POST" action="/users/{{ u.id }}/role" style="display: flex; gap: 0.3rem; align-items: center;">
+                    <form method="POST" action="/users/{{ u.id }}/role" style="display: flex; gap: 0.3rem; align-items: center; flex-wrap: nowrap;">
                         <input type="hidden" name="q" value="{{ search_query }}">
                         <input type="hidden" name="page" value="{{ page }}">
+                        <input type="hidden" name="per_page" value="{{ per_page }}">
                         <select name="role" aria-label="Update role for {{ u.username }}" style="padding: 0.25rem 0.5rem; font-size: 0.8rem;">
                             <option value="reader" {% if u.role == "reader" %}selected{% endif %}>Reader</option>
                             <option value="author" {% if u.role == "author" %}selected{% endif %}>Author</option>
@@ -61,37 +95,40 @@
                     </span>
                     {% endif %}
                 </td>
-                <td>
-                    <span style="display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600; text-transform: uppercase;
+                <td style="white-space: nowrap;">
+                    <span style="display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.78rem; font-weight: 600; text-transform: uppercase; white-space: nowrap;
                         {% if u.status == "active" %}background: var(--success-bg); color: var(--success);
                         {% else if u.status == "banned" %}background: var(--danger-bg); color: var(--danger);
                         {% else %}background: var(--warning-bg); color: var(--warning);{% endif %}">
                         {{ u.status }}
                     </span>
                 </td>
-                <td>
+                <td style="white-space: nowrap;">
                     {% if u.is_age_verified %}
                     <span style="color: var(--success); font-size: 0.85rem;">✅ Verified ({{ u.country_code }})</span>
                     {% else %}
                     <span style="color: var(--text-muted); font-size: 0.85rem;">Unverified</span>
                     {% endif %}
                 </td>
-                <td style="color: var(--text-muted); font-size: 0.85rem;">
+                <td style="color: var(--text-muted); font-size: 0.85rem; white-space: nowrap;">
                     {{ u.created_at }}
                 </td>
-                <td>
+                <td style="white-space: nowrap;">
                     {% if u.can_ban %}
-                    <form method="POST" action="/users/{{ u.id }}/ban" onsubmit="return confirm('Are you sure you want to ban and nuke this user?');" style="display: flex; gap: 0.3rem;">
+                    <form method="POST" action="/users/{{ u.id }}/ban" style="display: flex; gap: 0.35rem; align-items: center; flex-wrap: nowrap;">
                         <input type="hidden" name="q" value="{{ search_query }}">
                         <input type="hidden" name="page" value="{{ page }}">
-                        <input type="text" name="reason" placeholder="Ban reason..." aria-label="Ban reason for {{ u.username }}" required style="padding: 0.25rem 0.5rem; font-size: 0.8rem; width: 130px;">
-                        <button type="submit" class="btn btn-danger btn-sm">Ban</button>
+                        <input type="hidden" name="per_page" value="{{ per_page }}">
+                        <input type="text" name="reason" placeholder="Ban reason..." aria-label="Ban reason for {{ u.username }}" required style="padding: 0.25rem 0.5rem; font-size: 0.8rem; width: 135px;">
+                        <button type="submit" name="mode" value="ban" class="btn btn-warning btn-sm" title="Ban account only (preserve published stories and comments)">Ban</button>
+                        <button type="submit" name="mode" value="nuke" class="btn btn-danger btn-sm" title="Ban account AND quarantine/delete all published stories and comments">Ban &amp; Nuke</button>
                     </form>
                     {% else if u.can_unban %}
-                    <form method="POST" action="/users/{{ u.id }}/unban" onsubmit="return confirm('Revert this user ban and clear their identity hash?');" style="display: flex; gap: 0.3rem;">
+                    <form method="POST" action="/users/{{ u.id }}/unban" style="display: flex; gap: 0.3rem; align-items: center; flex-wrap: nowrap;">
                         <input type="hidden" name="q" value="{{ search_query }}">
                         <input type="hidden" name="page" value="{{ page }}">
-                        <input type="text" name="reason" placeholder="Unban justification..." aria-label="Unban justification for {{ u.username }}" required style="padding: 0.25rem 0.5rem; font-size: 0.8rem; width: 130px;">
+                        <input type="hidden" name="per_page" value="{{ per_page }}">
+                        <input type="text" name="reason" placeholder="Unban justification..." aria-label="Unban justification for {{ u.username }}" required style="padding: 0.25rem 0.5rem; font-size: 0.8rem; width: 135px;">
                         <button type="submit" class="btn btn-primary btn-sm">Revert Ban</button>
                     </form>
                     {% else if u.status == "banned" %}
@@ -107,23 +144,33 @@
         </tbody>
     </table>
 
-    {% if has_prev_page || has_next_page %}
-    <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 1.5rem; border-top: 1px solid var(--border-color); margin-top: 1rem;">
-        <div>
-            {% if has_prev_page %}
-            <a href="/users?{% if !search_query.is_empty() %}q={{ search_query }}&{% endif %}page={{ page - 1 }}" class="btn btn-secondary btn-sm">&larr; Previous Page</a>
-            {% endif %}
-        </div>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 1.5rem; border-top: 1px solid var(--border-color); margin-top: 1rem; flex-wrap: wrap; gap: 1rem;">
         <div style="color: var(--text-muted); font-size: 0.85rem;">
-            Page {{ page }}
+            Showing {{ start_item }}–{{ end_item }} of {{ total_users }} users &bull; Page {{ page }} of {{ total_pages }}
         </div>
-        <div>
-            {% if has_next_page %}
-            <a href="/users?{% if !search_query.is_empty() %}q={{ search_query }}&{% endif %}page={{ page + 1 }}" class="btn btn-secondary btn-sm">Next Page &rarr;</a>
+
+        <nav aria-label="User list pagination" style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
+            {% if has_prev_page %}
+            <a href="/users?{% if !search_query.is_empty() %}q={{ encoded_search_query }}&{% endif %}per_page={{ per_page }}&page=1" class="btn btn-secondary btn-sm" title="First page">&laquo; First</a>
+            <a href="/users?{% if !search_query.is_empty() %}q={{ encoded_search_query }}&{% endif %}per_page={{ per_page }}&page={{ page - 1 }}" class="btn btn-secondary btn-sm" title="Previous page">&lsaquo; Prev</a>
             {% endif %}
-        </div>
+
+            {% for p in page_numbers %}
+            {% if p.is_ellipsis %}
+            <span style="color: var(--text-muted); padding: 0 0.35rem; font-size: 0.85rem;">&hellip;</span>
+            {% else if p.is_current %}
+            <span class="btn btn-primary btn-sm" aria-current="page" style="cursor: default;">{{ p.number }}</span>
+            {% else %}
+            <a href="/users?{% if !search_query.is_empty() %}q={{ encoded_search_query }}&{% endif %}per_page={{ per_page }}&page={{ p.number }}" class="btn btn-secondary btn-sm">{{ p.number }}</a>
+            {% endif %}
+            {% endfor %}
+
+            {% if has_next_page %}
+            <a href="/users?{% if !search_query.is_empty() %}q={{ encoded_search_query }}&{% endif %}per_page={{ per_page }}&page={{ page + 1 }}" class="btn btn-secondary btn-sm" title="Next page">Next &rsaquo;</a>
+            <a href="/users?{% if !search_query.is_empty() %}q={{ encoded_search_query }}&{% endif %}per_page={{ per_page }}&page={{ total_pages }}" class="btn btn-secondary btn-sm" title="Last page">Last &raquo;</a>
+            {% endif %}
+        </nav>
     </div>
-    {% endif %}
     {% endif %}
 </div>
 {% endblock %}

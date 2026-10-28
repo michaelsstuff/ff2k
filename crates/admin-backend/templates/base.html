@@ -155,7 +155,7 @@
 
         .content {
             padding: 2rem;
-            max-width: 1200px;
+            max-width: 1440px;
             width: 100%;
             margin: 0 auto;
         }
@@ -165,6 +165,7 @@
             border: 1px solid var(--border-color);
             border-radius: 10px;
             padding: 1.5rem;
+            overflow-x: auto;
         }
 
         .grid {
@@ -215,17 +216,18 @@
 
         th {
             text-align: left;
-            padding: 0.75rem 1rem;
+            padding: 0.75rem 0.85rem;
             border-bottom: 1px solid var(--border-color);
             color: var(--text-muted);
             font-weight: 600;
-            font-size: 0.85rem;
+            font-size: 0.82rem;
             text-transform: uppercase;
             letter-spacing: 0.05em;
+            white-space: nowrap;
         }
 
         td {
-            padding: 1rem;
+            padding: 0.85rem;
             border-bottom: 1px solid var(--border-color);
             vertical-align: middle;
         }
@@ -245,6 +247,7 @@
             border: none;
             cursor: pointer;
             text-decoration: none;
+            white-space: nowrap;
             transition: all 0.15s ease;
         }
 
@@ -269,6 +272,47 @@
         input:focus, select:focus, textarea:focus {
             outline: none;
             border-color: var(--primary);
+        }
+
+        details.id-disclosure {
+            display: inline-block;
+            vertical-align: middle;
+        }
+
+        details.id-disclosure summary {
+            list-style: none;
+            display: inline-block;
+            font-size: 0.68rem;
+            font-family: monospace;
+            color: var(--text-muted);
+            background: var(--surface-hover);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            padding: 0.05rem 0.35rem;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        details.id-disclosure summary::-webkit-details-marker {
+            display: none;
+        }
+
+        details.id-disclosure summary:hover {
+            color: var(--text-color);
+            border-color: var(--primary);
+        }
+
+        details.id-disclosure .id-value {
+            display: block;
+            margin-top: 0.25rem;
+            font-size: 0.72rem;
+            font-family: monospace;
+            color: var(--text-muted);
+            background: #0b0f19;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            padding: 0.15rem 0.4rem;
+            user-select: all;
         }
     </style>
 </head>
