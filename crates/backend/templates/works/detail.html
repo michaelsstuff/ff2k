@@ -238,14 +238,6 @@
             <div style="color: var(--text-muted); font-size: 0.85rem; display: flex; gap: 0.75rem; align-items: center;">
                 <span>{{ ch.word_count }} words</span>
                 <span>⏱️ {{ ch.reading_time_formatted }}</span>
-                {% if is_logged_in %}
-                <button type="button"
-                        onclick="window.dispatchEvent(new CustomEvent('open-report', { detail: { selection: 'chapter:{{ ch.id }}', label: 'Chapter {{ ch.sequence_number }}', url: '/works/{{ work.slug }}/chapters/{{ ch.sequence_number }}' } }))"
-                        style="background: none; border: 1px solid var(--border-color); border-radius: 4px; color: var(--text-muted); font-size: 0.75rem; padding: 0.15rem 0.45rem; cursor: pointer;"
-                        title="Report Chapter {{ ch.sequence_number }}">
-                    🚩 Report
-                </button>
-                {% endif %}
             </div>
         </div>
         {% endfor %}
@@ -372,15 +364,10 @@
                  }
                  return true;
              }
-         }"
-         @open-report.window="
-             showReport = true;
-             applyScope($event.detail.selection, $event.detail.url);
-             $nextTick(() => $el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
-         ">
+         }">
         <div style="text-align: right;">
             <button type="button"
-                    @click="showReport = !showReport; if (showReport) applyScope('work:{{ work.id }}', '/works/{{ work.slug }}')"
+                    @click="showReport = !showReport"
                     style="background: none; border: none; color: var(--text-muted); font-size: 0.85rem; cursor: pointer; text-decoration: underline;">
                 🚩 Report this Work
             </button>
