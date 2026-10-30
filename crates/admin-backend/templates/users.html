@@ -57,6 +57,7 @@
                 <th>User</th>
                 <th>Role</th>
                 <th>Status</th>
+                <th>Reporter Trust</th>
                 <th>Age Verified</th>
                 <th>Joined</th>
                 <th>Actions</th>
@@ -102,6 +103,22 @@
                         {% else %}background: var(--warning-bg); color: var(--warning);{% endif %}">
                         {{ u.status }}
                     </span>
+                </td>
+                <td style="white-space: nowrap;">
+                    <div style="display: flex; align-items: center; gap: 0.35rem;">
+                        <span title="Staff-only Reporter Trust Score: {{ u.reporter_trust_score }}/100 | False-Claim Rate: {{ u.false_claim_rate_formatted }}"
+                              style="display: inline-block; padding: 0.15rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase;
+                                {% if u.reporter_risk_level == "abuse_suspect" %}background: var(--danger-bg); color: var(--danger);
+                                {% else if u.reporter_risk_level == "watchlist" %}background: var(--warning-bg); color: var(--warning);
+                                {% else if u.reporter_risk_level == "trusted" %}background: var(--success-bg); color: var(--success);
+                                {% else %}background: var(--surface-hover); color: var(--text-muted);{% endif %}">
+                            {{ u.reporter_trust_score }}/100 &bull; {{ u.reporter_risk_label }}
+                        </span>
+                    </div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.15rem;"
+                         title="Total Reports: {{ u.total_reports }} | Resolved (Valid): {{ u.resolved_reports }} | Dismissed (False Claim): {{ u.dismissed_reports }} | Open: {{ u.open_reports }}">
+                        #{{ u.total_reports }} filed ({{ u.resolved_reports }}&check; / {{ u.dismissed_reports }}&cross; / {{ u.open_reports }}&#9203;)
+                    </div>
                 </td>
                 <td style="white-space: nowrap;">
                     {% if u.is_age_verified %}

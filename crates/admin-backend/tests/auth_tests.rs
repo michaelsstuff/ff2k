@@ -1271,3 +1271,68 @@ async fn test_not_found_on_non_existent_user_and_audit_logs_page() {
 
     cleanup_test_emails(&db, &[&admin_email], &config.pepper_secret).await;
 }
+
+#[tokio::test]
+async fn test_users_page_displays_hidden_reporter_trust_and_abuse_score() {
+    let (db, mut config) = match get_test_context().await {
+        Some(ctx) => ctx,
+        None => return,
+    };
+    config.dev_mode = true;
+
+    let admin_email = format!("admin_rep_trust_{}@ff2k.local", Uuid::new_v4().simple());
+    config.super_admin_emails.push(admin_email.clone());
+
+    let abuser_email = format!("abuser_rep_{}@ff2k.local", Uuid::new_v4().simple());
+    let abuser_username = format!("abuser_{}", &Uuid::new_v4().to_string()[..6]);
+    let abuser_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO users (username, email, role, date_of_birth, status) VALUES ($1, $2, 'reader', '1995-01-01', 'active') RETURNING id",
+    )
+    .bind(&abuser_username)
+    .bind(&abuser_email)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    // Seed 6 dismissed reports for the abuser
+    for _ in 0..6 {
+        sqlx::query(
+            "INSERT INTO user_reports (reporter_id, target_type, target_entity_id, category, content_snapshot, status) VALUES ($1, 'work', $2, 'spam', 'False report', 'dismissed')",
+        )
+        .bind(abuser_id)
+        .bind(Uuid::new_v4())
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    let redis_cfg = RedisConfig::from_url(&config.redis_url);
+    let redis = match redis_cfg.create_pool(Some(Runtime::Tokio1)) {
+        Ok(r) => r,
+        Err(_) => return,
+    };
+
+    let state = AdminState::new(db.clone(), redis, config.clone());
+    let app = routes::create_router(state);
+
+    let req = Request::builder()
+        .method("GET")
+        .uri(format!("/users?q={}", abuser_username))
+        .header("x-mock-email", &admin_email)
+        .body(Body::empty())
+        .unwrap();
+
+    let response = app.oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body_bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let html = String::from_utf8(body_bytes.to_vec()).unwrap();
+
+    assert!(html.contains("Reporter Trust"));
+    assert!(html.contains("Abuse Suspect"));
+    assert!(html.contains("#6 filed"));
+
+    cleanup_test_emails(&db, &[&admin_email, &abuser_email], &config.pepper_secret).await;
+}

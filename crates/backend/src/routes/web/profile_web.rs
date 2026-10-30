@@ -29,6 +29,10 @@ pub struct SubmitReportWebForm {
     pub target_entity_id: Uuid,
     pub category: String,
     pub details: Option<String>,
+    pub plagiarism_source_work_id: Option<String>,
+    pub plagiarism_source_url: Option<String>,
+    #[serde(rename = "cf-turnstile-response")]
+    pub cf_turnstile_response: Option<String>,
 }
 
 pub struct UserReportViewItem {
@@ -37,6 +41,8 @@ pub struct UserReportViewItem {
     pub target_type: String,
     pub target_entity_id: Uuid,
     pub target_label: String,
+    pub target_url: String,
+    pub plagiarism_source_url: String,
     pub category_label: String,
     pub details: String,
     pub status: String,
@@ -180,11 +186,19 @@ fn fetch_report_view_items(reports: Vec<shared::models::UserReport>) -> Vec<User
         .into_iter()
         .map(|r| {
             let target_label = extract_snapshot_target_label(&r.content_snapshot, r.target_type);
+            let target_url = r
+                .content_snapshot
+                .lines()
+                .find_map(|l| l.strip_prefix("Reported URL: "))
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
             UserReportViewItem {
                 id: r.id,
                 target_type: r.target_type.as_str().to_string(),
                 target_entity_id: r.target_entity_id,
                 target_label,
+                target_url,
+                plagiarism_source_url: r.plagiarism_source_url.unwrap_or_default(),
                 category_label: r.category.display_label().to_string(),
                 details: r.details.unwrap_or_default(),
                 status: r.status.as_str().to_string(),
@@ -601,6 +615,18 @@ pub async fn submit_report_web(
         }
     };
 
+    let plagiarism_source_work_id = form
+        .plagiarism_source_work_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| Uuid::parse_str(s).ok());
+
+    let plagiarism_source_url = form
+        .plagiarism_source_url
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
     match report_service::create_user_report(
         &state,
         user,
@@ -609,6 +635,9 @@ pub async fn submit_report_web(
             target_entity_id: form.target_entity_id,
             category,
             details: form.details,
+            plagiarism_source_work_id,
+            plagiarism_source_url,
+            cf_turnstile_response: form.cf_turnstile_response,
         },
     )
     .await

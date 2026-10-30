@@ -446,6 +446,10 @@ mod tests {
             hibp_timeout_ms: 1000,
             helpdesk_api_url: None,
             helpdesk_api_token: None,
+            turnstile_site_key: None,
+            turnstile_secret_key: None,
+            turnstile_verify_url: "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+                .to_string(),
         };
 
         let db = sqlx::postgres::PgPoolOptions::new()

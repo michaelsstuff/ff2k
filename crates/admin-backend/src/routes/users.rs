@@ -8,7 +8,7 @@ use axum::{
 };
 use serde::Deserialize;
 use shared::{
-    models::{UserRole, UserStatus},
+    models::{ReporterHistorySummary, UserRole, UserStatus},
     services::moderation_service,
 };
 use uuid::Uuid;
@@ -67,6 +67,14 @@ pub struct UserViewItem {
     pub is_self: bool,
     pub can_ban: bool,
     pub can_unban: bool,
+    pub total_reports: i64,
+    pub resolved_reports: i64,
+    pub dismissed_reports: i64,
+    pub open_reports: i64,
+    pub reporter_trust_score: u8,
+    pub reporter_risk_level: String,
+    pub reporter_risk_label: String,
+    pub false_claim_rate_formatted: String,
 }
 
 #[derive(Template)]
@@ -184,6 +192,10 @@ pub async fn list_users_handler(
     let current_user_id = admin_user.user.id;
     let is_super_admin = admin_user.is_super_admin;
 
+    let user_ids: Vec<Uuid> = users_db.iter().map(|u| u.id).collect();
+    let reporter_summaries =
+        moderation_service::get_reporter_summaries_for_users(state.db(), &user_ids).await?;
+
     let users = users_db
         .into_iter()
         .map(|u| {
@@ -200,6 +212,10 @@ pub async fn list_users_handler(
                 && (u.status == UserStatus::Banned || u.status == UserStatus::Suspended)
                 && is_super_admin;
 
+            let rep = reporter_summaries.get(&u.id).cloned().unwrap_or_else(|| {
+                ReporterHistorySummary::compute(u.id, u.username.clone(), 0, 0, 0, 0, 0, 0)
+            });
+
             UserViewItem {
                 id: u.id,
                 username: u.username,
@@ -212,6 +228,14 @@ pub async fn list_users_handler(
                 is_self,
                 can_ban,
                 can_unban,
+                total_reports: rep.total_reports,
+                resolved_reports: rep.resolved_reports,
+                dismissed_reports: rep.dismissed_reports,
+                open_reports: rep.open_reports,
+                reporter_trust_score: rep.trust_score,
+                reporter_risk_level: rep.risk_level.as_str().to_string(),
+                reporter_risk_label: rep.risk_level.display_label().to_string(),
+                false_claim_rate_formatted: format!("{:.1}%", rep.false_claim_rate_percent),
             }
         })
         .collect();

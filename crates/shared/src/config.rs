@@ -24,6 +24,12 @@ pub struct AppConfig {
     pub helpdesk_api_url: Option<String>,
     #[serde(default)]
     pub helpdesk_api_token: Option<String>,
+    #[serde(default)]
+    pub turnstile_site_key: Option<String>,
+    #[serde(default)]
+    pub turnstile_secret_key: Option<String>,
+    #[serde(default)]
+    pub turnstile_verify_url: String,
 }
 
 impl AppConfig {
@@ -81,6 +87,20 @@ impl AppConfig {
                 .ok()
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty()),
+            turnstile_site_key: env::var("TURNSTILE_SITE_KEY")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            turnstile_secret_key: env::var("TURNSTILE_SECRET_KEY")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            turnstile_verify_url: env::var("TURNSTILE_VERIFY_URL")
+                .unwrap_or_else(|_| {
+                    "https://challenges.cloudflare.com/turnstile/v0/siteverify".to_string()
+                })
+                .trim_end_matches('/')
+                .to_string(),
         })
     }
 }

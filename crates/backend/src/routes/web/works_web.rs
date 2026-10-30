@@ -65,6 +65,7 @@ pub struct WorkDetailTemplate {
     pub pdf_available: bool,
     pub is_generating: bool,
     pub export_message: Option<String>,
+    pub turnstile_site_key: Option<String>,
 }
 
 #[derive(Template)]
@@ -87,6 +88,7 @@ pub struct ExportStatusQuery {
 }
 
 pub struct ChapterItem {
+    pub id: Uuid,
     pub sequence_number: i32,
     pub title: String,
     pub word_count: i32,
@@ -108,10 +110,12 @@ pub struct ChapterReadTemplate {
     pub total_chapters: i32,
     pub likes_count: i32,
     pub chapter: ChapterReadItem,
+    pub chapters: Vec<ChapterItem>,
     pub reading_progress_enabled: bool,
     pub chapter_reading_time: String,
     pub initial_progress_percent: f64,
     pub engagement_token: String,
+    pub turnstile_site_key: Option<String>,
 }
 
 impl ChapterReadTemplate {
@@ -246,6 +250,7 @@ pub async fn get_work_web(
                 format_reading_time(calculate_reading_time_minutes(c.word_count, wpm));
             let is_completed = completed_sequences.contains(&c.sequence_number);
             ChapterItem {
+                id: c.id,
                 sequence_number: c.sequence_number,
                 title: c.title,
                 word_count: c.word_count,
@@ -313,6 +318,7 @@ pub async fn get_work_web(
         pdf_available,
         is_generating,
         export_message,
+        turnstile_site_key: state.config().turnstile_site_key.clone(),
     };
 
     template.into_response()
@@ -680,6 +686,24 @@ pub async fn read_chapter_web(
     let chapter_reading_time =
         format_reading_time(calculate_reading_time_minutes(chapter.word_count, wpm));
 
+    let all_chapters = work_service::fetch_published_chapters(&state, work.id)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| {
+            let reading_time =
+                format_reading_time(calculate_reading_time_minutes(c.word_count, wpm));
+            ChapterItem {
+                id: c.id,
+                sequence_number: c.sequence_number,
+                title: c.title,
+                word_count: c.word_count,
+                reading_time_formatted: reading_time,
+                is_completed: false,
+            }
+        })
+        .collect();
+
     let template = ChapterReadTemplate {
         current_username,
         current_user_role,
@@ -699,10 +723,12 @@ pub async fn read_chapter_web(
             authors_note_before: chapter.authors_note_before.unwrap_or_default(),
             authors_note_after: chapter.authors_note_after.unwrap_or_default(),
         },
+        chapters: all_chapters,
         reading_progress_enabled,
         chapter_reading_time,
         initial_progress_percent,
         engagement_token,
+        turnstile_site_key: state.config().turnstile_site_key.clone(),
     };
 
     template.into_response()

@@ -397,3 +397,131 @@ async fn test_worker_helpdesk_ticket_creation_populates_external_ticket_id() {
         .execute(&pool)
         .await;
 }
+
+#[tokio::test]
+async fn test_worker_helpdesk_plagiarism_analysis_and_reporter_abuse_summary() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let pool = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+
+    let reporter_id = Uuid::new_v4();
+    let original_work_id = Uuid::new_v4();
+    let copied_work_id = Uuid::new_v4();
+
+    sqlx::query(
+        "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code) VALUES ($1, $2, $3, 'reader'::user_role, '1994-04-04', true, 'US')",
+    )
+    .bind(reporter_id)
+    .bind(format!("plag_rep_{}", &reporter_id.simple().to_string()[..8]))
+    .bind(format!("plag_rep_{}@example.com", &reporter_id.simple().to_string()[..8]))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, language, status) VALUES ($1, 'Original Nebula', $2, 'Original summary', 'general'::content_rating, 'en', 'published'::work_status)",
+    )
+    .bind(original_work_id)
+    .bind(format!("orig-neb-{}", &original_work_id.simple().to_string()[..8]))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, language, status) VALUES ($1, 'Copied Nebula', $2, 'Copied summary', 'general'::content_rating, 'en', 'published'::work_status)",
+    )
+    .bind(copied_work_id)
+    .bind(format!("copy-neb-{}", &copied_work_id.simple().to_string()[..8]))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO plagiarism_matches (work_id, matched_work_id, similarity_score, status) VALUES ($1, $2, 0.875, 'pending_review')",
+    )
+    .bind(copied_work_id)
+    .bind(original_work_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Seed 6 dismissed reports for the reporter so they are flagged as AbuseSuspect
+    for _ in 0..6 {
+        sqlx::query(
+            "INSERT INTO user_reports (reporter_id, target_type, target_entity_id, category, content_snapshot, status) VALUES ($1, 'work', $2, 'spam', 'Old false claim', 'dismissed')",
+        )
+        .bind(reporter_id)
+        .bind(Uuid::new_v4())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let report = sqlx::query_as::<_, shared::models::UserReport>(
+        r#"
+        INSERT INTO user_reports (
+            reporter_id, target_type, target_entity_id, category, details,
+            plagiarism_source_work_id, plagiarism_source_url, content_snapshot, status
+        )
+        VALUES ($1, 'work', $2, 'plagiarism', 'Copied from Original Nebula', $3, 'http://localhost:8080/works/orig-neb', '=== WORK SNAPSHOT ===\nReported URL: http://localhost:8080/works/copy-neb\nTitle: Copied Nebula', 'open')
+        RETURNING id, reporter_id, target_type, target_entity_id, category, details,
+                  plagiarism_source_work_id, plagiarism_source_url,
+                  content_snapshot, status, external_ticket_id, resolved_at, created_at, updated_at
+        "#,
+    )
+    .bind(reporter_id)
+    .bind(copied_work_id)
+    .bind(original_work_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let analysis = worker::handlers::helpdesk::resolve_plagiarism_analysis(&pool, &report)
+        .await
+        .expect("resolve_plagiarism_analysis failed")
+        .expect("Expected Some(PlagiarismAnalysisSummary)");
+
+    assert_eq!(analysis.target_work_id, copied_work_id);
+    assert!((analysis.max_similarity_score - 0.875).abs() < 1e-4);
+    assert_eq!(analysis.classification, "pending_review");
+    assert_eq!(analysis.matches.len(), 1);
+    assert_eq!(analysis.matches[0].matched_work_id, original_work_id);
+    assert_eq!(analysis.matches[0].matched_work_title, "Original Nebula");
+
+    let summary =
+        shared::services::moderation_service::get_reporter_history_summary(&pool, reporter_id)
+            .await
+            .expect("get_reporter_history_summary failed");
+    assert_eq!(summary.total_reports, 7);
+    assert_eq!(summary.dismissed_reports, 6);
+    assert_eq!(summary.open_reports, 1);
+    assert_eq!(
+        summary.risk_level,
+        shared::models::ReporterRiskLevel::AbuseSuspect
+    );
+
+    let body =
+        worker::handlers::helpdesk::format_helpdesk_ticket_body(&report, &summary, Some(&analysis));
+    assert!(body.contains("Max Similarity Score: 87.50% (pending_review)"));
+    assert!(body.contains("\"Original Nebula\""));
+    assert!(body.contains("[ABUSE SUSPECT]"));
+    assert!(body.contains("Submission Count: Ticket #7 from this user"));
+
+    let _ = sqlx::query("DELETE FROM user_reports WHERE reporter_id = $1")
+        .bind(reporter_id)
+        .execute(&pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM works WHERE id = ANY($1)")
+        .bind(vec![original_work_id, copied_work_id])
+        .execute(&pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(reporter_id)
+        .execute(&pool)
+        .await;
+}

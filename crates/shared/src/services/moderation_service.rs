@@ -1,9 +1,10 @@
 use crate::models::{
     ModerationActionType, ModerationAuditLog, ModerationAuditLogEntry, ModerationReport,
-    ReportStatus, ReportTarget, User, UserRole,
+    ReportStatus, ReportTarget, ReporterHistorySummary, User, UserRole,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -976,4 +977,95 @@ pub async fn get_moderation_stats(pool: &PgPool) -> Result<ModerationStats, sqlx
         total_staff_users,
         total_audit_logs,
     })
+}
+
+pub async fn get_reporter_history_summary(
+    pool: &PgPool,
+    reporter_id: Uuid,
+) -> Result<ReporterHistorySummary, sqlx::Error> {
+    let reporter_username: String =
+        sqlx::query_scalar("SELECT COALESCE(username::text, 'Unknown') FROM users WHERE id = $1")
+            .bind(reporter_id)
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or_else(|| "Unknown".to_string());
+
+    #[allow(clippy::type_complexity)]
+    let (
+        total_reports,
+        open_reports,
+        resolved_reports,
+        dismissed_reports,
+        reports_last_24h,
+        reports_last_7d,
+    ): (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        r#"
+        SELECT
+            COUNT(*),
+            COALESCE(COUNT(*) FILTER (WHERE status = 'open'), 0),
+            COALESCE(COUNT(*) FILTER (WHERE status = 'resolved'), 0),
+            COALESCE(COUNT(*) FILTER (WHERE status = 'dismissed'), 0),
+            COALESCE(COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '24 hours'), 0),
+            COALESCE(COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days'), 0)
+        FROM user_reports
+        WHERE reporter_id = $1
+        "#,
+    )
+    .bind(reporter_id)
+    .fetch_one(pool)
+    .await?;
+
+    Ok(ReporterHistorySummary::compute(
+        reporter_id,
+        reporter_username,
+        total_reports,
+        open_reports,
+        resolved_reports,
+        dismissed_reports,
+        reports_last_24h,
+        reports_last_7d,
+    ))
+}
+
+pub async fn get_reporter_summaries_for_users(
+    pool: &PgPool,
+    user_ids: &[Uuid],
+) -> Result<HashMap<Uuid, ReporterHistorySummary>, sqlx::Error> {
+    if user_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    #[allow(clippy::type_complexity)]
+    let rows: Vec<(Uuid, String, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(
+        r#"
+        SELECT
+            u.id,
+            u.username::text,
+            COUNT(ur.id) AS total_reports,
+            COALESCE(COUNT(ur.id) FILTER (WHERE ur.status = 'open'), 0) AS open_reports,
+            COALESCE(COUNT(ur.id) FILTER (WHERE ur.status = 'resolved'), 0) AS resolved_reports,
+            COALESCE(COUNT(ur.id) FILTER (WHERE ur.status = 'dismissed'), 0) AS dismissed_reports,
+            COALESCE(COUNT(ur.id) FILTER (WHERE ur.created_at >= NOW() - INTERVAL '24 hours'), 0) AS reports_last_24h,
+            COALESCE(COUNT(ur.id) FILTER (WHERE ur.created_at >= NOW() - INTERVAL '7 days'), 0) AS reports_last_7d
+        FROM users u
+        LEFT JOIN user_reports ur ON ur.reporter_id = u.id
+        WHERE u.id = ANY($1)
+        GROUP BY u.id, u.username
+        "#,
+    )
+    .bind(user_ids)
+    .fetch_all(pool)
+    .await?;
+
+    let mut map = HashMap::with_capacity(rows.len());
+    for (uid, username, total, open, resolved, dismissed, last_24h, last_7d) in rows {
+        map.insert(
+            uid,
+            ReporterHistorySummary::compute(
+                uid, username, total, open, resolved, dismissed, last_24h, last_7d,
+            ),
+        );
+    }
+
+    Ok(map)
 }

@@ -33,6 +33,8 @@ pub struct ListWorksQuery {
 pub struct WorkResponse {
     pub id: Uuid,
     pub title: String,
+    pub slug: String,
+    pub authors: Vec<String>,
     pub summary: String,
     pub authors_note: Option<String>,
     pub rating: ContentRating,
@@ -57,6 +59,8 @@ impl From<work_service::WorkFullMetadata> for WorkResponse {
         Self {
             id: m.id,
             title: m.title,
+            slug: m.slug,
+            authors: m.authors,
             summary: m.summary,
             authors_note: m.authors_note,
             rating: m.rating,

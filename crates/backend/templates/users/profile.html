@@ -527,8 +527,19 @@
                             <span style="color: var(--text-muted); font-size: 0.8rem;">&bull; {{ rep.created_at }}</span>
                         </div>
                         <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.35rem;">
-                            Target: <strong style="color: var(--text-color);" title="Target ID: {{ rep.target_entity_id }}">{{ rep.target_label }}</strong> &bull; Helpdesk Ref: <code style="font-family: monospace;">{{ rep.external_ticket_id }}</code>
+                            Target:
+                            {% if !rep.target_url.is_empty() %}
+                            <a href="{{ rep.target_url }}" style="color: var(--primary); font-weight: 600;" title="Target ID: {{ rep.target_entity_id }}">{{ rep.target_label }}</a>
+                            {% else %}
+                            <strong style="color: var(--text-color);" title="Target ID: {{ rep.target_entity_id }}">{{ rep.target_label }}</strong>
+                            {% endif %}
+                            &bull; Helpdesk Ref: <code style="font-family: monospace;">{{ rep.external_ticket_id }}</code>
                         </div>
+                        {% if !rep.plagiarism_source_url.is_empty() %}
+                        <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;">
+                            Original Source Link: <a href="{{ rep.plagiarism_source_url }}" target="_blank" rel="noopener" style="color: var(--primary); font-family: monospace;">{{ rep.plagiarism_source_url }}</a>
+                        </div>
+                        {% endif %}
                         {% if !rep.details.is_empty() %}
                         <div style="font-size: 0.9rem; color: var(--text-color);">
                             {{ rep.details }}

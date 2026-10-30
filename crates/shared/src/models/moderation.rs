@@ -150,6 +150,10 @@ pub struct UserReport {
     pub content_snapshot: String,
     pub status: UserReportStatus,
     pub external_ticket_id: Option<String>,
+    #[sqlx(default)]
+    pub plagiarism_source_work_id: Option<Uuid>,
+    #[sqlx(default)]
+    pub plagiarism_source_url: Option<String>,
     pub resolved_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -162,6 +166,16 @@ pub struct CreateUserReportRequest {
     pub category: ReportCategory,
     #[validate(length(max = 2000, message = "Report details cannot exceed 2000 characters"))]
     pub details: Option<String>,
+    #[serde(default)]
+    pub plagiarism_source_work_id: Option<Uuid>,
+    #[serde(default)]
+    #[validate(length(
+        max = 2048,
+        message = "Plagiarism source URL cannot exceed 2048 characters"
+    ))]
+    pub plagiarism_source_url: Option<String>,
+    #[serde(default, alias = "cf-turnstile-response")]
+    pub cf_turnstile_response: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
@@ -174,6 +188,8 @@ pub struct UserReportResponse {
     pub details: Option<String>,
     pub status: UserReportStatus,
     pub external_ticket_id: Option<String>,
+    pub plagiarism_source_work_id: Option<Uuid>,
+    pub plagiarism_source_url: Option<String>,
     pub resolved_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
@@ -189,6 +205,8 @@ impl From<UserReport> for UserReportResponse {
             details: r.details,
             status: r.status,
             external_ticket_id: r.external_ticket_id,
+            plagiarism_source_work_id: r.plagiarism_source_work_id,
+            plagiarism_source_url: r.plagiarism_source_url,
             resolved_at: r.resolved_at,
             created_at: r.created_at,
         }
@@ -354,6 +372,122 @@ pub struct PlagiarismMatch {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReporterRiskLevel {
+    Trusted,
+    Neutral,
+    Watchlist,
+    AbuseSuspect,
+}
+
+impl ReporterRiskLevel {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ReporterRiskLevel::Trusted => "trusted",
+            ReporterRiskLevel::Neutral => "neutral",
+            ReporterRiskLevel::Watchlist => "watchlist",
+            ReporterRiskLevel::AbuseSuspect => "abuse_suspect",
+        }
+    }
+
+    pub fn display_label(&self) -> &'static str {
+        match self {
+            ReporterRiskLevel::Trusted => "Trusted",
+            ReporterRiskLevel::Neutral => "Neutral",
+            ReporterRiskLevel::Watchlist => "Watchlist",
+            ReporterRiskLevel::AbuseSuspect => "Abuse Suspect",
+        }
+    }
+}
+
+impl std::fmt::Display for ReporterRiskLevel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
+/// Staff-only reporter credibility and abuse telemetry summary.
+/// Never exposed to end-user APIs or public templates.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReporterHistorySummary {
+    pub reporter_id: Uuid,
+    pub reporter_username: String,
+    pub total_reports: i64,
+    pub open_reports: i64,
+    pub resolved_reports: i64,
+    pub dismissed_reports: i64,
+    pub reports_last_24h: i64,
+    pub reports_last_7d: i64,
+    pub false_claim_rate_percent: f32,
+    pub trust_score: u8,
+    pub risk_level: ReporterRiskLevel,
+}
+
+impl ReporterHistorySummary {
+    #[allow(clippy::too_many_arguments)]
+    pub fn compute(
+        reporter_id: Uuid,
+        reporter_username: String,
+        total_reports: i64,
+        open_reports: i64,
+        resolved_reports: i64,
+        dismissed_reports: i64,
+        reports_last_24h: i64,
+        reports_last_7d: i64,
+    ) -> Self {
+        let resolved_non_neg = resolved_reports.max(0) as f32;
+        let dismissed_non_neg = dismissed_reports.max(0) as f32;
+        let closed = resolved_non_neg + dismissed_non_neg;
+
+        let false_claim_rate_percent = if closed > 0.0 {
+            ((dismissed_non_neg / closed) * 1000.0).round() / 10.0
+        } else {
+            0.0
+        };
+
+        // Laplace/Bayesian-smoothed base trust score (0..=100), centered at 50 for new users
+        let base_score = ((resolved_non_neg + 2.0) / (closed + 4.0)) * 100.0;
+
+        // Burst penalty if a user floods >5 reports within 24 hours
+        let burst_excess = (reports_last_24h - 5).max(0) as f32;
+        let burst_penalty = (burst_excess * 3.0).min(60.0);
+
+        let raw_score = (base_score - burst_penalty).round().clamp(0.0, 100.0);
+        let trust_score = raw_score as u8;
+
+        let risk_level = if (dismissed_reports >= 5 && false_claim_rate_percent >= 70.0)
+            || reports_last_24h >= 15
+            || (total_reports >= 20 && trust_score < 20)
+        {
+            ReporterRiskLevel::AbuseSuspect
+        } else if (dismissed_reports >= 3 && false_claim_rate_percent >= 50.0)
+            || reports_last_24h >= 5
+            || trust_score < 35
+        {
+            ReporterRiskLevel::Watchlist
+        } else if resolved_reports >= 3 && false_claim_rate_percent < 20.0 && trust_score >= 70 {
+            ReporterRiskLevel::Trusted
+        } else {
+            ReporterRiskLevel::Neutral
+        };
+
+        Self {
+            reporter_id,
+            reporter_username,
+            total_reports,
+            open_reports,
+            resolved_reports,
+            dismissed_reports,
+            reports_last_24h,
+            reports_last_7d,
+            false_claim_rate_percent,
+            trust_score,
+            risk_level,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,5 +546,51 @@ mod tests {
             ModerationActionType::RoleChange.display_label(),
             "Role Change"
         );
+    }
+
+    #[test]
+    fn test_reporter_history_summary_credibility_and_abuse_tiers() {
+        let uid = Uuid::new_v4();
+
+        // 1. Brand-new user with 0 reports starts at 50/100 Neutral
+        let new_user =
+            ReporterHistorySummary::compute(uid, "new_reader".to_string(), 0, 0, 0, 0, 0, 0);
+        assert_eq!(new_user.trust_score, 50);
+        assert_eq!(new_user.risk_level, ReporterRiskLevel::Neutral);
+        assert!((new_user.false_claim_rate_percent - 0.0).abs() < f32::EPSILON);
+
+        // 2. Trusted reporter with 8 resolved and 0 dismissed
+        let trusted =
+            ReporterHistorySummary::compute(uid, "vigilant_fan".to_string(), 8, 0, 8, 0, 1, 2);
+        assert!(trusted.trust_score >= 80);
+        assert_eq!(trusted.risk_level, ReporterRiskLevel::Trusted);
+        assert!((trusted.false_claim_rate_percent - 0.0).abs() < f32::EPSILON);
+
+        // 3. Serial report abuser (e.g., 500th ticket, 490 dismissed, 10 resolved)
+        let abuser = ReporterHistorySummary::compute(
+            uid,
+            "ticket_spammer".to_string(),
+            500,
+            0,
+            10,
+            490,
+            12,
+            80,
+        );
+        assert!(abuser.trust_score < 10);
+        assert_eq!(abuser.risk_level, ReporterRiskLevel::AbuseSuspect);
+        assert!((abuser.false_claim_rate_percent - 98.0).abs() < 0.1);
+
+        // 4. High 24h velocity flooder even before reports are closed
+        let flooder =
+            ReporterHistorySummary::compute(uid, "burst_bot".to_string(), 20, 20, 0, 0, 20, 20);
+        assert_eq!(flooder.risk_level, ReporterRiskLevel::AbuseSuspect);
+        assert!(flooder.trust_score <= 20);
+
+        // 5. Moderate false-claimant on Watchlist
+        let watchlist =
+            ReporterHistorySummary::compute(uid, "careless_user".to_string(), 4, 0, 1, 3, 1, 4);
+        assert_eq!(watchlist.risk_level, ReporterRiskLevel::Watchlist);
+        assert!((watchlist.false_claim_rate_percent - 75.0).abs() < 0.1);
     }
 }
