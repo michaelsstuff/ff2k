@@ -19,11 +19,11 @@ COPY migrations ./migrations
 
 ARG BUILD_FEATURES=""
 
-# Build release binaries for backend monolith, background worker, and admin backend
+# Build release binaries for backend monolith, seeder, background worker, and admin backend
 RUN if [ -n "$BUILD_FEATURES" ]; then \
-        cargo build --release --bin backend --bin worker --bin admin-backend --features "$BUILD_FEATURES"; \
+        cargo build --release --bin backend --bin seed --bin worker --bin admin-backend --features "$BUILD_FEATURES"; \
     else \
-        cargo build --release --bin backend --bin worker --bin admin-backend; \
+        cargo build --release --bin backend --bin seed --bin worker --bin admin-backend; \
     fi
 
 # ==============================================================================
@@ -39,6 +39,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY --from=builder /app/target/release/backend /usr/local/bin/backend
+COPY --from=builder /app/target/release/seed /usr/local/bin/seed
 
 EXPOSE 3000
 

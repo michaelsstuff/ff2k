@@ -1,7 +1,9 @@
+pub mod audit_logs;
 pub mod dashboard;
 pub mod health;
 pub mod reports;
 pub mod users;
+pub mod webhooks;
 
 use crate::{error::AdminError, state::AdminState};
 use axum::{
@@ -14,18 +16,38 @@ use axum::{
 };
 
 pub fn create_router(state: AdminState) -> Router {
-    Router::new()
-        .route("/healthz", get(health::healthz))
+    let ui_router = Router::new()
         .route("/", get(dashboard::dashboard_handler))
         .route("/reports", get(reports::list_reports_handler))
         .route(
-            "/reports/:id/resolve",
-            post(reports::resolve_report_handler),
+            "/reports/:id/dismiss",
+            post(reports::dismiss_report_handler),
         )
+        .route(
+            "/reports/:id/quarantine",
+            post(reports::quarantine_report_handler),
+        )
+        .route("/audit-logs", get(audit_logs::list_audit_logs_handler))
         .route("/users", get(users::list_users_handler))
         .route("/users/:id/role", post(users::update_user_role_handler))
         .route("/users/:id/ban", post(users::ban_user_handler))
-        .layer(from_fn(csrf_same_origin_middleware))
+        .route("/users/:id/unban", post(users::unban_user_handler))
+        .layer(from_fn(csrf_same_origin_middleware));
+
+    let webhook_router = Router::new()
+        .route(
+            "/api/admin/webhooks/resolve-report",
+            post(webhooks::resolve_report_webhook_handler),
+        )
+        .route(
+            "/api/admin/webhooks/ban-user",
+            post(webhooks::ban_user_webhook_handler),
+        );
+
+    Router::new()
+        .route("/healthz", get(health::healthz))
+        .merge(ui_router)
+        .merge(webhook_router)
         .layer(from_fn(security_headers_middleware))
         .with_state(state)
 }

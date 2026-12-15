@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+
+{% block title %}Immutable Audit Trail - FF2K Admin{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;">
+    <div>
+        <h1 style="margin: 0 0 0.5rem 0; font-size: 1.8rem;">Immutable Moderation Audit Trail</h1>
+        <p style="color: var(--text-muted); margin: 0;">Append-only record of all helpdesk macro rulings and administrative overrides.</p>
+    </div>
+    <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+        <a href="/audit-logs" class="btn btn-secondary btn-sm {% if current_filter == "" %}btn-primary{% endif %}">All</a>
+        <a href="/audit-logs?action=dismiss_report" class="btn btn-secondary btn-sm {% if current_filter == "dismiss_report" %}btn-primary{% endif %}">Dismissals</a>
+        <a href="/audit-logs?action=quarantine_work" class="btn btn-secondary btn-sm {% if current_filter == "quarantine_work" %}btn-primary{% endif %}">Quarantines</a>
+        <a href="/audit-logs?action=ban_user" class="btn btn-secondary btn-sm {% if current_filter == "ban_user" %}btn-primary{% endif %}">Bans</a>
+        <a href="/audit-logs?action=ban_and_nuke_user" class="btn btn-secondary btn-sm {% if current_filter == "ban_and_nuke_user" %}btn-primary{% endif %}">Ban &amp; Nukes</a>
+        <a href="/audit-logs?action=unban_user" class="btn btn-secondary btn-sm {% if current_filter == "unban_user" %}btn-primary{% endif %}">Unbans</a>
+        <a href="/audit-logs?action=role_change" class="btn btn-secondary btn-sm {% if current_filter == "role_change" %}btn-primary{% endif %}">Role Changes</a>
+    </div>
+</div>
+
+<div class="card">
+    {% if logs.is_empty() %}
+    <p style="color: var(--text-muted); text-align: center; padding: 3rem 0; margin: 0;">
+        No audit log records found matching the selected filter.
+    </p>
+    {% else %}
+    <table>
+        <thead>
+            <tr>
+                <th>Timestamp</th>
+                <th>Actor</th>
+                <th>Action</th>
+                <th>Target</th>
+                <th>Justification / Reason</th>
+                <th>Ticket Ref</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for log in logs %}
+            <tr>
+                <td style="font-family: monospace; font-size: 0.8rem; color: var(--text-muted); white-space: nowrap;" title="Audit Log ID: {{ log.id }}">
+                    {{ log.created_at }}
+                </td>
+                <td style="max-width: 220px;">
+                    <div style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ log.actor_username }}">{{ log.actor_username }}</div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ log.actor_email }}">{{ log.actor_email }}</div>
+                </td>
+                <td style="white-space: nowrap;">
+                    <span style="display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; white-space: nowrap;
+                        {% if log.action_type == "ban_and_nuke_user" || log.action_type == "ban_user" %}background: var(--danger-bg); color: var(--danger);
+                        {% else if log.action_type == "quarantine_work" %}background: var(--warning-bg); color: var(--warning);
+                        {% else if log.action_type == "unban_user" %}background: var(--success-bg); color: var(--success);
+                        {% else if log.action_type == "role_change" %}background: rgba(99, 102, 241, 0.15); color: #818cf8;
+                        {% else %}background: var(--surface-hover); color: var(--text-muted);{% endif %}">
+                        {{ log.action_label }}
+                    </span>
+                </td>
+                <td style="white-space: nowrap; max-width: 240px;">
+                    {% if let Some(label) = log.target_entity_label %}
+                    <div style="display: flex; align-items: center; gap: 0.4rem;">
+                        <span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ label }}">{{ label }}</span>
+                        {% if let Some(eid) = log.target_entity_id %}
+                        <details class="id-disclosure">
+                            <summary title="Target Entity ID: {{ eid }} (click to expand)">ID</summary>
+                            <code class="id-value">{{ eid }}</code>
+                        </details>
+                        {% endif %}
+                    </div>
+                    {% if let Some(uname) = log.target_username %}
+                    <div style="font-size: 0.75rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="Author: {{ uname }}">by {{ uname }}</div>
+                    {% endif %}
+                    {% else if let Some(uname) = log.target_username %}
+                    <div style="display: flex; align-items: center; gap: 0.4rem;">
+                        <span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ uname }}">{{ uname }}</span>
+                        {% if let Some(uid) = log.target_user_id %}
+                        <details class="id-disclosure">
+                            <summary title="Target User ID: {{ uid }} (click to expand)">ID</summary>
+                            <code class="id-value">{{ uid }}</code>
+                        </details>
+                        {% endif %}
+                    </div>
+                    {% else if let Some(eid) = log.target_entity_id %}
+                    <details class="id-disclosure">
+                        <summary title="Target ID: {{ eid }} (click to expand)">Target ID</summary>
+                        <code class="id-value">{{ eid }}</code>
+                    </details>
+                    {% else %}
+                    <span style="color: var(--text-muted); font-size: 0.8rem;">N/A</span>
+                    {% endif %}
+                </td>
+                <td style="min-width: 180px; max-width: 320px; line-height: 1.4; overflow-wrap: break-word;">
+                    <div>{{ log.reason }}</div>
+                </td>
+                <td style="font-family: monospace; font-size: 0.8rem; white-space: nowrap; max-width: 210px;">
+                    {% if let Some(ticket) = log.ticket_reference %}
+                    {% if ticket.starts_with("http://") || ticket.starts_with("https://") %}
+                    <a href="{{ ticket }}" target="_blank" rel="noopener" title="{{ ticket }}" style="color: #818cf8; text-decoration: underline; display: inline-block; max-width: 195px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom;">{{ ticket }} ↗</a>
+                    {% else %}
+                    <span style="color: var(--text-color); background: var(--surface-hover); padding: 0.2rem 0.45rem; border-radius: 4px;">{{ ticket }}</span>
+                    {% endif %}
+                    {% else %}
+                    <span style="color: var(--text-muted);">Manual UI</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {% if has_prev_page || has_next_page %}
+    <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 1.5rem; border-top: 1px solid var(--border-color); margin-top: 1rem;">
+        <div>
+            {% if has_prev_page %}
+            <a href="/audit-logs?{% if !current_filter.is_empty() %}action={{ current_filter }}&{% endif %}page={{ page - 1 }}" class="btn btn-secondary btn-sm">&larr; Previous Page</a>
+            {% endif %}
+        </div>
+        <div style="color: var(--text-muted); font-size: 0.85rem;">
+            Page {{ page }}
+        </div>
+        <div>
+            {% if has_next_page %}
+            <a href="/audit-logs?{% if !current_filter.is_empty() %}action={{ current_filter }}&{% endif %}page={{ page + 1 }}" class="btn btn-secondary btn-sm">Next Page &rarr;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}
+

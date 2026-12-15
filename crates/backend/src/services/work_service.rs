@@ -572,7 +572,7 @@ pub async fn get_chapter_details(
         SELECT id, work_id, sequence_number, title, s3_blob_path, word_count,
                authors_note_before, authors_note_after, published_at, created_at, updated_at
         FROM chapters
-        WHERE work_id = $1 AND sequence_number = $2
+        WHERE work_id = $1 AND sequence_number = $2 AND is_quarantined = FALSE
         "#,
     )
     .bind(work_id)

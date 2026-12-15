@@ -1,19 +1,54 @@
 use crate::{
     extractors::SessionAuth,
     routes::web::home::WorkViewItem,
-    services::{likes_service, reading_progress_service, work_service},
+    services::{likes_service, reading_progress_service, report_service, work_service},
     state::AppState,
 };
 use askama::Template;
 use askama_axum::IntoResponse;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     response::{Redirect, Response},
     Form,
 };
 use serde::Deserialize;
-use shared::models::{ReadingHistoryItem, UserRole};
+use shared::models::{
+    CreateUserReportRequest, ReadingHistoryItem, ReportCategory, ReportTarget, UserRole,
+};
 use uuid::Uuid;
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ProfileQuery {
+    pub report_submitted: Option<String>,
+    pub report_error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SubmitReportWebForm {
+    pub target_type: String,
+    pub target_entity_id: Uuid,
+    pub category: String,
+    pub details: Option<String>,
+    pub plagiarism_source_work_id: Option<String>,
+    pub plagiarism_source_url: Option<String>,
+    #[serde(rename = "cf-turnstile-response")]
+    pub cf_turnstile_response: Option<String>,
+}
+
+pub struct UserReportViewItem {
+    #[allow(dead_code)]
+    pub id: Uuid,
+    pub target_type: String,
+    pub target_entity_id: Uuid,
+    pub target_label: String,
+    pub target_url: String,
+    pub plagiarism_source_url: String,
+    pub category_label: String,
+    pub details: String,
+    pub status: String,
+    pub external_ticket_id: String,
+    pub created_at: String,
+}
 
 #[derive(Template)]
 #[template(path = "users/profile.html")]
@@ -24,6 +59,7 @@ pub struct ProfileTemplate {
     pub profile: ProfileViewItem,
     pub liked_works: Vec<WorkViewItem>,
     pub reading_history: Vec<ReadingHistoryItem>,
+    pub user_reports: Vec<UserReportViewItem>,
     pub success_message: String,
     pub error_message: String,
 }
@@ -109,7 +145,77 @@ pub struct PublicReadingListTemplate {
     pub reading_items: Vec<ReadingHistoryItem>,
 }
 
-pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAuth) -> Response {
+fn extract_snapshot_target_label(snapshot: &str, target_type: ReportTarget) -> String {
+    match target_type {
+        ReportTarget::Work => snapshot
+            .lines()
+            .find_map(|l| l.strip_prefix("Title: "))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Reported Story".to_string()),
+        ReportTarget::Chapter => {
+            let work_title = snapshot
+                .lines()
+                .find_map(|l| l.strip_prefix("Work Title: "))
+                .map(|s| s.trim());
+            let ch_line = snapshot
+                .lines()
+                .find(|l| l.starts_with("Chapter "))
+                .map(|s| s.trim());
+            match (work_title, ch_line) {
+                (Some(w), Some(c)) if !w.is_empty() => format!("{} — {}", w, c),
+                (_, Some(c)) => c.to_string(),
+                _ => "Reported Chapter".to_string(),
+            }
+        }
+        ReportTarget::User => snapshot
+            .lines()
+            .find_map(|l| l.strip_prefix("Username: "))
+            .map(|s| format!("@{}", s.trim()))
+            .unwrap_or_else(|| "User Profile".to_string()),
+        ReportTarget::Comment => snapshot
+            .lines()
+            .find_map(|l| l.strip_prefix("Author: "))
+            .map(|s| format!("Comment by {}", s.trim()))
+            .unwrap_or_else(|| "Comment".to_string()),
+    }
+}
+
+fn fetch_report_view_items(reports: Vec<shared::models::UserReport>) -> Vec<UserReportViewItem> {
+    reports
+        .into_iter()
+        .map(|r| {
+            let target_label = extract_snapshot_target_label(&r.content_snapshot, r.target_type);
+            let target_url = r
+                .content_snapshot
+                .lines()
+                .find_map(|l| l.strip_prefix("Reported URL: "))
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
+            UserReportViewItem {
+                id: r.id,
+                target_type: r.target_type.as_str().to_string(),
+                target_entity_id: r.target_entity_id,
+                target_label,
+                target_url,
+                plagiarism_source_url: r.plagiarism_source_url.unwrap_or_default(),
+                category_label: r.category.display_label().to_string(),
+                details: r.details.unwrap_or_default(),
+                status: r.status.as_str().to_string(),
+                external_ticket_id: r
+                    .external_ticket_id
+                    .unwrap_or_else(|| "Pending dispatch...".to_string()),
+                created_at: r.created_at.format("%Y-%m-%d %H:%M").to_string(),
+            }
+        })
+        .collect()
+}
+
+pub async fn profile_page(
+    State(state): State<AppState>,
+    Query(query): Query<ProfileQuery>,
+    session_auth: SessionAuth,
+) -> Response {
     let current_theme = session_auth.theme().to_string();
     let user = match session_auth.require_user_web() {
         Ok(u) => u,
@@ -146,6 +252,19 @@ pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAu
         .await
         .unwrap_or_default();
 
+    let raw_reports = report_service::list_user_reports(&state, user_db.id)
+        .await
+        .unwrap_or_default();
+    let user_reports = fetch_report_view_items(raw_reports);
+
+    let success_message = if query.report_submitted.is_some() {
+        "Your report has been submitted and forwarded to the moderation helpdesk.".to_string()
+    } else {
+        String::new()
+    };
+
+    let error_message = query.report_error.unwrap_or_default();
+
     let template = ProfileTemplate {
         current_username: user_db.username.clone(),
         current_user_role: role_str.to_string(),
@@ -169,8 +288,9 @@ pub async fn profile_page(State(state): State<AppState>, session_auth: SessionAu
         },
         liked_works: liked_items,
         reading_history: reading_items,
-        success_message: String::new(),
-        error_message: String::new(),
+        user_reports,
+        success_message,
+        error_message,
     };
 
     template.into_response()
@@ -266,6 +386,11 @@ pub async fn profile_submit(
         .await
         .unwrap_or_default();
 
+    let raw_reports = report_service::list_user_reports(&state, user_db.id)
+        .await
+        .unwrap_or_default();
+    let user_reports = fetch_report_view_items(raw_reports);
+
     let template = ProfileTemplate {
         current_username: user_db.username.clone(),
         current_user_role: role_str.to_string(),
@@ -289,6 +414,7 @@ pub async fn profile_submit(
         },
         liked_works: liked_items,
         reading_history: reading_items,
+        user_reports,
         success_message: success_msg,
         error_message: error_msg,
     };
@@ -461,4 +587,65 @@ pub async fn clear_reading_history_web(
 
     let _ = reading_progress_service::clear_user_reading_history(&state, user.id).await;
     Redirect::to("/profile").into_response()
+}
+
+pub async fn submit_report_web(
+    State(state): State<AppState>,
+    session_auth: SessionAuth,
+    Form(form): Form<SubmitReportWebForm>,
+) -> Response {
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
+    };
+
+    let target_type: ReportTarget = match form.target_type.parse() {
+        Ok(t) => t,
+        Err(_) => {
+            return Redirect::to("/profile?tab=reports&report_error=Invalid+report+target")
+                .into_response()
+        }
+    };
+
+    let category: ReportCategory = match form.category.parse() {
+        Ok(c) => c,
+        Err(_) => {
+            return Redirect::to("/profile?tab=reports&report_error=Invalid+report+category")
+                .into_response()
+        }
+    };
+
+    let plagiarism_source_work_id = form
+        .plagiarism_source_work_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| Uuid::parse_str(s).ok());
+
+    let plagiarism_source_url = form
+        .plagiarism_source_url
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    match report_service::create_user_report(
+        &state,
+        user,
+        CreateUserReportRequest {
+            target_type,
+            target_entity_id: form.target_entity_id,
+            category,
+            details: form.details,
+            plagiarism_source_work_id,
+            plagiarism_source_url,
+            cf_turnstile_response: form.cf_turnstile_response,
+        },
+    )
+    .await
+    {
+        Ok(_) => Redirect::to("/profile?tab=reports&report_submitted=1").into_response(),
+        Err(e) => {
+            let msg = e.user_message().replace(' ', "+");
+            Redirect::to(&format!("/profile?tab=reports&report_error={}", msg)).into_response()
+        }
+    }
 }

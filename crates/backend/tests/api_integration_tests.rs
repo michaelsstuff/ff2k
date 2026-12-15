@@ -1602,3 +1602,237 @@ async fn test_redis_buffered_likes_and_views_unified_lifecycle() {
         .execute(&db)
         .await;
 }
+
+#[tokio::test]
+async fn test_user_reporting_submission_snapshot_and_duplicate_prevention() {
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let db = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+
+    let redis_cfg = deadpool_redis::Config::from_url(&config.redis_url);
+    let redis = match redis_cfg.create_pool(Some(deadpool_redis::Runtime::Tokio1)) {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+
+    let storage = BlobStorageClient::new(&config).await;
+    let state = backend::state::AppState::new(db.clone(), redis.clone(), config.clone(), storage);
+
+    let reporter_id = Uuid::new_v4();
+    let author_id = Uuid::new_v4();
+    let work_id = Uuid::new_v4();
+    let slug = format!("report-target-{}", &work_id.simple().to_string()[..8]);
+
+    let reporter: shared::models::User = sqlx::query_as(
+        r#"
+        INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code)
+        VALUES ($1, $2, $3, 'reader'::user_role, '1995-05-05', true, 'US')
+        RETURNING id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
+        "#,
+    )
+    .bind(reporter_id)
+    .bind(format!("rep_{}", &reporter_id.simple().to_string()[..8]))
+    .bind(format!("rep_{}@example.com", &reporter_id.simple().to_string()[..8]))
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        r#"
+        INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code)
+        VALUES ($1, $2, $3, 'author'::user_role, '1990-01-01', true, 'US')
+        "#,
+    )
+    .bind(author_id)
+    .bind(format!("auth_{}", &author_id.simple().to_string()[..8]))
+    .bind(format!(
+        "auth_{}@example.com",
+        &author_id.simple().to_string()[..8]
+    ))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, authors_note, rating, language, status) VALUES ($1, 'Offending Work Title', $2, 'Offending summary text for snapshot', 'Offending note', 'general'::content_rating, 'en', 'published'::work_status)",
+    )
+    .bind(work_id)
+    .bind(&slug)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO work_authors (work_id, user_id, is_owner, status) VALUES ($1, $2, TRUE, 'accepted')",
+    )
+    .bind(work_id)
+    .bind(author_id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // 1. Submit initial structured report
+    let report = backend::services::report_service::create_user_report(
+        &state,
+        &reporter,
+        shared::models::CreateUserReportRequest {
+            target_type: shared::models::ReportTarget::Work,
+            target_entity_id: work_id,
+            category: shared::models::ReportCategory::RatingViolation,
+            details: Some("Explicit content tagged as General Audiences.".to_string()),
+            plagiarism_source_work_id: None,
+            plagiarism_source_url: None,
+            cf_turnstile_response: None,
+        },
+    )
+    .await
+    .expect("create_user_report should succeed");
+
+    assert_eq!(report.reporter_id, reporter_id);
+    assert_eq!(report.target_entity_id, work_id);
+    assert_eq!(report.status, shared::models::UserReportStatus::Open);
+    assert!(
+        report.content_snapshot.contains("Offending Work Title"),
+        "Immutable snapshot must capture work title"
+    );
+    assert!(
+        report
+            .content_snapshot
+            .contains(&format!("/works/{}", slug)),
+        "Immutable snapshot must capture work URL"
+    );
+    assert!(
+        report
+            .content_snapshot
+            .contains("Offending summary text for snapshot"),
+        "Immutable snapshot must capture work summary"
+    );
+
+    // 2. Duplicate open report for the same entity by the same user must be rejected
+    let dup_res = backend::services::report_service::create_user_report(
+        &state,
+        &reporter,
+        shared::models::CreateUserReportRequest {
+            target_type: shared::models::ReportTarget::Work,
+            target_entity_id: work_id,
+            category: shared::models::ReportCategory::Spam,
+            details: Some("Duplicate submission attempt".to_string()),
+            plagiarism_source_work_id: None,
+            plagiarism_source_url: None,
+            cf_turnstile_response: None,
+        },
+    )
+    .await;
+    assert!(dup_res.is_err(), "Duplicate open report must be rejected");
+
+    // 3. Plagiarism report requires either an internal FF2K work or an external URL
+    let orig_work_id = Uuid::new_v4();
+    let orig_slug = format!("orig-work-{}", &orig_work_id.simple().to_string()[..8]);
+    let chapter_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO works (id, title, slug, summary, rating, language, status) VALUES ($1, 'Original Masterpiece', $2, 'Original summary', 'general'::content_rating, 'en', 'published'::work_status)",
+    )
+    .bind(orig_work_id)
+    .bind(&orig_slug)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let chapter_s3_path = state
+        .storage()
+        .upload_chapter_html(work_id, chapter_id, "<p>Copied text</p>".to_string())
+        .await
+        .unwrap_or_else(|_| format!("chapters/{}/{}.html", work_id, chapter_id));
+
+    sqlx::query(
+        "INSERT INTO chapters (id, work_id, title, sequence_number, s3_blob_path, word_count, published_at) VALUES ($1, $2, 'Copied Chapter 1', 1, $3, 2, NOW())",
+    )
+    .bind(chapter_id)
+    .bind(work_id)
+    .bind(&chapter_s3_path)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let missing_source_res = backend::services::report_service::create_user_report(
+        &state,
+        &reporter,
+        shared::models::CreateUserReportRequest {
+            target_type: shared::models::ReportTarget::Chapter,
+            target_entity_id: chapter_id,
+            category: shared::models::ReportCategory::Plagiarism,
+            details: Some("Plagiarized chapter without source".to_string()),
+            plagiarism_source_work_id: None,
+            plagiarism_source_url: None,
+            cf_turnstile_response: None,
+        },
+    )
+    .await;
+    assert!(
+        missing_source_res.is_err(),
+        "Plagiarism report without source work or URL must be rejected"
+    );
+
+    let plag_report = backend::services::report_service::create_user_report(
+        &state,
+        &reporter,
+        shared::models::CreateUserReportRequest {
+            target_type: shared::models::ReportTarget::Chapter,
+            target_entity_id: chapter_id,
+            category: shared::models::ReportCategory::Plagiarism,
+            details: Some("Copied from Original Masterpiece".to_string()),
+            plagiarism_source_work_id: Some(orig_work_id),
+            plagiarism_source_url: None,
+            cf_turnstile_response: None,
+        },
+    )
+    .await
+    .expect("Plagiarism report with internal FF2K source work should succeed");
+
+    assert_eq!(plag_report.plagiarism_source_work_id, Some(orig_work_id));
+    assert!(
+        plag_report
+            .plagiarism_source_url
+            .as_deref()
+            .unwrap_or("")
+            .contains(&format!("/works/{}", orig_slug)),
+        "Internal FF2K source work must resolve to canonical /works/<slug> link"
+    );
+    assert!(
+        plag_report
+            .content_snapshot
+            .contains(&format!("/works/{}/chapters/1", slug)),
+        "Chapter snapshot must include canonical chapter URL"
+    );
+
+    // 4. List user reports for dashboard
+    let listed = backend::services::report_service::list_user_reports(&state, reporter_id)
+        .await
+        .expect("list_user_reports should succeed");
+    assert_eq!(listed.len(), 2);
+
+    // Cleanup
+    let _ = sqlx::query("DELETE FROM user_reports WHERE reporter_id = $1")
+        .bind(reporter_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM chapters WHERE id = $1")
+        .bind(chapter_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM works WHERE id IN ($1, $2)")
+        .bind(work_id)
+        .bind(orig_work_id)
+        .execute(&db)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id IN ($1, $2)")
+        .bind(reporter_id)
+        .bind(author_id)
+        .execute(&db)
+        .await;
+}

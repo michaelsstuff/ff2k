@@ -1,84 +1,124 @@
 {% extends "base.html" %}
 
-{% block title %}Reports Queue - FF2K Admin{% endblock %}
+{% block title %}Reports Triage - FF2K Admin{% endblock %}
 
 {% block content %}
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;">
     <div>
-        <h1 style="margin: 0 0 0.5rem 0; font-size: 1.8rem;">Reports Review Queue</h1>
-        <p style="color: var(--text-muted); margin: 0;">Investigate and resolve content/user infringement reports.</p>
+        <h1 style="margin: 0 0 0.5rem 0; font-size: 1.8rem;">Reports Triage Queue</h1>
+        <p style="color: var(--text-muted); margin: 0;">Lightweight moderation queue for reviewing user reports directly and logging immutable rulings.</p>
     </div>
-    <div style="display: flex; gap: 0.5rem;">
-        <a href="/reports" class="btn btn-secondary btn-sm {% if current_filter == "" %}btn-primary{% endif %}">All</a>
-        <a href="/reports?status=pending" class="btn btn-secondary btn-sm {% if current_filter == "pending" %}btn-primary{% endif %}">Pending</a>
-        <a href="/reports?status=investigating" class="btn btn-secondary btn-sm {% if current_filter == "investigating" %}btn-primary{% endif %}">Investigating</a>
+    <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+        <a href="/reports?status=open" class="btn btn-secondary btn-sm {% if current_filter == "open" %}btn-primary{% endif %}">Open</a>
         <a href="/reports?status=resolved" class="btn btn-secondary btn-sm {% if current_filter == "resolved" %}btn-primary{% endif %}">Resolved</a>
         <a href="/reports?status=dismissed" class="btn btn-secondary btn-sm {% if current_filter == "dismissed" %}btn-primary{% endif %}">Dismissed</a>
+        <a href="/reports?status=all" class="btn btn-secondary btn-sm {% if current_filter == "all" %}btn-primary{% endif %}">All</a>
     </div>
 </div>
 
 <div class="card">
     {% if reports.is_empty() %}
     <p style="color: var(--text-muted); text-align: center; padding: 3rem 0; margin: 0;">
-        No reports found matching the selected filter.
+        No user reports found matching the selected status filter.
     </p>
     {% else %}
     <table>
         <thead>
             <tr>
-                <th>Report ID</th>
-                <th>Target</th>
-                <th>Reason</th>
-                <th>Status</th>
-                <th>Created</th>
-                <th>Notes / Actions</th>
+                <th>Submitted</th>
+                <th>Category &amp; Target</th>
+                <th>Reporter</th>
+                <th>Details &amp; Snapshot</th>
+                <th>Status &amp; Ticket</th>
+                <th>Actions</th>
             </tr>
         </thead>
         <tbody>
-            {% for r in reports %}
+            {% for rep in reports %}
             <tr>
-                <td style="font-family: monospace; font-size: 0.8rem; color: var(--text-muted);">
-                    {{ r.id }}
+                <td style="font-family: monospace; font-size: 0.8rem; color: var(--text-muted); white-space: nowrap;">
+                    <div>{{ rep.created_at }}</div>
+                    <details class="id-disclosure" style="margin-top: 0.25rem;">
+                        <summary title="Report ID: {{ rep.id }}">ID</summary>
+                        <code class="id-value">{{ rep.id }}</code>
+                    </details>
                 </td>
-                <td>
-                    <span style="font-weight: 600; text-transform: capitalize;">{{ r.target_type }}</span>
-                    <div style="font-size: 0.75rem; color: var(--text-muted); font-family: monospace;">{{ r.target_id }}</div>
+                <td style="max-width: 240px;">
+                    <div style="margin-bottom: 0.3rem;">
+                        <span style="display: inline-block; padding: 0.15rem 0.45rem; border-radius: 4px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; background: var(--warning-bg); color: var(--warning);">
+                            {{ rep.category_label }}
+                        </span>
+                        <span style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; margin-left: 0.3rem;">
+                            {{ rep.target_type }}
+                        </span>
+                    </div>
+                    {% if let Some(label) = rep.target_entity_label %}
+                    <div style="font-weight: 600; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ label }}">
+                        {{ label }}
+                    </div>
+                    {% endif %}
+                    <details class="id-disclosure" style="margin-top: 0.2rem;">
+                        <summary title="Target Entity ID: {{ rep.target_entity_id }}">Target ID</summary>
+                        <code class="id-value">{{ rep.target_entity_id }}</code>
+                    </details>
                 </td>
-                <td style="max-width: 300px;">
-                    <div>{{ r.reason }}</div>
+                <td style="max-width: 200px;">
+                    <div style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ rep.reporter_username }}">{{ rep.reporter_username }}</div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ rep.reporter_email }}">{{ rep.reporter_email }}</div>
                 </td>
-                <td>
-                    <span style="display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600; text-transform: uppercase;
-                        {% if r.status == "pending" %}background: var(--warning-bg); color: var(--warning);
-                        {% else if r.status == "resolved" %}background: var(--success-bg); color: var(--success);
-                        {% else if r.status == "investigating" %}background: rgba(99, 102, 241, 0.15); color: #818cf8;
-                        {% else %}background: var(--surface-hover); color: var(--text-muted);{% endif %}">
-                        {{ r.status }}
-                    </span>
-                </td>
-                <td style="color: var(--text-muted); font-size: 0.85rem;">
-                    {{ r.created_at }}
-                </td>
-                <td>
-                    {% if r.status == "pending" || r.status == "investigating" %}
-                    <form method="POST" action="/reports/{{ r.id }}/resolve" style="display: flex; gap: 0.4rem; align-items: center;">
-                        <input type="hidden" name="current_filter" value="{{ current_filter }}">
-                        <input type="hidden" name="page" value="{{ page }}">
-                        <input type="text" name="notes" placeholder="Optional notes" aria-label="Moderator notes" style="padding: 0.3rem 0.5rem; font-size: 0.8rem; width: 140px;">
-                        {% if r.status == "pending" %}
-                        <button type="submit" name="status" value="investigating" class="btn btn-secondary btn-sm" title="Mark as under investigation">Investigate</button>
-                        {% endif %}
-                        <button type="submit" name="status" value="resolved" class="btn btn-primary btn-sm">Resolve</button>
-                        <button type="submit" name="status" value="dismissed" class="btn btn-secondary btn-sm">Dismiss</button>
-                    </form>
+                <td style="min-width: 200px; max-width: 320px; line-height: 1.4; overflow-wrap: break-word;">
+                    {% if let Some(details) = rep.details %}
+                    <div style="font-size: 0.88rem; margin-bottom: 0.35rem;">{{ details }}</div>
                     {% else %}
-                    <div style="font-size: 0.8rem; color: var(--text-muted);">
-                        {% if let Some(n) = r.moderator_notes %}
-                        <span>Note: {{ n }}</span>
+                    <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.35rem;">No additional details provided.</div>
+                    {% endif %}
+                    {% if let Some(src_url) = rep.plagiarism_source_url %}
+                    <div style="font-size: 0.78rem; margin-bottom: 0.35rem;">
+                        Source: <a href="{{ src_url }}" target="_blank" rel="noopener" style="color: #818cf8; word-break: break-all;">{{ src_url }}</a>
+                    </div>
+                    {% endif %}
+                    <details class="id-disclosure">
+                        <summary>View Snapshot</summary>
+                        <pre style="margin: 0.4rem 0 0 0; padding: 0.5rem; background: #0b0f19; border: 1px solid var(--border-color); border-radius: 4px; font-size: 0.72rem; white-space: pre-wrap; max-height: 180px; overflow-y: auto; color: var(--text-muted);">{{ rep.content_snapshot }}</pre>
+                    </details>
+                </td>
+                <td style="white-space: nowrap;">
+                    <div style="margin-bottom: 0.35rem;">
+                        <span style="display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase;
+                            {% if rep.status == "open" %}background: var(--warning-bg); color: var(--warning);
+                            {% else if rep.status == "resolved" %}background: var(--success-bg); color: var(--success);
+                            {% else %}background: var(--surface-hover); color: var(--text-muted);{% endif %}">
+                            {{ rep.status }}
+                        </span>
+                    </div>
+                    <div style="font-family: monospace; font-size: 0.75rem; color: var(--text-muted);">
+                        {% if let Some(ticket) = rep.external_ticket_id %}
+                        {{ ticket }}
                         {% else %}
-                        <span>Resolved</span>
+                        Pending
                         {% endif %}
                     </div>
+                </td>
+                <td style="min-width: 220px;">
+                    {% if rep.is_open %}
+                    <div style="display: flex; flex-direction: column; gap: 0.45rem;">
+                        <form action="/reports/{{ rep.id }}/dismiss" method="POST" style="display: flex; gap: 0.35rem; align-items: center;">
+                            <input type="hidden" name="current_filter" value="{{ current_filter }}">
+                            <input type="hidden" name="page" value="{{ page }}">
+                            <input type="text" name="reason" placeholder="Dismiss reason..." aria-label="Dismiss reason" required style="padding: 0.25rem 0.5rem; font-size: 0.8rem; width: 135px;">
+                            <button type="submit" class="btn btn-secondary btn-sm">Dismiss</button>
+                        </form>
+                        {% if rep.can_quarantine %}
+                        <form action="/reports/{{ rep.id }}/quarantine" method="POST" style="display: flex; gap: 0.35rem; align-items: center;">
+                            <input type="hidden" name="current_filter" value="{{ current_filter }}">
+                            <input type="hidden" name="page" value="{{ page }}">
+                            <input type="text" name="reason" placeholder="Quarantine reason..." aria-label="Quarantine reason" required style="padding: 0.25rem 0.5rem; font-size: 0.8rem; width: 135px;">
+                            <button type="submit" class="btn btn-danger btn-sm">Quarantine</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                    {% else %}
+                    <span style="color: var(--text-muted); font-size: 0.8rem;">Closed</span>
                     {% endif %}
                 </td>
             </tr>
@@ -90,7 +130,7 @@
     <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 1.5rem; border-top: 1px solid var(--border-color); margin-top: 1rem;">
         <div>
             {% if has_prev_page %}
-            <a href="/reports?{% if !current_filter.is_empty() %}status={{ current_filter }}&{% endif %}page={{ page - 1 }}" class="btn btn-secondary btn-sm">&larr; Previous Page</a>
+            <a href="/reports?status={{ current_filter }}&page={{ page - 1 }}" class="btn btn-secondary btn-sm">&larr; Previous Page</a>
             {% endif %}
         </div>
         <div style="color: var(--text-muted); font-size: 0.85rem;">
@@ -98,7 +138,7 @@
         </div>
         <div>
             {% if has_next_page %}
-            <a href="/reports?{% if !current_filter.is_empty() %}status={{ current_filter }}&{% endif %}page={{ page + 1 }}" class="btn btn-secondary btn-sm">Next Page &rarr;</a>
+            <a href="/reports?status={{ current_filter }}&page={{ page + 1 }}" class="btn btn-secondary btn-sm">Next Page &rarr;</a>
             {% endif %}
         </div>
     </div>

@@ -1,18 +1,10 @@
-use crate::{auth::AdminUser, error::AdminError, state::AdminState};
+use crate::{
+    auth::AdminUser, error::AdminError, routes::audit_logs::AuditLogViewItem, state::AdminState,
+};
 use askama::Template;
 use askama_axum::IntoResponse;
 use axum::{extract::State, response::Response};
 use shared::services::moderation_service::{self, ModerationStats};
-use uuid::Uuid;
-
-pub struct ModerationReportItem {
-    pub id: Uuid,
-    pub target_type: String,
-    pub target_id: Uuid,
-    pub reason: String,
-    pub status: String,
-    pub created_at: String,
-}
 
 #[derive(Template)]
 #[template(path = "dashboard.html")]
@@ -21,7 +13,7 @@ pub struct DashboardTemplate {
     pub current_user_email: String,
     pub current_user_role: &'static str,
     pub stats: ModerationStats,
-    pub recent_reports: Vec<ModerationReportItem>,
+    pub recent_audit_logs: Vec<AuditLogViewItem>,
 }
 
 pub async fn dashboard_handler(
@@ -29,17 +21,23 @@ pub async fn dashboard_handler(
     admin_user: AdminUser,
 ) -> Result<Response, AdminError> {
     let stats = moderation_service::get_moderation_stats(state.db()).await?;
-    let reports_db = moderation_service::list_moderation_reports(state.db(), None, 5, 0).await?;
+    let logs_db = moderation_service::list_audit_logs(state.db(), None, 8, 0).await?;
 
-    let recent_reports = reports_db
+    let recent_audit_logs = logs_db
         .into_iter()
-        .map(|r| ModerationReportItem {
-            id: r.id,
-            target_type: r.target_type.as_str().to_string(),
-            target_id: r.target_id,
-            reason: r.reason,
-            status: r.status.as_str().to_string(),
-            created_at: r.created_at.format("%Y-%m-%d %H:%M").to_string(),
+        .map(|entry| AuditLogViewItem {
+            id: entry.id,
+            actor_username: entry.actor_username,
+            actor_email: entry.actor_email.unwrap_or_else(|| "N/A".to_string()),
+            target_user_id: entry.target_user_id,
+            target_username: entry.target_username,
+            target_entity_id: entry.target_entity_id,
+            target_entity_label: entry.target_entity_label,
+            action_type: entry.action_type.as_str().to_string(),
+            action_label: entry.action_type.display_label().to_string(),
+            reason: entry.reason,
+            ticket_reference: entry.ticket_reference,
+            created_at: entry.created_at.format("%Y-%m-%d %H:%M UTC").to_string(),
         })
         .collect();
 
@@ -48,7 +46,7 @@ pub async fn dashboard_handler(
         current_user_email: admin_user.email,
         current_user_role: admin_user.user.role.as_str(),
         stats,
-        recent_reports,
+        recent_audit_logs,
     };
 
     Ok(template.into_response())

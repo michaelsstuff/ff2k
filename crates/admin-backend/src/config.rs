@@ -11,6 +11,7 @@ pub struct AdminConfig {
     pub cf_policy_aud: String,
     pub super_admin_emails: Vec<String>,
     pub pepper_secret: String,
+    pub webhook_hmac_secret: String,
     pub dev_mode: bool,
 }
 
@@ -50,6 +51,10 @@ impl AdminConfig {
         let pepper_secret = env::var("PEPPER_SECRET")
             .unwrap_or_else(|_| "ff2k_development_pepper_secret_never_use_in_prod".to_string());
 
+        let webhook_hmac_secret = env::var("HELPDESK_WEBHOOK_SECRET").unwrap_or_else(|_| {
+            "ff2k_development_helpdesk_webhook_secret_never_use_in_prod".to_string()
+        });
+
         let dev_mode_str = env::var("DEV_MODE").unwrap_or_else(|_| "false".to_string());
         let dev_mode = dev_mode_str.eq_ignore_ascii_case("true") || dev_mode_str == "1";
 
@@ -62,6 +67,7 @@ impl AdminConfig {
             cf_policy_aud,
             super_admin_emails,
             pepper_secret,
+            webhook_hmac_secret,
             dev_mode,
         })
     }

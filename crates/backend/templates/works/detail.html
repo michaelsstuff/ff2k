@@ -8,6 +8,9 @@
     {% if work.rating.is_adult() %}
     <meta name="rating" content="RTA-5042-1996-1400-1579-RTA">
     {% endif %}
+    {% if turnstile_site_key.is_some() %}
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    {% endif %}
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
@@ -232,7 +235,7 @@
                 <span class="badge badge-complete" style="margin-left: 0.5rem; font-size: 0.75rem;">✓ Read</span>
                 {% endif %}
             </div>
-            <div style="color: var(--text-muted); font-size: 0.85rem; display: flex; gap: 0.75rem;">
+            <div style="color: var(--text-muted); font-size: 0.85rem; display: flex; gap: 0.75rem; align-items: center;">
                 <span>{{ ch.word_count }} words</span>
                 <span>⏱️ {{ ch.reading_time_formatted }}</span>
             </div>
@@ -288,6 +291,268 @@
             </template>
         </div>
     </div>
+
+    {% if is_logged_in %}
+    <div id="moderation-report-section"
+         style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);"
+         x-data="{
+             showReport: false,
+             selectedScope: 'work:{{ work.id }}',
+             targetType: 'work',
+             targetEntityId: '{{ work.id }}',
+             targetUrl: '/works/{{ work.slug }}',
+             category: 'spam',
+             sourceMode: 'internal',
+             searchQuery: '',
+             searchResults: [],
+             isSearching: false,
+             selectedWork: null,
+             externalUrl: '',
+             searchError: '',
+             applyScope(selection, customUrl) {
+                 this.selectedScope = selection;
+                 const parts = selection.split(':');
+                 this.targetType = parts[0];
+                 this.targetEntityId = parts[1];
+                 if (customUrl) {
+                     this.targetUrl = customUrl;
+                 } else if (this.$refs.scopeSelect) {
+                     const opt = this.$refs.scopeSelect.querySelector(`option[value='${selection}']`);
+                     if (opt && opt.dataset.url) {
+                         this.targetUrl = opt.dataset.url;
+                     }
+                 }
+             },
+             async searchWorks() {
+                 this.searchError = '';
+                 const q = this.searchQuery.trim();
+                 if (q.length < 2) {
+                     this.searchResults = [];
+                     return;
+                 }
+                 this.isSearching = true;
+                 try {
+                     const resp = await fetch(`/api/v1/works?q=${encodeURIComponent(q)}&limit=8`);
+                     if (resp.ok) {
+                         const payload = await resp.json();
+                         const list = payload.data || [];
+                         this.searchResults = list.filter(w => w.id !== '{{ work.id }}');
+                     }
+                 } catch (e) {
+                     this.searchResults = [];
+                 } finally {
+                     this.isSearching = false;
+                 }
+             },
+             selectSourceWork(w) {
+                 this.selectedWork = w;
+                 this.searchError = '';
+             },
+             validateReportSubmit(ev) {
+                 this.searchError = '';
+                 if (this.category === 'plagiarism') {
+                     if (this.sourceMode === 'internal' && !this.selectedWork) {
+                         ev.preventDefault();
+                         this.searchError = 'Please search and select the original story on FF2K, or switch to External Link.';
+                         return false;
+                     }
+                     if (this.sourceMode === 'external' && !this.externalUrl.trim()) {
+                         ev.preventDefault();
+                         this.searchError = 'Please provide an external link (https://...) to the original story.';
+                         return false;
+                     }
+                 }
+                 return true;
+             }
+         }">
+        <div style="text-align: right;">
+            <button type="button"
+                    @click="showReport = !showReport"
+                    style="background: none; border: none; color: var(--text-muted); font-size: 0.85rem; cursor: pointer; text-decoration: underline;">
+                🚩 Report this Work
+            </button>
+        </div>
+        <div x-show="showReport" style="margin-top: 1rem; padding: 1.25rem; background-color: var(--bg-color); border: 1px solid var(--border-color); border-radius: 8px;">
+            <h4 style="margin: 0 0 0.75rem 0; font-size: 1rem;">🚩 Submit Moderation Complaint</h4>
+            <form action="/reports" method="POST" @submit="validateReportSubmit($event)" style="display: flex; flex-direction: column; gap: 1rem;">
+                <input type="hidden" name="target_type" :value="targetType">
+                <input type="hidden" name="target_entity_id" :value="targetEntityId">
+
+                <!-- 1. Clear Story & Chapter Target Selection -->
+                <div style="padding: 0.85rem 1rem; background-color: var(--surface-color); border: 1px solid var(--border-color); border-radius: 6px; display: flex; flex-direction: column; gap: 0.65rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+                        <div style="font-size: 0.85rem;">
+                            <span style="color: var(--text-muted); font-weight: 600;">Target Story:</span>
+                            <strong style="color: var(--text-color); margin-left: 0.25rem;">{{ work.title }}</strong>
+                            <a href="/works/{{ work.slug }}" target="_blank" rel="noopener" style="font-size: 0.8rem; color: var(--primary); margin-left: 0.35rem; font-family: monospace;">(/works/{{ work.slug }})</a>
+                        </div>
+                        <span class="badge" style="font-size: 0.75rem;" x-text="targetType === 'work' ? 'Scope: Entire Story' : 'Scope: Specific Chapter'"></span>
+                    </div>
+
+                    <div>
+                        <label for="report-target-scope" style="display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 0.25rem; color: var(--text-muted);">
+                            Story or Chapter Being Reported (Selectable)
+                        </label>
+                        <select id="report-target-scope"
+                                x-ref="scopeSelect"
+                                x-model="selectedScope"
+                                @change="applyScope($event.target.value)"
+                                class="form-control"
+                                style="width: 100%; box-sizing: border-box;">
+                            <option value="work:{{ work.id }}" data-url="/works/{{ work.slug }}">Entire Story: {{ work.title }}</option>
+                            {% for ch in chapters %}
+                            <option value="chapter:{{ ch.id }}" data-url="/works/{{ work.slug }}/chapters/{{ ch.sequence_number }}">
+                                Chapter {{ ch.sequence_number }}: {{ ch.title }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                        <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.3rem;">
+                            Ticket Target Link: <a :href="targetUrl" target="_blank" rel="noopener" style="color: var(--primary); font-family: monospace;" x-text="targetUrl"></a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Violation Category -->
+                <div>
+                    <label for="report-category" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">Violation Category</label>
+                    <select id="report-category" name="category" x-model="category" required class="form-control" style="max-width: 320px;">
+                        <option value="spam">Spam</option>
+                        <option value="plagiarism">Plagiarism (Copied Story / Chapter)</option>
+                        <option value="harassment">Harassment</option>
+                        <option value="rating_violation">Rating Violation</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+
+                <!-- 3. Conditional Plagiarism Source Selector (Internal FF2K Story OR External Link) -->
+                <div x-show="category === 'plagiarism'"
+                     style="padding: 1rem; background-color: var(--surface-color); border: 1px solid var(--primary); border-radius: 6px; display: flex; flex-direction: column; gap: 0.75rem;">
+                    <div>
+                        <div style="font-size: 0.9rem; font-weight: 600; color: var(--text-color);">
+                            🔍 Original Story Source (Required for Plagiarism Complaints)
+                        </div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.15rem;">
+                            Select another story hosted on FF2K or enter a direct link to the original work so its link and similarity score are attached to the moderation ticket.
+                        </div>
+                    </div>
+
+                    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                        <button type="button"
+                                @click="sourceMode = 'internal'; searchError = ''"
+                                :style="sourceMode === 'internal' ? 'background-color: var(--primary); color: var(--btn-text-primary); border-color: var(--primary);' : 'background-color: var(--bg-color); color: var(--text-color); border-color: var(--border-color);'"
+                                class="btn"
+                                style="padding: 0.35rem 0.75rem; font-size: 0.8rem; border: 1px solid;">
+                            📚 Story Hosted on FF2K
+                        </button>
+                        <button type="button"
+                                @click="sourceMode = 'external'; searchError = ''"
+                                :style="sourceMode === 'external' ? 'background-color: var(--primary); color: var(--btn-text-primary); border-color: var(--primary);' : 'background-color: var(--bg-color); color: var(--text-color); border-color: var(--border-color);'"
+                                class="btn"
+                                style="padding: 0.35rem 0.75rem; font-size: 0.8rem; border: 1px solid;">
+                            🌐 External Link (URL)
+                        </button>
+                    </div>
+
+                    <!-- Mode A: Internal FF2K Story Picker -->
+                    <div x-show="sourceMode === 'internal'" style="display: flex; flex-direction: column; gap: 0.5rem;">
+                        <input type="hidden"
+                               name="plagiarism_source_work_id"
+                               :value="selectedWork ? selectedWork.id : ''"
+                               :disabled="category !== 'plagiarism' || sourceMode !== 'internal'">
+
+                        <template x-if="selectedWork">
+                            <div style="padding: 0.65rem 0.85rem; background-color: var(--bg-color); border: 1px solid var(--primary); border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                <div style="font-size: 0.85rem;">
+                                    <span style="color: var(--text-muted);">Selected Original FF2K Story:</span>
+                                    <strong style="color: var(--text-color); margin-left: 0.25rem;" x-text="selectedWork.title"></strong>
+                                    <a :href="'/works/' + selectedWork.slug" target="_blank" rel="noopener" style="color: var(--primary); font-family: monospace; font-size: 0.8rem; margin-left: 0.35rem;" x-text="'/works/' + selectedWork.slug"></a>
+                                </div>
+                                <button type="button" @click="selectedWork = null" class="badge" style="cursor: pointer; border: 1px solid var(--border-color); background: var(--surface-color); color: var(--text-muted);">
+                                    ✕ Change
+                                </button>
+                            </div>
+                        </template>
+
+                        <div x-show="!selectedWork">
+                            <label for="plagiarism-work-search" style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.25rem;">
+                                Search FF2K Stories by Title
+                            </label>
+                            <input type="text"
+                                   id="plagiarism-work-search"
+                                   x-model="searchQuery"
+                                   @input.debounce.300ms="searchWorks()"
+                                   placeholder="Type at least 2 characters to search stories on FF2K..."
+                                   class="form-control"
+                                   style="width: 100%; box-sizing: border-box;">
+                            <div x-show="isSearching" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.35rem;">
+                                Searching FF2K catalog...
+                            </div>
+                            <div x-show="!isSearching && searchResults.length > 0"
+                                 style="margin-top: 0.4rem; max-height: 200px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 6px; background-color: var(--bg-color);">
+                                <template x-for="item in searchResults" :key="item.id">
+                                    <div @click="selectSourceWork(item)"
+                                         style="padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--border-color); cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+                                        <div>
+                                            <div style="font-weight: 600; font-size: 0.85rem; color: var(--text-color);" x-text="item.title"></div>
+                                            <div style="font-size: 0.75rem; color: var(--text-muted);">
+                                                by <span x-text="(item.authors && item.authors.length) ? item.authors.join(', ') : 'Unknown'"></span>
+                                                &bull; <code style="font-family: monospace;" x-text="'/works/' + item.slug"></code>
+                                            </div>
+                                        </div>
+                                        <span class="badge" style="font-size: 0.75rem;">Select</span>
+                                    </div>
+                                </template>
+                            </div>
+                            <div x-show="!isSearching && searchQuery.trim().length >= 2 && searchResults.length === 0"
+                                 style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.35rem;">
+                                No matching other stories found on FF2K. You can also switch to <strong>External Link (URL)</strong> above.
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Mode B: External Story Link -->
+                    <div x-show="sourceMode === 'external'">
+                        <label for="report-plagiarism-url" style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.25rem;">
+                            Link to Original Story (External URL or Direct Link)
+                        </label>
+                        <input type="url"
+                               id="report-plagiarism-url"
+                               name="plagiarism_source_url"
+                               x-model="externalUrl"
+                               :disabled="category !== 'plagiarism' || sourceMode !== 'external'"
+                               :required="category === 'plagiarism' && sourceMode === 'external'"
+                               placeholder="https://archiveofourown.org/works/... or https://..."
+                               class="form-control"
+                               style="width: 100%; box-sizing: border-box;">
+                    </div>
+
+                    <div x-show="searchError" x-text="searchError" style="font-size: 0.82rem; color: #fca5a5; font-weight: 500;"></div>
+                </div>
+
+                <!-- 4. Additional Context -->
+                <div>
+                    <label for="report-details" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">Additional Details (Optional)</label>
+                    <textarea id="report-details" name="details" rows="3" maxlength="2000" placeholder="Provide specific context, chapter/paragraph references, or evidence..." class="form-control" style="width: 100%; box-sizing: border-box;"></textarea>
+                </div>
+
+                <!-- 5. Cloudflare Turnstile Verification Slot -->
+                {% if let Some(site_key) = turnstile_site_key %}
+                <div style="display: flex; flex-direction: column; gap: 0.35rem;">
+                    <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted);">Security Verification</label>
+                    <div class="cf-turnstile" data-sitekey="{{ site_key }}" data-theme="{{ current_theme }}" data-action="submit_report"></div>
+                </div>
+                {% else %}
+                <div data-turnstile-prepared="true" data-sitekey="" style="display: none;"></div>
+                {% endif %}
+
+                <div style="display: flex; justify-content: flex-end; gap: 0.5rem;">
+                    <button type="button" @click="showReport = false" class="btn" style="background: transparent; border: 1px solid var(--border-color); color: var(--text-muted); padding: 0.4rem 0.85rem; font-size: 0.85rem;">Cancel</button>
+                    <button type="submit" class="btn" style="padding: 0.4rem 0.85rem; font-size: 0.85rem;">Submit Report</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
 </div>
 {% endblock %}
 

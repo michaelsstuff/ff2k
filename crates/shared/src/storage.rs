@@ -254,6 +254,12 @@ mod tests {
             hibp_enabled: false,
             hibp_api_base_url: "https://api.pwnedpasswords.com".to_string(),
             hibp_timeout_ms: 1000,
+            helpdesk_api_url: None,
+            helpdesk_api_token: None,
+            turnstile_site_key: None,
+            turnstile_secret_key: None,
+            turnstile_verify_url: "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+                .to_string(),
         };
 
         let storage = BlobStorageClient::new(&config).await;

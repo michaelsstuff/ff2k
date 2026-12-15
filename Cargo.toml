@@ -40,11 +40,11 @@ argon2 = "0.5"
 rand = "0.8"
 ammonia = "4.0"
 utoipa = { version = "5.0", features = ["axum_extras", "chrono", "uuid"] }
-utoipa-swagger-ui = { version = "8.0", features = ["axum"] }
+utoipa-swagger-ui = { version = "10.0", features = ["vendored"] }
 askama = { version = "0.12", features = ["with-axum", "serde-json"] }
 askama_axum = "0.4"
-validator = { version = "0.19", features = ["derive"] }
-aws-sdk-s3 = { version = "1.52", default-features = false, features = ["sigv4a", "http-1x", "default-https-client", "rt-tokio"] }
+validator = { version = "0.21", features = ["derive"] }
+aws-sdk-s3 = { version = "1.52", default-features = false, features = ["http-1x", "default-https-client", "rt-tokio"] }
 aws-config = "1.5"
 aws-smithy-types = "=1.6.3"
 reqwest = { version = "0.12", features = ["json"] }
