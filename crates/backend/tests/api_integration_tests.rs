@@ -1743,11 +1743,18 @@ async fn test_user_reporting_submission_snapshot_and_duplicate_prevention() {
     .await
     .unwrap();
 
+    let chapter_s3_path = state
+        .storage()
+        .upload_chapter_html(work_id, chapter_id, "<p>Copied text</p>".to_string())
+        .await
+        .unwrap_or_else(|_| format!("chapters/{}/{}.html", work_id, chapter_id));
+
     sqlx::query(
-        "INSERT INTO chapters (id, work_id, title, sequence_number, content_html, word_count, is_published) VALUES ($1, $2, 'Copied Chapter 1', 1, '<p>Copied text</p>', 2, TRUE)",
+        "INSERT INTO chapters (id, work_id, title, sequence_number, s3_blob_path, word_count, published_at) VALUES ($1, $2, 'Copied Chapter 1', 1, $3, 2, NOW())",
     )
     .bind(chapter_id)
     .bind(work_id)
+    .bind(&chapter_s3_path)
     .execute(&db)
     .await
     .unwrap();

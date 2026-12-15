@@ -374,7 +374,7 @@ async fn test_worker_helpdesk_ticket_creation_populates_external_ticket_id() {
     .unwrap();
 
     let ticket_id =
-        worker::handlers::helpdesk::handle_create_helpdesk_ticket(&pool, &config, report_id)
+        worker::handlers::helpdesk::handle_create_helpdesk_ticket(&pool, None, &config, report_id)
             .await
             .expect("handle_create_helpdesk_ticket failed");
 
@@ -481,7 +481,7 @@ async fn test_worker_helpdesk_plagiarism_analysis_and_reporter_abuse_summary() {
     .await
     .unwrap();
 
-    let analysis = worker::handlers::helpdesk::resolve_plagiarism_analysis(&pool, &report)
+    let analysis = worker::handlers::helpdesk::resolve_plagiarism_analysis(&pool, None, &report)
         .await
         .expect("resolve_plagiarism_analysis failed")
         .expect("Expected Some(PlagiarismAnalysisSummary)");

@@ -271,8 +271,13 @@ async fn poll_and_execute_job(
             .await?;
         }
         BackgroundJob::CreateHelpdeskTicket { report_id } => {
-            let _ =
-                handlers::helpdesk::handle_create_helpdesk_ticket(db, config, report_id).await?;
+            let _ = handlers::helpdesk::handle_create_helpdesk_ticket(
+                db,
+                Some(storage),
+                config,
+                report_id,
+            )
+            .await?;
         }
         BackgroundJob::CheckAbandonedWorks => {
             handlers::abandonment::handle_check_abandoned_works(db).await?;

@@ -8,6 +8,7 @@ use shared::{
     },
     models::{ReportCategory, ReportTarget, UserReport},
     services::moderation_service,
+    BlobStorageClient,
 };
 use sqlx::PgPool;
 use std::time::Duration;
@@ -193,8 +194,37 @@ fn extract_work_id_from_snapshot(snapshot: &str) -> Option<Uuid> {
         .and_then(|s| Uuid::parse_str(s.trim()).ok())
 }
 
+async fn fetch_work_chapter_bodies(
+    db: &PgPool,
+    storage: Option<&BlobStorageClient>,
+    work_id: Uuid,
+) -> Result<Vec<String>, sqlx::Error> {
+    let Some(storage) = storage else {
+        return Ok(Vec::new());
+    };
+
+    let s3_paths: Vec<String> = sqlx::query_scalar(
+        "SELECT s3_blob_path FROM chapters WHERE work_id = $1 ORDER BY sequence_number ASC",
+    )
+    .bind(work_id)
+    .fetch_all(db)
+    .await?;
+
+    let mut bodies = Vec::with_capacity(s3_paths.len());
+    for path in s3_paths {
+        if let Ok(html) = storage.fetch_chapter_html(&path).await {
+            if !html.trim().is_empty() {
+                bodies.push(html);
+            }
+        }
+    }
+
+    Ok(bodies)
+}
+
 async fn compute_target_minhash_signature(
     db: &PgPool,
+    storage: Option<&BlobStorageClient>,
     work_id: Uuid,
     report: &UserReport,
 ) -> Result<Vec<u64>, sqlx::Error> {
@@ -220,12 +250,7 @@ async fn compute_target_minhash_signature(
         }
     }
 
-    let chapter_bodies: Vec<String> = sqlx::query_scalar(
-        "SELECT content_html FROM chapters WHERE work_id = $1 ORDER BY sequence_number ASC",
-    )
-    .bind(work_id)
-    .fetch_all(db)
-    .await?;
+    let chapter_bodies = fetch_work_chapter_bodies(db, storage, work_id).await?;
 
     if !chapter_bodies.is_empty() {
         return Ok(compute_minhash_signature(
@@ -246,6 +271,7 @@ async fn compute_target_minhash_signature(
 
 pub async fn resolve_plagiarism_analysis(
     db: &PgPool,
+    storage: Option<&BlobStorageClient>,
     report: &UserReport,
 ) -> Result<Option<PlagiarismAnalysisSummary>, sqlx::Error> {
     let target_work_id = match report.target_type {
@@ -320,7 +346,8 @@ pub async fn resolve_plagiarism_analysis(
             .await?;
 
             if let Some((claimed_title, claimed_slug, claimed_sig_opt)) = claimed_work_row {
-                let target_sig = compute_target_minhash_signature(db, work_id, report).await?;
+                let target_sig =
+                    compute_target_minhash_signature(db, storage, work_id, report).await?;
                 let claimed_sig = if let Some(sig_str) = claimed_sig_opt {
                     let parsed = deserialize_signature(&sig_str);
                     if !parsed.is_empty() {
@@ -329,12 +356,7 @@ pub async fn resolve_plagiarism_analysis(
                         Vec::new()
                     }
                 } else {
-                    let ch_bodies: Vec<String> = sqlx::query_scalar(
-                        "SELECT content_html FROM chapters WHERE work_id = $1 ORDER BY sequence_number ASC",
-                    )
-                    .bind(claimed_work_id)
-                    .fetch_all(db)
-                    .await?;
+                    let ch_bodies = fetch_work_chapter_bodies(db, storage, claimed_work_id).await?;
                     if !ch_bodies.is_empty() {
                         compute_minhash_signature(&ch_bodies.join("\n\n"), DEFAULT_NUM_HASHES)
                     } else {
@@ -362,7 +384,7 @@ pub async fn resolve_plagiarism_analysis(
     // 3. If this is explicitly a Plagiarism report and no match row was found yet,
     // run live MinHash comparison across the published corpus.
     if report.category == ReportCategory::Plagiarism && matches.is_empty() {
-        let target_sig = compute_target_minhash_signature(db, work_id, report).await?;
+        let target_sig = compute_target_minhash_signature(db, storage, work_id, report).await?;
 
         if !target_sig.is_empty() {
             let other_works: Vec<(Uuid, String, String, String)> = sqlx::query_as(
@@ -427,6 +449,7 @@ pub async fn resolve_plagiarism_analysis(
 
 pub async fn handle_create_helpdesk_ticket(
     db: &PgPool,
+    storage: Option<&BlobStorageClient>,
     config: &AppConfig,
     report_id: Uuid,
 ) -> Result<String, anyhow::Error> {
@@ -455,7 +478,7 @@ pub async fn handle_create_helpdesk_ticket(
     };
 
     let summary = moderation_service::get_reporter_history_summary(db, report.reporter_id).await?;
-    let plagiarism_analysis = resolve_plagiarism_analysis(db, &report).await?;
+    let plagiarism_analysis = resolve_plagiarism_analysis(db, storage, &report).await?;
 
     let ticket_body = format_helpdesk_ticket_body(&report, &summary, plagiarism_analysis.as_ref());
 
