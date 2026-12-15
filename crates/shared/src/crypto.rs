@@ -331,11 +331,7 @@ pub fn verify_engagement_token(
 
     let now = chrono::Utc::now().timestamp();
     // Enforce >= 5 seconds reading time and <= 3600 seconds (1 hour) validity.
-    if now < token_timestamp + 5 || now - token_timestamp > 3600 {
-        return false;
-    }
-
-    true
+    now >= token_timestamp + 5 && now - token_timestamp <= 3600
 }
 
 /// Computes an HMAC-SHA256 hex signature over a raw webhook payload (e.g., Zammad / FreeScout).
