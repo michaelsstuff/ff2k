@@ -1,6 +1,7 @@
 pub mod audit_logs;
 pub mod dashboard;
 pub mod health;
+pub mod reports;
 pub mod users;
 pub mod webhooks;
 
@@ -17,6 +18,15 @@ use axum::{
 pub fn create_router(state: AdminState) -> Router {
     let ui_router = Router::new()
         .route("/", get(dashboard::dashboard_handler))
+        .route("/reports", get(reports::list_reports_handler))
+        .route(
+            "/reports/:id/dismiss",
+            post(reports::dismiss_report_handler),
+        )
+        .route(
+            "/reports/:id/quarantine",
+            post(reports::quarantine_report_handler),
+        )
         .route("/audit-logs", get(audit_logs::list_audit_logs_handler))
         .route("/users", get(users::list_users_handler))
         .route("/users/:id/role", post(users::update_user_role_handler))

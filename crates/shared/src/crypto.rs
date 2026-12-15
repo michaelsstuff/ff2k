@@ -251,11 +251,7 @@ pub fn verify_ephemeral_like_token(
 
     let now = chrono::Utc::now().timestamp();
     // Valid for 10 minutes (600 seconds)
-    if token_timestamp > now + 5 || now - token_timestamp > 600 {
-        return false;
-    }
-
-    true
+    token_timestamp <= now + 5 && now - token_timestamp <= 600
 }
 
 /// Generates an HMAC-signed ephemeral engagement token bound to a work, IP subnet, and timestamp.

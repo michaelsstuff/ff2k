@@ -159,6 +159,25 @@ pub struct UserReport {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct AdminUserReportEntry {
+    pub id: Uuid,
+    pub reporter_id: Uuid,
+    pub reporter_username: String,
+    pub reporter_email: Option<String>,
+    pub target_type: ReportTarget,
+    pub target_entity_id: Uuid,
+    pub target_entity_label: Option<String>,
+    pub category: ReportCategory,
+    pub details: Option<String>,
+    pub plagiarism_source_url: Option<String>,
+    pub content_snapshot: String,
+    pub status: UserReportStatus,
+    pub external_ticket_id: Option<String>,
+    pub resolved_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Validate, utoipa::ToSchema)]
 pub struct CreateUserReportRequest {
     pub target_type: ReportTarget,

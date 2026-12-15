@@ -10,6 +10,12 @@ use uuid::Uuid;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
+
+    let if_empty = std::env::args().any(|arg| arg == "--if-empty")
+        || std::env::var("SEED_IF_EMPTY")
+            .map(|v| v.eq_ignore_ascii_case("true") || v == "1")
+            .unwrap_or(false);
+
     println!("🌱 Starting FF2K Comprehensive Seeder...");
 
     let config = AppConfig::load_from_env()?;
@@ -20,53 +26,64 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("⚡ Running database migrations...");
     ctx.run_migrations().await?;
 
-    // 1. Clean previous data
-    println!("🧹 Cleaning old test data...");
-    sqlx::query("DELETE FROM user_work_progress")
+    if if_empty {
+        let has_works: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM works)")
+            .fetch_one(&pool)
+            .await?;
+        if has_works {
+            println!("⏭️  Database already contains works; skipping --if-empty seed.");
+            return Ok(());
+        }
+        println!("📦 Database has no works yet; seeding initial test dataset...");
+    } else {
+        // 1. Clean previous data (full reset mode for local development / E2E tests)
+        println!("🧹 Cleaning old test data...");
+        sqlx::query("DELETE FROM user_work_progress")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM user_chapter_progress")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM work_likes").execute(&pool).await?;
+        sqlx::query("DELETE FROM series_works")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM series_authors")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM series").execute(&pool).await?;
+        sqlx::query("DELETE FROM chapters").execute(&pool).await?;
+        sqlx::query("DELETE FROM work_authors")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM work_fandoms")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM work_global_tags")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM work_scoped_tags")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM relationship_characters")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM tag_aliases")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM scoped_tags")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM works").execute(&pool).await?;
+        sqlx::query(
+            "DELETE FROM user_identities WHERE user_id != \x2700000000-0000-0000-0000-000000000000\x27",
+        )
         .execute(&pool)
         .await?;
-    sqlx::query("DELETE FROM user_chapter_progress")
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM work_likes").execute(&pool).await?;
-    sqlx::query("DELETE FROM series_works")
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM series_authors")
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM series").execute(&pool).await?;
-    sqlx::query("DELETE FROM chapters").execute(&pool).await?;
-    sqlx::query("DELETE FROM work_authors")
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM work_fandoms")
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM work_global_tags")
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM work_scoped_tags")
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM relationship_characters")
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM tag_aliases")
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM scoped_tags")
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM works").execute(&pool).await?;
-    sqlx::query(
-        "DELETE FROM user_identities WHERE user_id != \x2700000000-0000-0000-0000-000000000000\x27",
-    )
-    .execute(&pool)
-    .await?;
-    sqlx::query("DELETE FROM users WHERE id != \x2700000000-0000-0000-0000-000000000000\x27")
-        .execute(&pool)
-        .await?;
+        sqlx::query("DELETE FROM users WHERE id != \x2700000000-0000-0000-0000-000000000000\x27")
+            .execute(&pool)
+            .await?;
+    }
 
     let default_pwd_hash = shared::crypto::hash_password("Password123!").unwrap();
 

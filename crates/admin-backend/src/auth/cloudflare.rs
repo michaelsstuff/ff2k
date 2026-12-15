@@ -59,28 +59,28 @@ where
 #[derive(Clone)]
 pub struct JwksCache {
     client: reqwest::Client,
+    expected_issuer: String,
     certs_url: String,
     cached: Arc<RwLock<Option<(JwkSet, Instant)>>>,
 }
 
 impl JwksCache {
     pub fn new(team_domain: &str) -> Self {
-        let clean_domain = team_domain.trim_end_matches('/');
-        let certs_url =
+        let clean_domain = team_domain.trim().trim_end_matches('/');
+        let expected_issuer =
             if clean_domain.starts_with("http://") || clean_domain.starts_with("https://") {
-                format!("{}/cdn-cgi/access/certs", clean_domain)
+                clean_domain.to_string()
             } else {
-                format!(
-                    "https://{}.cloudflareaccess.com/cdn-cgi/access/certs",
-                    clean_domain
-                )
+                format!("https://{}.cloudflareaccess.com", clean_domain)
             };
+        let certs_url = format!("{}/cdn-cgi/access/certs", expected_issuer);
 
         Self {
             client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(10))
                 .build()
                 .unwrap_or_default(),
+            expected_issuer,
             certs_url,
             cached: Arc::new(RwLock::new(None)),
         }
@@ -88,6 +88,10 @@ impl JwksCache {
 
     pub fn certs_url(&self) -> &str {
         &self.certs_url
+    }
+
+    pub fn expected_issuer(&self) -> &str {
+        &self.expected_issuer
     }
 
     pub async fn get_decoding_key(&self, kid: &str) -> Result<DecodingKey, AdminError> {
@@ -155,6 +159,14 @@ impl JwksCache {
         token: &str,
         expected_aud: &str,
     ) -> Result<CfClaims, AdminError> {
+        let expected_aud = expected_aud.trim();
+        if expected_aud.is_empty() {
+            return Err(AdminError::Unauthorized(
+                "CF_POLICY_AUD is not configured; refusing to verify Cloudflare Access JWT"
+                    .to_string(),
+            ));
+        }
+
         let header = decode_header(token).map_err(AdminError::from)?;
         if header.alg != Algorithm::RS256 {
             return Err(AdminError::Unauthorized(format!(
@@ -170,21 +182,63 @@ impl JwksCache {
         let key = self.get_decoding_key(&kid).await?;
 
         let mut validation = Validation::new(Algorithm::RS256);
-        if !expected_aud.is_empty() {
-            validation.set_audience(&[expected_aud]);
-        } else {
-            validation.validate_aud = false;
-        }
+        validation.set_audience(&[expected_aud]);
+        validation.set_issuer(&[self.expected_issuer.as_str()]);
 
         let token_data = decode::<CfClaims>(token, &key, &validation).map_err(AdminError::from)?;
 
-        if !expected_aud.is_empty() && !token_data.claims.aud.iter().any(|a| a == expected_aud) {
+        if !token_data.claims.aud.iter().any(|a| a == expected_aud) {
             return Err(AdminError::Unauthorized(format!(
                 "Audience mismatch: expected '{}', found {:?}",
                 expected_aud, token_data.claims.aud
             )));
         }
 
+        if token_data.claims.iss.trim_end_matches('/') != self.expected_issuer {
+            return Err(AdminError::Unauthorized(format!(
+                "Issuer mismatch: expected '{}', found '{}'",
+                self.expected_issuer, token_data.claims.iss
+            )));
+        }
+
         Ok(token_data.claims)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_jwks_cache_normalizes_team_domain_and_issuer() {
+        let from_slug = JwksCache::new("ff2k");
+        assert_eq!(
+            from_slug.expected_issuer(),
+            "https://ff2k.cloudflareaccess.com"
+        );
+        assert_eq!(
+            from_slug.certs_url(),
+            "https://ff2k.cloudflareaccess.com/cdn-cgi/access/certs"
+        );
+
+        let from_url = JwksCache::new("https://ff2k.cloudflareaccess.com/");
+        assert_eq!(
+            from_url.expected_issuer(),
+            "https://ff2k.cloudflareaccess.com"
+        );
+        assert_eq!(
+            from_url.certs_url(),
+            "https://ff2k.cloudflareaccess.com/cdn-cgi/access/certs"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_verify_token_fails_closed_when_aud_is_empty() {
+        let cache = JwksCache::new("ff2k");
+        let err = cache
+            .verify_token("not-even-a-jwt", "")
+            .await
+            .expect_err("Empty CF_POLICY_AUD must fail closed");
+        assert!(matches!(err, AdminError::Unauthorized(_)));
     }
 }

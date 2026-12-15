@@ -814,6 +814,58 @@ pub async fn list_audit_logs(
     .await
 }
 
+pub async fn list_user_reports_for_admin(
+    pool: &PgPool,
+    status: Option<crate::models::UserReportStatus>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<crate::models::AdminUserReportEntry>, sqlx::Error> {
+    sqlx::query_as::<_, crate::models::AdminUserReportEntry>(
+        r#"
+        SELECT
+            ur.id,
+            ur.reporter_id,
+            reporter.username AS reporter_username,
+            reporter.email AS reporter_email,
+            ur.target_type,
+            ur.target_entity_id,
+            COALESCE(
+                w.title::text,
+                CASE
+                    WHEN c.id IS NOT NULL AND cw.title IS NOT NULL
+                        THEN cw.title::text || ' — Ch. ' || c.sequence_number::text || ': ' || c.title::text
+                    WHEN c.id IS NOT NULL
+                        THEN 'Ch. ' || c.sequence_number::text || ': ' || c.title::text
+                    ELSE NULL
+                END,
+                target_u.username
+            ) AS target_entity_label,
+            ur.category,
+            ur.details,
+            ur.plagiarism_source_url,
+            ur.content_snapshot,
+            ur.status,
+            ur.external_ticket_id,
+            ur.resolved_at,
+            ur.created_at
+        FROM user_reports ur
+        JOIN users reporter ON ur.reporter_id = reporter.id
+        LEFT JOIN works w ON ur.target_entity_id = w.id AND ur.target_type = 'work'
+        LEFT JOIN chapters c ON ur.target_entity_id = c.id AND ur.target_type = 'chapter'
+        LEFT JOIN works cw ON c.work_id = cw.id
+        LEFT JOIN users target_u ON ur.target_entity_id = target_u.id AND ur.target_type = 'user'
+        WHERE ($1::user_report_status IS NULL OR ur.status = $1)
+        ORDER BY ur.created_at DESC
+        LIMIT $2 OFFSET $3
+        "#,
+    )
+    .bind(status)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await
+}
+
 pub async fn list_moderation_reports(
     pool: &PgPool,
     status: Option<ReportStatus>,
