@@ -70,23 +70,20 @@ feature-depth = 1
 # A list of advisory IDs to ignore. Note that ignored advisories will still
 # output a note when they are encountered.
 ignore = [
-    "RUSTSEC-2026-0258",
+    # quick-xml via typst -> citationberg (awaiting upstream citationberg/typst bump)
     "RUSTSEC-2026-0194",
     "RUSTSEC-2026-0195",
-    "RUSTSEC-2026-0099",
-    "RUSTSEC-2026-0104",
-    "RUSTSEC-2026-0098",
-    "RUSTSEC-2026-0173",
-    "RUSTSEC-2025-0141",
-    "RUSTSEC-2024-0436",
-    "RUSTSEC-2026-0206",
-    "RUSTSEC-2026-0192",
-    "RUSTSEC-2024-0320",
 
-    #"RUSTSEC-0000-0000",
-    #{ id = "RUSTSEC-0000-0000", reason = "you can specify a reason the advisory is ignored" },
-    #"a-crate-that-is-yanked@0.1.1", # you can also ignore yanked crate versions if you wish
-    #{ crate = "a-crate-that-is-yanked@0.1.1", reason = "you can specify why you are ignoring the yanked crate" },
+    # Unmaintained crates in upstream / transitive dependencies
+    "RUSTSEC-2025-0141", # bincode (typst -> syntect)
+    "RUSTSEC-2024-0436", # paste (typst -> hayagriva)
+    "RUSTSEC-2026-0206", # rustybuzz (typst)
+    "RUSTSEC-2026-0192", # ttf-parser (typst)
+    "RUSTSEC-2024-0320", # yaml-rust (typst -> syntect)
+    "RUSTSEC-2024-0449", # unsafe-libyaml (typst -> hayagriva -> serde_yaml)
+    "RUSTSEC-2026-0374", # basic-toml (askama_derive 0.12 proc-macro)
+    "RUSTSEC-2026-0441", # pin-utils (aws-smithy-*)
+    "RUSTSEC-2026-0543", # chrono (core datetime dependency across sqlx/models)
 ]
 # If this is true, then cargo deny will use the git executable to fetch advisory database.
 # If this is false, then it uses a built-in git library.
