@@ -11,31 +11,39 @@ The system decouples fast relational metadata operations (**PostgreSQL**) from l
 ```mermaid
 flowchart TD
     Client["Clients (Web Browser / Native iOS & Android / API Apps)"]
-    
+    Staff["Staff (Moderators / Admins)"]
+    Helpdesk["External Helpdesk (Zammad / FreeScout)"]
+
     subgraph Edge["Cloudflare Edge Network"]
         CF_CDN["Cloudflare CDN (Edge Cache)"]
+        CF_Access["Cloudflare Access (Zero Trust JWT)"]
         CF_Geo["CF-IPCountry & Geo Headers"]
         AgeToken["HMAC Composite Age Key Validations"]
     end
 
-    subgraph BackendCluster["Axum Backend Monolith"]
-        AxumRouter["Axum Web & API Router (:3000)"]
+    subgraph BackendCluster["Axum Backend Monolith (:3000)"]
+        AxumRouter["Axum Web & API Router"]
         SSR["Web SSR (Askama + HTMX + Alpine.js)"]
         API["REST API v1 (/api/v1/* & OpenAPI)"]
         Extractors["Extractors (Session, ApiAuth, EdgeGeo, AgeGate)"]
     end
 
+    subgraph AdminCluster["Isolated Admin Service (:8081)"]
+        AdminRouter["Axum Admin UI & HMAC Webhooks"]
+    end
+
     subgraph DataStorage["Primary Storage & Cache"]
-        PG[("PostgreSQL 16\n(Strict Relational Metadata)")]
-        RedisStore[("Redis\n(Sessions, Queues, Token-Bucket)")]
+        PG[("PostgreSQL 16\n(Relational Metadata & Audit Logs)")]
+        RedisStore[("Redis 7\n(Sessions, Queues, Buffers, Rate Limits)")]
         S3Storage[("S3 / MinIO Object Storage\n(/chapters/*.html, EPUB/PDF)")]
     end
 
     subgraph Workers["Background Workers Node"]
         WorkerDaemon["Worker Process (Redis Consumer)"]
         Plagiarism["MinHash / LSH Fingerprinting"]
-        Fanout["Notification Fan-Out (Email / Push)"]
-        EpubBuilder["EPUB / PDF Exporters"]
+        HelpdeskSync["Helpdesk Ticket Dispatch & Trust Enrichment"]
+        Fanout["Notification Fan-Out & Batch Flushers"]
+        ExportEngine["export-engine (EPUB / Typst PDF)"]
     end
 
     Client --> CF_CDN
@@ -43,19 +51,27 @@ flowchart TD
     AxumRouter --> Extractors
     Extractors --> SSR
     Extractors --> API
-    
+
+    Staff --> CF_Access
+    CF_Access --> AdminRouter
+    Helpdesk -. HMAC Webhooks .-> AdminRouter
+
     SSR --> PG
     SSR --> RedisStore
     API --> PG
     API --> RedisStore
-    
+    AdminRouter --> PG
+    AdminRouter --> RedisStore
+
     AxumRouter --> S3Storage
     AxumRouter -. Push Jobs .-> RedisStore
     RedisStore -. Poll Jobs .-> WorkerDaemon
-    
+
     WorkerDaemon --> Plagiarism
+    WorkerDaemon --> HelpdeskSync
     WorkerDaemon --> Fanout
-    WorkerDaemon --> EpubBuilder
+    WorkerDaemon --> ExportEngine
+    HelpdeskSync -. Ticket API .-> Helpdesk
     WorkerDaemon --> PG
     WorkerDaemon --> S3Storage
 ```
@@ -86,60 +102,75 @@ To prevent tag explosion and maintain high-speed query indexing:
 
 ### 2.5 Shared Service-Oriented Architecture
 - Both SSR Web (`routes/web/`) and REST API (`routes/api/v1/`) act as lightweight transport layers.
-- Business rules, database queries (`sqlx`), Redis caching/buffering, and MinIO storage interactions are encapsulated in reusable, decoupled domain services under `crates/backend/src/services/` (transport & backend orchestration) and `crates/shared/src/services/` (`export_service` shared across backend and worker nodes).
+- Business rules, database queries (`sqlx`), Redis caching/buffering, and MinIO storage interactions are encapsulated in reusable, decoupled domain services under `crates/backend/src/services/` (transport & backend orchestration) and `crates/shared/src/services/` (`export_service` and `moderation_service` shared across backend, admin-backend, and worker nodes).
+
+### 2.6 Hybrid Helpdesk Moderation & Zero-Trust Admin
+- **Isolated Admin Microservice (`crates/admin-backend` on `:8081`):** Guarded by Cloudflare Access Zero Trust JWT assertions (`Cf-Access-Jwt-Assertion`), same-origin CSRF checks, and hardened response headers (`no-store`, strict CSP, `X-Frame-Options: DENY`).
+- **External Helpdesk Triage (Zammad / FreeScout):** User complaints submitted via web or API (with optional Cloudflare Turnstile verification and plagiarism source linking) are enriched asynchronously by the worker with content snapshots, MinHash/LSH plagiarism similarity checks, and reporter trust/abuse history before creating external helpdesk tickets.
+- **HMAC Webhooks & Immutable Audit Logs:** Moderators resolve tickets or execute `ban` / `ban_and_nuke` actions from the helpdesk via HMAC-SHA256 signed webhooks (`X-Helpdesk-Signature`), with every privileged action recorded in `moderation_audit_logs`.
 
 ---
 
 ## 3. Workspace Structure
 
-```
+```text
 ff2k/
 ├── Cargo.toml                  # Workspace manifest and centralized dependencies
 ├── .env.example                # Sample environment configuration
-├── STATUS.md                   # Live implementation status and phase breakdown
-├── migrations/                 # PostgreSQL schema migrations
-│   └── 20260831000001_initial_schema.sql
+├── KNOWN_SECURITY_ISSUES.md    # Tracked upstream security advisories & policy
+├── migrations/                 # 14 PostgreSQL schema migrations (000001..000014)
+├── tests/                      # Playwright end-to-end browser test suite
 ├── crates/
 │   ├── shared/                 # Core shared library crate
 │   │   └── src/
 │   │       ├── config.rs       # Environment and application configuration
-│   │       ├── crypto.rs       # Peppered HMAC ban hashing, Argon2id, Age tokens
+│   │       ├── content.rs      # HTML sanitization (ammonia) & word counts
+│   │       ├── crypto.rs       # Peppered HMAC bans, Argon2id, Age/Engagement/Webhook HMAC
 │   │       ├── db.rs           # PostgreSQL & Redis pool management
 │   │       ├── errors.rs       # AppError hierarchy with IntoResponse
-│   │       ├── export.rs       # EPUB & PDF rendering engines
 │   │       ├── fingerprint.rs  # MinHash / LSH similarity analysis
-│   │       ├── models/         # Relational database models and enums
+│   │       ├── models/         # Relational database models, DTOs, and enums
 │   │       ├── queue.rs        # Redis background job dispatching
 │   │       ├── services/       # Cross-crate shared domain services
-│   │       │   └── export_service.rs # EPUB/PDF status, quota & S3 presigned downloads
+│   │       │   ├── export_service.rs     # EPUB/PDF status, quota & S3 presigned downloads
+│   │       │   └── moderation_service.rs # Audit logs, bans/unbans, JIT staff & trust scores
 │   │       └── storage.rs      # S3/MinIO dual-client blob storage abstraction
-│   ├── backend/                # Axum web server and API monolith
+│   ├── export-engine/          # Standalone EPUB (zip) & PDF (Typst) rendering engine
+│   ├── backend/                # Axum web server and API monolith (:3000)
 │   │   ├── src/
 │   │   │   ├── main.rs         # Server setup, TCP listener, and graceful shutdown
 │   │   │   ├── state.rs        # AppState (DB + Redis + S3/MinIO + Config)
+│   │   │   ├── bin/seed.rs     # Local development database seeder
 │   │   │   ├── extractors/     # SessionAuth, ApiAuth, EdgeGeo, AgeGateContext
 │   │   │   ├── routes/
-│   │   │   │   ├── web/        # SSR handlers (Home, Works, Fandoms, Studio, Profile, Legal, age-de.xml)
-│   │   │   │   └── api/v1/     # REST API (health, works, exports, progress, tags, users) & OpenAPI
+│   │   │   │   ├── web/        # SSR handlers (Home, Works, Fandoms, Studio, Profile, Legal, SEO, .well-known, age-de.xml)
+│   │   │   │   └── api/v1/     # REST API (auth, health, works, progress, reports, tags, tokens, users) & OpenAPI
 │   │   │   └── services/       # Decoupled domain services & business logic
 │   │   │       ├── auth_service.rs             # Registration, login, identity ban checks
+│   │   │       ├── engagement_service.rs       # Unified likes/views engagement tokens
+│   │   │       ├── hibp_service.rs             # HaveIBeenPwned k-anonymity password check
 │   │   │       ├── likes_service.rs            # Authenticated & guest reading-proof story likes
 │   │   │       ├── reading_progress_service.rs # Chapter progress, reading shelf & stats
+│   │   │       ├── report_service.rs           # User complaint validation, snapshots & Turnstile
+│   │   │       ├── sitemap_service.rs          # Dynamic XML sitemaps with Redis caching
 │   │   │       ├── tag_service.rs              # Taxonomy, fandoms & canonical aliasing
 │   │   │       ├── token_service.rs            # Scoped Personal Access Tokens (PATs)
 │   │   │       ├── user_service.rs             # Profiles, identities & author metrics
+│   │   │       ├── views_service.rs            # Privacy-preserving Redis-buffered story views
+│   │   │       ├── well_known_service.rs       # RFC security.txt, PGP, OIDC/JWKS, app links
 │   │   │       └── work_service.rs             # Dynamic query builder, chapter CRUD, publishing
-│   │   └── templates/          # Askama HTML templates (index, legal, errors)
-│   ├── admin-backend/          # Isolated Admin & Moderation service (Cloudflare Access Zero Trust)
+│   │   └── templates/          # Askama HTML templates
+│   ├── admin-backend/          # Isolated Admin & Moderation service (:8081, Cloudflare Access)
 │   │   ├── src/
-│   │   │   ├── auth/           # Cloudflare Access JWT validation & Dev Mode bypass
-│   │   │   ├── routes/         # SSR handlers (Overview, Reports queue, User management, Health)
+│   │   │   ├── auth/           # Cloudflare Access JWT validation & compile-gated Dev Mode
+│   │   │   ├── routes/         # SSR handlers (Overview, Audit logs, Users, HMAC Webhooks, Health)
 │   │   │   └── main.rs         # Standalone HTTP service (:8081)
 │   │   └── templates/          # Askama admin control templates
-│   └── worker/                 # Background worker daemon
-│       └── src/
-│           ├── handlers/       # Queue handlers (export, abandonment, plagiarism, scoring)
-│           └── main.rs         # Redis queue consumer daemon
+│   ├── worker/                 # Background worker daemon
+│   │   └── src/
+│   │       ├── handlers/       # Queue handlers (export, helpdesk, likes, views, notifications, abandonment, plagiarism, scoring)
+│   │       └── main.rs         # Redis queue consumer daemon
+│   └── workspace-hack/         # Workspace feature unification crate
 ```
 
 ---
@@ -173,6 +204,7 @@ Confidential reports should be sent to:
 | `GET` | `/works/:slug` | Work summary, structured tags, author's note, and chapter list | Age Gate on adult works |
 | `GET` | `/works/:slug/like-button` | Ephemeral signed like button (Proof-of-Reading gate) | Public (10-min HMAC) |
 | `POST` | `/works/:slug/like` | Submit story like (Subnet limiting & LocalStorage persistence) | Ephemeral Token or Session |
+| `POST` | `/works/:slug/view` | Record story view (Redis-buffered, privacy-preserving) | Engagement Token or Session |
 | `GET` | `/works/:slug/chapters/:seq` | Chapter reader with sanitized HTML | Age Gate on adult works |
 | `GET` | `/works/:slug/export/epub` | HTTP 307 redirect to 10-min S3 presigned URL (or queues worker) | Public / Rate-limited |
 | `GET` | `/works/:slug/export/pdf` | HTTP 307 redirect to 10-min S3 presigned URL (or queues worker) | Public / Rate-limited |
@@ -187,6 +219,7 @@ Confidential reports should be sent to:
 | `GET` | `/users/:username/likes` | Public curated favorites collection (if enabled) | Public (if `likes_list_public`) |
 | `GET` | `/users/:username/reading-list` | Public reading shelf & progress list (if enabled) | Public (if `reading_list_public`) |
 | `POST` | `/profile/clear-reading-history` | Clears user's entire reading history | Authenticated |
+| `POST` | `/reports` | Submit content/user complaint to hybrid helpdesk pipeline (optional Turnstile) | Authenticated |
 | `POST` | `/author/become-author` | Promotes reader account to author privileges | Authenticated |
 | `GET` | `/author/dashboard` | Author Studio dashboard with stats & works | Author / Admin |
 | `GET` / `POST` | `/author/works/new` | Create draft work | Author / Admin |
@@ -199,20 +232,24 @@ Confidential reports should be sent to:
 | `GET` | `/legal/privacy` | Privacy Policy (GDPR / Ban List disclosure) | Public |
 | `GET` | `/legal/tos` | Terms of Service (Plagiarism / Tags policy) | Public |
 | `GET` | `/age-de.xml` | Machine-readable age classification XML | Public |
+| `GET` | `/robots.txt`, `/sitemap*.xml` | Crawler directives and Redis-cached XML sitemaps | Public |
+| `GET` | `/.well-known/*` | Discovery & security endpoints (`security.txt`, `pgp-key.txt`, `openid-configuration`, `jwks.json`, `webfinger`, app links) | Public |
 | `GET` | `/docs` / `/api/docs` | Interactive OpenAPI 3.1 Swagger UI | Public |
 
 ### Admin & Moderation Backend Endpoints (`:8081`)
-Guarded by Cloudflare Access Zero Trust JWT assertions (`Cf-Access-Jwt-Assertion`).
+UI routes are guarded by Cloudflare Access Zero Trust JWT assertions (`Cf-Access-Jwt-Assertion`) and same-origin CSRF middleware; helpdesk macro webhooks are authenticated via HMAC-SHA256 payload signatures (`X-Helpdesk-Signature` / `X-Webhook-Signature`).
 
 | Method | Endpoint | Description | Auth Requirement |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/` | Moderation overview & queue telemetry | Staff (Moderator / Admin) |
-| `GET` | `/reports` | Content infringement reports queue | Staff (Moderator / Admin) |
-| `POST` | `/reports/:id/resolve` | Resolve or dismiss report | Staff (Moderator / Admin) |
-| `GET` | `/users` | User management & identity inspection | Staff (Moderator / Admin) |
+| `GET` | `/` | Moderation overview, platform metrics & recent audit log | Staff (Moderator / Admin) |
+| `GET` | `/audit-logs` | Paginated immutable moderation audit log | Staff (Moderator / Admin) |
+| `GET` | `/users` | Paginated user management, identity inspection & reporter trust/abuse scores | Staff (Moderator / Admin) |
 | `POST` | `/users/:id/role` | Promote/demote user role | Admin |
-| `POST` | `/users/:id/ban` | Ban user and cryptographically hash identity | Staff (Moderator / Admin) |
-| `GET` | `/healthz` | Microservice health check | Public |
+| `POST` | `/users/:id/ban` | Ban (`ban` or `ban_and_nuke`) user and cryptographically hash identity | Staff (Moderator / Admin) |
+| `POST` | `/users/:id/unban` | Unban user and restore active account status | Staff (Moderator / Admin) |
+| `POST` | `/api/admin/webhooks/resolve-report` | Helpdesk macro webhook to dismiss or quarantine reported content | HMAC-SHA256 Webhook Signature |
+| `POST` | `/api/admin/webhooks/ban-user` | Helpdesk macro webhook to ban or ban-and-nuke a user | HMAC-SHA256 Webhook Signature |
+| `GET` | `/healthz` | Live PostgreSQL & Redis microservice health check | Public |
 
 
 ### REST API Endpoints (`/api/v1/*`)
@@ -228,6 +265,7 @@ Guarded by Cloudflare Access Zero Trust JWT assertions (`Cf-Access-Jwt-Assertion
 | `POST` | `/api/v1/works` | Create a new work | Authenticated |
 | `GET` | `/api/v1/works/:id` | Get work metadata | Age Gate on adult works |
 | `POST` | `/api/v1/works/:id/like` | Submit authenticated work like (**Anonymous disabled**) | **Bearer Token (`write:likes`)** |
+| `POST` | `/api/v1/works/:id/view` | Record story view (Redis buffered) | Public / Engagement Token |
 | `POST` | `/api/v1/works/:id/chapters` | Add chapter & upload HTML to MinIO | Author / Owner |
 | `GET` | `/api/v1/works/:id/chapters/:seq` | Fetch chapter metadata & S3 HTML body | Age Gate on adult works |
 | `GET` | `/api/v1/works/:id/export/status` | Check EPUB & PDF compilation status | Public |
@@ -243,7 +281,10 @@ Guarded by Cloudflare Access Zero Trust JWT assertions (`Cf-Access-Jwt-Assertion
 | `DELETE` | `/api/v1/tokens/:id` | Revoke Personal Access Token | Session Auth |
 | `GET` / `PATCH` | `/api/v1/users/me` | Get or update profile & preferences | Bearer Token / Session |
 | `GET` / `DELETE` | `/api/v1/users/me/reading-history` | Fetch categorized reading shelf or clear history | Bearer Token / Session |
+| `POST` | `/api/v1/users/preferences/theme` | Update persisted UI theme preference | Bearer Token / Session |
 | `GET` | `/api/v1/users/:username/reading-list` | Fetch public reading shelf for user | Public (if `reading_list_public`) |
+| `POST` | `/api/v1/reports` | Submit content/user report and queue external helpdesk ticket | Bearer Token / Session |
+| `GET` | `/api/v1/reports/me` | List moderation reports submitted by current user | Bearer Token / Session |
 
 
 

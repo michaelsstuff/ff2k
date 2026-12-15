@@ -63,7 +63,7 @@ We use a modified Git Flow tailored for alpha/pre-production and automated SemVe
    ```bash
    docker compose up --build
    ```
-   *This starts PostgreSQL, Redis, MinIO, the Axum Backend monolith (with auto-migrations on port 3000), and the Background Worker daemon.*
+   *This starts PostgreSQL, Redis, MinIO, the Axum Backend monolith (with auto-migrations on port 3000), the isolated Admin & Moderation service (on port 8081), and the Background Worker daemon.*
 
    *Alternatively, if developing locally with Cargo:*
    ```bash
@@ -73,11 +73,14 @@ We use a modified Git Flow tailored for alpha/pre-production and automated SemVe
    # 2. (Optional) Run test seed data
    cargo run --bin seed
 
-   # 3. Start Backend server
+   # 3. Start Backend server (:3000)
    cargo run --bin backend
 
    # 4. Start Worker daemon (in a separate terminal)
    cargo run --bin worker
+
+   # 5. Start Admin & Moderation backend (:8081, in a separate terminal)
+   cargo run --bin admin-backend
    ```
 
 ### 2.3 Test Accounts & Seed Credentials
@@ -94,7 +97,7 @@ cargo run --bin seed
 | Username | Role | Email | 18+ Age Verified | Purpose & Capabilities |
 | :--- | :--- | :--- | :--- | :--- |
 | **`admin1`** | **Admin** | `admin1@example.com` | **Yes (18+)** | System administration, Admin Center (`:8081`), Author Studio. |
-| **`mod1`** | **Moderator** | `mod1@example.com` | **Yes (18+)** | Content moderation, reports triage (`:8081`), Author Studio. |
+| **`mod1`** | **Moderator** | `mod1@example.com` | **Yes (18+)** | Content moderation, Admin Center user management & audit logs (`:8081`), Author Studio. |
 | **`author1`** | **Author** | `author1@example.com` | **Yes (18+)** | Author Studio (`/author/dashboard`), multi-chapter publishing, drafts. |
 | **`reader1`** | **Reader** | `reader1@example.com` | **Yes (18+)** | Adult reader (full access to Mature & Explicit content), reading shelf, favorites. |
 | **`reader2`** | **Reader** | `reader2@example.com` | **No (<18)** | Teen reader (General/Teen works only; 18+ adult content locked by age gate). |
@@ -136,7 +139,7 @@ We strictly enforce **Conventional Commits 1.0.0** across all commits and Pull R
 | `chore` | Maintenance and housekeeping | None | `chore: update .gitignore rules` |
 
 ### Recommended Scopes:
-- `backend`, `worker`, `shared`, `api`, `auth`, `services`, `export`, `tags`, `progress`, `db`, `s3`, `search`, `deps`, `infra`, `release`
+- `backend`, `admin`, `moderation`, `worker`, `shared`, `api`, `auth`, `services`, `export`, `tags`, `progress`, `db`, `s3`, `search`, `deps`, `infra`, `release`
 
 ### Breaking Changes:
 - Append `!` before the colon:
@@ -168,15 +171,22 @@ When contributing features or fixes to `crates/backend`, adhere to our decoupled
 
 ### 4.2 Reusable Domain Services
 - All database queries, Redis caching/buffering, S3 interactions, validation, and business rules belong in the domain service layer:
-  - **`crates/shared/src/services/` (Shared across backend & worker)**:
+  - **`crates/shared/src/services/` (Shared across backend, admin-backend & worker)**:
     - `export_service`: EPUB & PDF download checks, daily quotas, S3 presigned URL generation, and worker job dispatching.
+    - `moderation_service`: Immutable audit logs, user role updates, `ban` / `ban_and_nuke` / `unban` lifecycles, JIT staff provisioning, and reporter trust/abuse scoring.
   - **`crates/backend/src/services/` (Backend domain orchestration)**:
     - `auth_service`: User registration, credential checks, peppered ban lists.
+    - `engagement_service`: Ephemeral engagement tokens unifying likes and views.
+    - `hibp_service`: HaveIBeenPwned k-anonymity password breach verification.
     - `likes_service`: Story likes (both authenticated users and guest reading-proof tokens).
     - `reading_progress_service`: Reading progress tracking, chapter completion, reading list management.
+    - `report_service`: Content/user complaint validation, Turnstile verification, plagiarism source resolution, and helpdesk job dispatch.
+    - `sitemap_service`: Dynamic XML sitemap index and sub-sitemap generation with Redis caching.
     - `tag_service`: Global tags, fandom taxonomies, canonical alias resolution.
     - `token_service`: Personal Access Token (PAT) generation, hashing, and revocation.
     - `user_service`: User profile updates, role elevation, author statistics.
+    - `views_service`: Privacy-preserving, Redis-buffered story view tracking.
+    - `well_known_service`: RFC `security.txt`, PGP key, OIDC/JWKS, WebFinger, and mobile app links.
     - `work_service`: Work search/filtering, chapter CRUD, publishing lifecycle.
 - Return `Result<T, AppError>` from service methods so errors propagate cleanly to Axum handlers.
 
@@ -191,15 +201,18 @@ Before opening a Pull Request, please ensure all tests pass:
 cargo test --workspace
 
 # Run linter and formatting checks
-cargo fmt --check
+cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+
+# Run Playwright E2E tests (requires running backend, worker, and seeded DB)
+npx playwright test
 ```
 
 ---
 
 ## 6. Automated Versioning & Releases
 
-- **Alpha Builds (`develop`)**: Every push to `develop` automatically runs the full CI test suite and builds alpha container images tagged with the commit SHA (`develop-<sha>`) and pushed to GitHub Container Registry (`ghcr.io`).
+- **Alpha Builds (`develop`)**: Every push to `develop` automatically runs the CI test, lint, security audit, and Playwright E2E suites (container image publishing to `ghcr.io` is currently paused via workflow flag until production deployment is enabled).
 - **Production Releases (`main`)**: Automated via **`release-plz`**:
   - Merging `develop` into `main` triggers `release-plz` to open or update a dedicated **Release PR**.
   - The Release PR automatically determines SemVer bumps from Conventional Commits, updates `Cargo.toml`, and generates `CHANGELOG.md`.
