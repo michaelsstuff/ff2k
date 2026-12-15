@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use shared::{
     content::sanitize_html,
-    models::{CreateUserReportRequest, ReportTarget, User, UserReport},
+    models::{CreateUserReportRequest, ReportCategory, ReportTarget, User, UserReport},
     AppError, AppResult, BackgroundJob,
 };
 use std::time::Duration;
@@ -136,6 +136,13 @@ async fn resolve_plagiarism_source(
 
         let clean_url = raw_url.to_string();
         return Ok((None, Some(clean_url.clone()), Some(clean_url)));
+    }
+
+    if req.category == ReportCategory::Plagiarism {
+        return Err(AppError::ValidationError(
+            "Plagiarism reports must include either an original FF2K story or an external source URL."
+                .to_string(),
+        ));
     }
 
     Ok((None, None, None))
