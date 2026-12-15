@@ -35,6 +35,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         println!("📦 Database has no works yet; seeding initial test dataset...");
+        // Reset migration-seeded scoped tags so deterministic seeder UUIDs do not collide
+        // with unique_fandom_scoped_tag, while preserving any existing users.
+        sqlx::query("DELETE FROM relationship_characters")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM tag_aliases")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM scoped_tags")
+            .execute(&pool)
+            .await?;
     } else {
         // 1. Clean previous data (full reset mode for local development / E2E tests)
         println!("🧹 Cleaning old test data...");
@@ -129,7 +140,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         sqlx::query(
             "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at)
              VALUES ($1, $2, $3, $4, $5::DATE, $6, $7, $8, \x27active\x27, $9, $10, TRUE, TRUE, 220, NOW() - INTERVAL \x2745 days\x27, NOW())
-             ON CONFLICT (id) DO NOTHING"
+             ON CONFLICT DO NOTHING"
         )
         .bind(user_id)
         .bind(uname)
