@@ -5,8 +5,8 @@ use crate::{
 };
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
-    response::IntoResponse,
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
 use serde::{Deserialize, Serialize};
@@ -175,6 +175,17 @@ pub async fn list_works(
     }))
 }
 
+fn attach_api_rating_header(mut response: Response, rating: ContentRating) -> Response {
+    if let Some(val) = rating.filter_rating_value() {
+        if let Ok(header_val) = header::HeaderValue::from_str(val) {
+            response
+                .headers_mut()
+                .insert(header::HeaderName::from_static("rating"), header_val);
+        }
+    }
+    response
+}
+
 #[utoipa::path(
     get,
     path = "/api/v1/works/{work_id}",
@@ -192,17 +203,24 @@ pub async fn get_work(
     State(state): State<AppState>,
     Path(work_id): Path<Uuid>,
     age_ctx: AgeGateContext,
-) -> AppResult<impl IntoResponse> {
+) -> AppResult<Response> {
     let work = work_service::fetch_work_by_id(&state, work_id).await?;
+    let rating = work.rating;
 
     // Check Age Verification if Mature or Explicit
-    if work.rating.is_adult() {
-        age_ctx.require_adult_access()?;
+    if rating.is_adult() && !age_ctx.is_adult_verified {
+        return Ok(attach_api_rating_header(
+            AppError::AgeVerificationRequired.into_response(),
+            rating,
+        ));
     }
 
     let meta = work_service::fetch_work_full_metadata(&state, work).await?;
     let response = WorkResponse::from(meta);
-    Ok(Json(response))
+    Ok(attach_api_rating_header(
+        Json(response).into_response(),
+        rating,
+    ))
 }
 
 #[utoipa::path(
@@ -279,11 +297,15 @@ pub async fn get_chapter(
     Path((work_id, seq)): Path<(Uuid, i32)>,
     age_ctx: AgeGateContext,
     geo: EdgeGeo,
-) -> AppResult<impl IntoResponse> {
+) -> AppResult<Response> {
     let work = work_service::fetch_work_by_id(&state, work_id).await?;
+    let rating = work.rating;
 
-    if work.rating.is_adult() {
-        age_ctx.require_adult_access()?;
+    if rating.is_adult() && !age_ctx.is_adult_verified {
+        return Ok(attach_api_rating_header(
+            AppError::AgeVerificationRequired.into_response(),
+            rating,
+        ));
     }
 
     let mut chapter = work_service::get_chapter_details(&state, work_id, seq).await?;
@@ -293,7 +315,10 @@ pub async fn get_chapter(
         shared::crypto::sign_engagement_token(&work.id, &subnet, &state.config().edge_hmac_secret);
     chapter.engagement_token = Some(token);
 
-    Ok(Json(chapter))
+    Ok(attach_api_rating_header(
+        Json(chapter).into_response(),
+        rating,
+    ))
 }
 
 #[utoipa::path(
@@ -511,8 +536,11 @@ pub async fn download_epub_api(
         ));
     }
 
-    if work.rating.is_adult() {
-        age_ctx.require_adult_access()?;
+    if work.rating.is_adult() && !age_ctx.is_adult_verified {
+        return Ok(attach_api_rating_header(
+            AppError::AgeVerificationRequired.into_response(),
+            work.rating,
+        ));
     }
 
     match shared::services::export_service::request_export(
@@ -530,20 +558,26 @@ pub async fn download_epub_api(
         shared::services::export_service::ExportStatus::Ready {
             download_url,
             expires_in_seconds,
-        } => Ok((
-            StatusCode::OK,
-            Json(ExportReadyResponse {
-                status: "ready",
-                download_url,
-                expires_in_seconds,
-            }),
-        )
-            .into_response()),
-        shared::services::export_service::ExportStatus::Queued => Ok((
-            StatusCode::ACCEPTED,
-            Json(ExportStatusQueuedResponse { status: "queued" }),
-        )
-            .into_response()),
+        } => Ok(attach_api_rating_header(
+            (
+                StatusCode::OK,
+                Json(ExportReadyResponse {
+                    status: "ready",
+                    download_url,
+                    expires_in_seconds,
+                }),
+            )
+                .into_response(),
+            work.rating,
+        )),
+        shared::services::export_service::ExportStatus::Queued => Ok(attach_api_rating_header(
+            (
+                StatusCode::ACCEPTED,
+                Json(ExportStatusQueuedResponse { status: "queued" }),
+            )
+                .into_response(),
+            work.rating,
+        )),
     }
 }
 
@@ -579,8 +613,11 @@ pub async fn download_pdf_api(
         ));
     }
 
-    if work.rating.is_adult() {
-        age_ctx.require_adult_access()?;
+    if work.rating.is_adult() && !age_ctx.is_adult_verified {
+        return Ok(attach_api_rating_header(
+            AppError::AgeVerificationRequired.into_response(),
+            work.rating,
+        ));
     }
 
     match shared::services::export_service::request_export(
@@ -598,19 +635,25 @@ pub async fn download_pdf_api(
         shared::services::export_service::ExportStatus::Ready {
             download_url,
             expires_in_seconds,
-        } => Ok((
-            StatusCode::OK,
-            Json(ExportReadyResponse {
-                status: "ready",
-                download_url,
-                expires_in_seconds,
-            }),
-        )
-            .into_response()),
-        shared::services::export_service::ExportStatus::Queued => Ok((
-            StatusCode::ACCEPTED,
-            Json(ExportStatusQueuedResponse { status: "queued" }),
-        )
-            .into_response()),
+        } => Ok(attach_api_rating_header(
+            (
+                StatusCode::OK,
+                Json(ExportReadyResponse {
+                    status: "ready",
+                    download_url,
+                    expires_in_seconds,
+                }),
+            )
+                .into_response(),
+            work.rating,
+        )),
+        shared::services::export_service::ExportStatus::Queued => Ok(attach_api_rating_header(
+            (
+                StatusCode::ACCEPTED,
+                Json(ExportStatusQueuedResponse { status: "queued" }),
+            )
+                .into_response(),
+            work.rating,
+        )),
     }
 }

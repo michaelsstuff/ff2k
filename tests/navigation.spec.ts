@@ -47,6 +47,9 @@ test.describe('FF2K Navigation & Static Pages', () => {
     await expect(page.locator('footer a[href="/legal/privacy"]')).toBeVisible();
     await expect(page.locator('footer a[href="/legal/tos"]')).toBeVisible();
     await expect(page.locator('footer a[href="/docs"]')).toBeVisible();
-    await expect(page.locator('footer a[href="/age-de.xml"]')).toBeVisible();
+    await expect(page.locator('footer a[href="/age-de.xml"]')).toHaveCount(0);
+
+    const ageDeResp = await page.request.get('/age-de.xml');
+    expect(ageDeResp.status()).toBe(404);
   });
 });

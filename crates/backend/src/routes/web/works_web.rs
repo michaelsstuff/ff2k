@@ -540,6 +540,77 @@ impl WorksListTemplate {
 }
 
 #[derive(Template)]
+#[template(path = "works/age_gate.html")]
+pub struct AgeGateTemplate {
+    pub current_username: String,
+    pub current_user_role: String,
+    pub current_theme: String,
+    pub work: WorkFullMetadata,
+    pub work_view: WorkViewItem,
+    pub rating_str: String,
+    pub rating_class: String,
+    pub filter_rating_value: Option<&'static str>,
+    /// One of: "guest", "adult_disabled", "underage"
+    pub gate_state: &'static str,
+    pub next_url_encoded: String,
+}
+
+fn attach_rating_header(mut response: Response, rating: ContentRating) -> Response {
+    if let Some(val) = rating.filter_rating_value() {
+        if let Ok(header_val) = header::HeaderValue::from_str(val) {
+            response
+                .headers_mut()
+                .insert(header::HeaderName::from_static("rating"), header_val);
+        }
+    }
+    response
+}
+
+async fn render_age_gate_response(
+    state: &AppState,
+    work: shared::models::Work,
+    session_auth: &SessionAuth,
+    current_url: &str,
+) -> Response {
+    let rating = work.rating;
+    let rating_str = rating.display_name().to_string();
+    let rating_class = rating.css_class().to_string();
+    let filter_rating_value = rating.filter_rating_value();
+
+    let gate_state = match session_auth.user.as_ref() {
+        None => "guest",
+        Some(user) if user.is_age_verified && !user.adult_content_enabled => "adult_disabled",
+        Some(_) => "underage",
+    };
+
+    let meta = match work_service::fetch_work_full_metadata(state, work).await {
+        Ok(m) => m,
+        Err(e) => return render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let work_view = WorkViewItem::from(meta.clone());
+
+    let template = AgeGateTemplate {
+        current_username: session_auth.username(),
+        current_user_role: session_auth.role_str(),
+        current_theme: session_auth.theme().to_string(),
+        work: meta,
+        work_view,
+        rating_str,
+        rating_class,
+        filter_rating_value,
+        gate_state,
+        next_url_encoded: urlencoding::encode(current_url).into_owned(),
+    };
+
+    let mut response = (StatusCode::FORBIDDEN, template).into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("private, no-store"),
+    );
+    attach_rating_header(response, rating)
+}
+
+#[derive(Template)]
 #[template(path = "works/detail.html")]
 pub struct WorkDetailTemplate {
     pub current_username: String,
@@ -1153,28 +1224,8 @@ pub async fn get_work_web(
     };
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
-        let is_logged_in = session_auth.user.is_some();
         let current_url = format!("/works/{}", slug);
-        let (action_url, action_label) = if is_logged_in {
-            (
-                format!("/users/{}", session_auth.username()),
-                "Update Age Settings".to_string(),
-            )
-        } else {
-            (
-                format!("/login?next={}", current_url),
-                "Log in to Verify".to_string(),
-            )
-        };
-
-        return crate::error::render_html_error_with_action(
-            StatusCode::FORBIDDEN,
-            "Age verification is required to view this adult content.".to_string(),
-            action_url,
-            action_label,
-            current_username,
-            current_user_role,
-        );
+        return render_age_gate_response(&state, work, &session_auth, &current_url).await;
     }
 
     let meta = match work_service::fetch_work_full_metadata(&state, work.clone()).await {
@@ -1273,7 +1324,8 @@ pub async fn get_work_web(
         turnstile_site_key: state.config().turnstile_site_key.clone(),
     };
 
-    template.into_response()
+    let work_rating = template.work.rating;
+    attach_rating_header(template.into_response(), work_rating)
 }
 
 pub async fn download_epub_web(
@@ -1293,9 +1345,12 @@ pub async fn download_epub_web(
     };
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
-        return render_html_error(
-            StatusCode::FORBIDDEN,
-            "Age verification is required to download this adult content.".to_string(),
+        return attach_rating_header(
+            render_html_error(
+                StatusCode::FORBIDDEN,
+                "Age verification is required to download this adult content.".to_string(),
+            ),
+            work.rating,
         );
     }
 
@@ -1311,19 +1366,24 @@ pub async fn download_epub_web(
     )
     .await
     {
-        Ok(shared::services::export_service::ExportStatus::Ready { download_url, .. }) => (
-            StatusCode::TEMPORARY_REDIRECT,
-            [
-                (header::LOCATION, download_url),
+        Ok(shared::services::export_service::ExportStatus::Ready { download_url, .. }) => {
+            attach_rating_header(
                 (
-                    header::CACHE_CONTROL,
-                    "no-store, no-cache, must-revalidate".to_string(),
-                ),
-                (header::PRAGMA, "no-cache".to_string()),
-                (header::EXPIRES, "0".to_string()),
-            ],
-        )
-            .into_response(),
+                    StatusCode::TEMPORARY_REDIRECT,
+                    [
+                        (header::LOCATION, download_url),
+                        (
+                            header::CACHE_CONTROL,
+                            "no-store, no-cache, must-revalidate".to_string(),
+                        ),
+                        (header::PRAGMA, "no-cache".to_string()),
+                        (header::EXPIRES, "0".to_string()),
+                    ],
+                )
+                    .into_response(),
+                work.rating,
+            )
+        }
         Ok(shared::services::export_service::ExportStatus::Queued) => {
             Redirect::to(&format!("/works/{}?export_queued=epub", work.slug)).into_response()
         }
@@ -1352,9 +1412,12 @@ pub async fn download_pdf_web(
     };
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
-        return render_html_error(
-            StatusCode::FORBIDDEN,
-            "Age verification is required to download this adult content.".to_string(),
+        return attach_rating_header(
+            render_html_error(
+                StatusCode::FORBIDDEN,
+                "Age verification is required to download this adult content.".to_string(),
+            ),
+            work.rating,
         );
     }
 
@@ -1370,19 +1433,24 @@ pub async fn download_pdf_web(
     )
     .await
     {
-        Ok(shared::services::export_service::ExportStatus::Ready { download_url, .. }) => (
-            StatusCode::TEMPORARY_REDIRECT,
-            [
-                (header::LOCATION, download_url),
+        Ok(shared::services::export_service::ExportStatus::Ready { download_url, .. }) => {
+            attach_rating_header(
                 (
-                    header::CACHE_CONTROL,
-                    "no-store, no-cache, must-revalidate".to_string(),
-                ),
-                (header::PRAGMA, "no-cache".to_string()),
-                (header::EXPIRES, "0".to_string()),
-            ],
-        )
-            .into_response(),
+                    StatusCode::TEMPORARY_REDIRECT,
+                    [
+                        (header::LOCATION, download_url),
+                        (
+                            header::CACHE_CONTROL,
+                            "no-store, no-cache, must-revalidate".to_string(),
+                        ),
+                        (header::PRAGMA, "no-cache".to_string()),
+                        (header::EXPIRES, "0".to_string()),
+                    ],
+                )
+                    .into_response(),
+                work.rating,
+            )
+        }
         Ok(shared::services::export_service::ExportStatus::Queued) => {
             Redirect::to(&format!("/works/{}?export_queued=pdf", work.slug)).into_response()
         }
@@ -1576,28 +1644,8 @@ pub async fn read_chapter_web(
     };
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
-        let is_logged_in = session_auth.user.is_some();
         let current_url = format!("/works/{}/chapters/{}", slug, seq);
-        let (action_url, action_label) = if is_logged_in {
-            (
-                format!("/users/{}", session_auth.username()),
-                "Update Age Settings".to_string(),
-            )
-        } else {
-            (
-                format!("/login?next={}", current_url),
-                "Log in to Verify".to_string(),
-            )
-        };
-
-        return crate::error::render_html_error_with_action(
-            StatusCode::FORBIDDEN,
-            "Age verification is required to view this adult content.".to_string(),
-            action_url,
-            action_label,
-            current_username,
-            current_user_role,
-        );
+        return render_age_gate_response(&state, work, &session_auth, &current_url).await;
     }
 
     // Privacy-preserving unique view tracking in Redis
@@ -1683,7 +1731,8 @@ pub async fn read_chapter_web(
         turnstile_site_key: state.config().turnstile_site_key.clone(),
     };
 
-    template.into_response()
+    let work_rating = template.work_rating;
+    attach_rating_header(template.into_response(), work_rating)
 }
 
 #[derive(Template)]

@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::Type;
 use uuid::Uuid;
 
+/// Official RTA (Restricted To Adults) label recognized by Google SafeSearch and parental filters.
+pub const RTA_RATING_LABEL: &str = "RTA-5042-1996-1400-1577-RTA";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "content_rating", rename_all = "snake_case")]
@@ -51,6 +54,19 @@ impl ContentRating {
             ContentRating::Teen => "teen",
             ContentRating::Mature => "mature",
             ContentRating::Explicit => "explicit",
+        }
+    }
+
+    /// Machine-readable rating value for HTML `<meta name="rating">` and HTTP `Rating:` headers.
+    ///
+    /// - `Explicit` emits the official RTA adult label (`RTA-5042-1996-1400-1577-RTA`) for SafeSearch and parental filters.
+    /// - `Mature` emits `"mature"` (R-rated themes/violence without falsely labeling non-explicit stories as pornography).
+    /// - `General` and `Teen` return `None` so safe pages remain completely unflagged.
+    pub fn filter_rating_value(&self) -> Option<&'static str> {
+        match self {
+            ContentRating::General | ContentRating::Teen => None,
+            ContentRating::Mature => Some("mature"),
+            ContentRating::Explicit => Some(RTA_RATING_LABEL),
         }
     }
 }
@@ -432,6 +448,17 @@ mod tests {
 
         assert_eq!(ContentRating::Explicit.display_name(), "Explicit (18+)");
         assert_eq!(ContentRating::Explicit.css_class(), "explicit");
+    }
+
+    #[test]
+    fn test_content_rating_filter_metadata() {
+        assert_eq!(ContentRating::General.filter_rating_value(), None);
+        assert_eq!(ContentRating::Teen.filter_rating_value(), None);
+        assert_eq!(ContentRating::Mature.filter_rating_value(), Some("mature"));
+        assert_eq!(
+            ContentRating::Explicit.filter_rating_value(),
+            Some("RTA-5042-1996-1400-1577-RTA")
+        );
     }
 
     #[test]

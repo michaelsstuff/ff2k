@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+
+{% block title %}{{ work.title }} (Age Restricted) - FF2K{% endblock %}
+
+{% block meta_description %}{{ work.title }} ({{ rating_str }}) - {{ work.summary }}{% endblock %}
+
+{% block head_extra %}
+    {% if let Some(filter_rating) = filter_rating_value %}
+    <meta name="rating" content="{{ filter_rating }}">
+    {% endif %}
+    <meta name="robots" content="noindex, nofollow">
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "Book",
+        "name": {{ work.title|json }},
+        "description": {{ work.summary|json }},
+        "inLanguage": {{ work.language|json }},
+        "wordCount": {{ work.word_count }},
+        "numberOfPages": {{ work.chapter_count }},
+        "contentRating": {{ work.rating.schema_content_rating()|json }},
+        "typicalAgeRange": {{ work.rating.typical_age_range()|json }},
+        "author": [
+            {% for author in work.authors %}
+            {
+                "@type": "Person",
+                "name": {{ author|json }}
+            }{% if !loop.last %},{% endif %}
+            {% endfor %}
+        ],
+        "genre": [
+            {% for fandom in work.fandoms %}
+            {{ fandom.name|json }}{% if !loop.last %},{% endif %}
+            {% endfor %}
+        ]
+    }
+    </script>
+{% endblock %}
+
+{% block content %}
+<div class="reading-container">
+    <!-- Age-Gate Interstitial Banner -->
+    <section class="card"
+             role="region"
+             aria-labelledby="age-gate-heading"
+             style="border-color: {% if work.rating.css_class() == "explicit" %}var(--danger){% else %}var(--primary){% endif %}; background: var(--profile-hero-bg); margin-bottom: 1.5rem;">
+        <div style="display: flex; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
+            <div aria-hidden="true"
+                 style="width: 2.75rem; height: 2.75rem; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 1.35rem; flex-shrink: 0; background-color: {% if work.rating.css_class() == "explicit" %}var(--badge-explicit-bg){% else %}var(--badge-mature-bg){% endif %};">
+                🔒
+            </div>
+            <div style="flex: 1 1 260px; min-width: 0;">
+                <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.4rem;">
+                    <span class="badge {{ rating_class }}">{{ rating_str }}</span>
+                    <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;">Age-Restricted Story</span>
+                </div>
+
+                <h1 id="age-gate-heading" style="margin: 0 0 0.45rem 0; font-size: 1.4rem; line-height: 1.25;">
+                    Age Verification Required to Read
+                </h1>
+
+                {% if gate_state == "guest" %}
+                <p style="margin: 0 0 1.1rem 0; color: var(--text-muted); font-size: 0.94rem;">
+                    This story is rated <strong>{{ rating_str }}</strong> and requires a free 18+ verified account to read its chapters or download e-books. You can review the full tags and summary below before signing in.
+                </p>
+                <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+                    <a href="/login?next={{ next_url_encoded }}" class="btn" style="padding: 0.55rem 1.15rem; font-size: 0.92rem;">
+                        Log in to Verify Age
+                    </a>
+                    <a href="/register?next={{ next_url_encoded }}" class="btn-secondary" style="padding: 0.55rem 1rem; font-size: 0.92rem;">
+                        Create Free Account
+                    </a>
+                    <a href="/search" class="btn-secondary" style="padding: 0.55rem 0.95rem; font-size: 0.92rem;">
+                        &larr; Back to Search
+                    </a>
+                </div>
+                {% else if gate_state == "adult_disabled" %}
+                <p style="margin: 0 0 1.1rem 0; color: var(--text-muted); font-size: 0.94rem;">
+                    This story is rated <strong>{{ rating_str }}</strong>. Your account is 18+ verified, but adult content is currently turned off in your account preferences.
+                </p>
+                <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+                    <a href="/profile?tab=settings" class="btn" style="padding: 0.55rem 1.15rem; font-size: 0.92rem;">
+                        Enable Adult Content in Settings
+                    </a>
+                    <a href="/search" class="btn-secondary" style="padding: 0.55rem 0.95rem; font-size: 0.92rem;">
+                        &larr; Back to Search
+                    </a>
+                </div>
+                {% else %}
+                <p style="margin: 0 0 1.1rem 0; color: var(--text-muted); font-size: 0.94rem;">
+                    This story is rated <strong>{{ rating_str }}</strong>. Your account is registered as under 18 and cannot access mature or explicit stories.
+                </p>
+                <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+                    <a href="/search" class="btn" style="padding: 0.55rem 1.15rem; font-size: 0.92rem;">
+                        &larr; Back to Search
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    <!-- Full Story Metadata & Summary Preview (Story Content & Chapters Hidden) -->
+    <article class="card">
+        <div class="work-card-eyebrow" style="margin-bottom: 0.6rem;">
+            <div class="work-card-eyebrow-left">
+                <span class="badge {{ rating_class }}">{{ rating_str }}</span>
+                <span class="badge {{ work.completion_status.badge_class() }}">{{ work.completion_status.label() }}</span>
+                <span>&bull; {{ work.language|upper }}</span>
+            </div>
+            <time style="font-size: 0.82rem; color: var(--text-muted);">Updated {{ work_view.updated_at_label }}</time>
+        </div>
+
+        <h2 style="margin: 0 0 0.25rem 0; font-size: 1.5rem; color: var(--primary-light); line-height: 1.25;">
+            {{ work.title }}
+        </h2>
+
+        {% if !work_view.author_links.is_empty() %}
+        <div class="work-card-author" style="margin-bottom: 0.75rem;">
+            by
+            {% for (author_name, author_href) in work_view.author_links %}
+            <a href="{{ author_href }}">{{ author_name }}</a>{% if !loop.last %}, {% endif %}
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <div style="color: var(--text-muted); font-size: 0.88rem; display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin-bottom: 1.25rem;">
+            <span><strong>{{ work_view.word_count_formatted }}</strong> words</span>
+            <span><strong>{{ work.chapter_count }}</strong> {% if work.chapter_count == 1 %}chapter{% else %}chapters{% endif %}</span>
+            <span>⏱ {{ work_view.reading_time_formatted }}</span>
+            <span aria-label="{{ work_view.likes_count_formatted }} likes">❤️ <strong>{{ work_view.likes_count_formatted }}</strong></span>
+            <span aria-label="{{ work_view.views_count_formatted }} views">👁️ <strong>{{ work_view.views_count_formatted }}</strong></span>
+        </div>
+
+        <!-- Structured Tag Taxonomy -->
+        <div style="margin: 1.25rem 0; padding: 1rem; background-color: var(--bg-color); border-radius: 8px; display: flex; flex-direction: column; gap: 0.65rem; font-size: 0.88rem;">
+            {% if !work.fandoms.is_empty() %}
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem;">
+                <strong style="color: var(--text-muted); margin-right: 0.25rem;">Fandoms:</strong>
+                {% for fandom in work.fandoms %}
+                <a href="/search?inc_fandom={{ fandom.slug }}" class="badge badge-fandom">{{ fandom.name }}</a>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if !work_view.warning_chips.is_empty() %}
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem;">
+                <strong style="color: var(--text-muted); margin-right: 0.25rem;">Warnings:</strong>
+                {% for warning in work_view.warning_chips %}
+                <a href="/search?inc_tag={{ warning.slug }}"
+                   class="badge {% if warning.is_neutral %}badge-warning-neutral{% else %}badge-warning{% endif %}"
+                   {% if let Some(d) = warning.description %}title="{{ d }}"{% endif %}>{{ warning.name }}</a>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if !work.categories.is_empty() %}
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem;">
+                <strong style="color: var(--text-muted); margin-right: 0.25rem;">Categories:</strong>
+                {% for category in work.categories %}
+                <a href="/search?inc_tag={{ category.slug }}" class="badge badge-category"{% if let Some(d) = category.description %} title="{{ d }}"{% endif %}>{{ category.name }}</a>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if !work.relationships.is_empty() %}
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem;">
+                <strong style="color: var(--text-muted); margin-right: 0.25rem;">Relationships:</strong>
+                {% for r in work.relationships %}
+                <span class="badge badge-relation">{{ r }}</span>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if !work.characters.is_empty() %}
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem;">
+                <strong style="color: var(--text-muted); margin-right: 0.25rem;">Characters:</strong>
+                {% for ch in work.characters %}
+                <span class="badge badge-character">{{ ch }}</span>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if !work.flavors.is_empty() %}
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem;">
+                <strong style="color: var(--text-muted); margin-right: 0.25rem;">Tags &amp; Tropes:</strong>
+                {% for flavor in work.flavors %}
+                <a href="/search?inc_tag={{ flavor.slug }}" class="badge badge-flavor"{% if let Some(d) = flavor.description %} title="{{ d }}"{% endif %}>{{ flavor.name }}</a>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Summary -->
+        <div style="margin: 1.25rem 0; padding: 1rem; background-color: var(--bg-color); border-radius: 8px; border-left: 3px solid var(--primary);">
+            <h3 style="margin: 0 0 0.45rem 0; font-size: 0.95rem;">Summary</h3>
+            <p style="margin: 0; color: var(--text-color); font-size: 0.98rem; line-height: 1.6;">{{ work.summary }}</p>
+        </div>
+
+        <!-- Locked Story Footer Notice -->
+        <div style="margin-top: 1.25rem; padding: 0.9rem 1rem; border-radius: 8px; border: 1px dashed var(--border-color); color: var(--text-muted); font-size: 0.88rem; display: flex; align-items: center; gap: 0.5rem;">
+            <span aria-hidden="true">🔒</span>
+            <span>
+                Story chapters ({{ work.chapter_count }}) and offline downloads are hidden until age verification is completed.
+            </span>
+        </div>
+    </article>
+</div>
+{% endblock %}
