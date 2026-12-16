@@ -165,7 +165,7 @@ async fn test_sitemap_index_and_sub_sitemaps() {
         .unwrap();
     let pages_xml = String::from_utf8(body_bytes.to_vec()).unwrap();
     assert!(pages_xml.contains("<urlset"));
-    assert!(pages_xml.contains("http://localhost:3000/works"));
+    assert!(pages_xml.contains("http://localhost:3000/search"));
     assert!(pages_xml.contains("http://localhost:3000/fandoms"));
     assert!(pages_xml.contains("http://localhost:3000/legal/privacy"));
 
