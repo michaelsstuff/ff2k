@@ -56,6 +56,7 @@ The following upstream / transitive dependencies are flagged as unmaintained in 
 
 ## 3. Recently Resolved Advisories
 
+- **`jsonwebtoken` v9.3.1 (CVE-2026-25537 / GHSA-h395-gr6q-cpjc):** Upgraded `jsonwebtoken` to `10.4.0` (`features = ["aws_lc_rs"]`, reusing `aws-lc-rs`) and removed the unused `jsonwebtoken` dependency from `crates/backend/Cargo.toml`.
 - **`zip` v2.4.2 (yanked / 6 CVEs including RUSTSEC-2026-0367, 0368, 0369, 0429, 0545, 0548) & `zip` v9.0.4 (RUSTSEC-2026-0548):** Upgraded `utoipa-swagger-ui` to `10.0.2` (`vendored`, served via direct Axum 0.7 adapter) and updated `zip` to `9.9.0`, eliminating `zip` 2.x entirely.
 - **`proc-macro-error2` v2.0.1 (RUSTSEC-2026-0173):** Upgraded `validator` to `0.21.0` (`validator_derive` `0.20.1` uses `proc-macro-error3`).
 - **`crypto-bigint` v0.5.5 (RUSTSEC-2026-0387):** Removed unused `sigv4a` feature from `aws-sdk-s3` (standard S3/MinIO uses SigV4).
