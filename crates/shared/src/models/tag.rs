@@ -70,5 +70,6 @@ pub struct FandomTag {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct WorkTag {
     pub name: String,
+    pub slug: String,
     pub description: Option<String>,
 }

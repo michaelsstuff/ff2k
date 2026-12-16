@@ -156,12 +156,12 @@ pub async fn list_works(
     let offset = query.offset.unwrap_or(0);
     let filter = work_service::ListWorksFilter {
         fandom_id: query.fandom_id,
-        fandom_slug: None,
         query: query.q,
         sort: query.sort,
         is_adult_verified: age_ctx.is_adult_verified,
         limit,
         offset,
+        ..Default::default()
     };
 
     let total = work_service::count_published_works(&state, &filter).await?;

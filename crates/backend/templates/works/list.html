@@ -2,126 +2,932 @@
 
 {% block title %}Search & Browse Works - FF2K{% endblock %}
 
-{% block meta_description %}Explore and search fanfiction works on FF2K. Filter and sort by Date Updated, Highest Rated (Bayesian score), Most Popular, and Most Read.{% endblock %}
+{% block meta_description %}Explore and search fanfiction works on FF2K. Filter by fandom, ships, characters, tropes, warnings, rating, completion status, and word count.{% endblock %}
 
 {% block content %}
-<div style="margin-bottom: 2rem;">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
+<div x-data="worksBrowseApp()"
+     x-init="init()"
+     data-bootstrap="{{ builder_bootstrap_json }}">
+
+    <!-- Page Header -->
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;">
         <div>
-            <h2 style="margin: 0 0 0.25rem 0;">Search & Browse Works</h2>
-            <p style="color: var(--text-muted); margin: 0; font-size: 0.95rem;">Discover fanfiction across all fandoms with dynamic Bayesian ranking and customizable feeds.</p>
+            <h1 style="margin: 0 0 0.25rem 0; font-size: 1.75rem; line-height: 1.2;">Browse Works</h1>
+            <p style="color: var(--text-muted); margin: 0; font-size: 0.94rem;">
+                Discover stories across all fandoms, filter by tags, or build custom include/exclude queries.
+            </p>
         </div>
-        <div>
-            <span class="badge">Country: {{ country_code }}</span>
-        </div>
+        <button type="button"
+                @click="mobileFiltersOpen = !mobileFiltersOpen"
+                class="btn-secondary mobile-filter-toggle"
+                :aria-expanded="mobileFiltersOpen">
+            <span>☰ Filters</span>
+            {% if has_active_filters %}
+            <span class="badge badge-fandom" style="font-size: 0.72rem; padding: 0.1rem 0.45rem;">{{ active_chips.len() }}</span>
+            {% endif %}
+        </button>
     </div>
 
-    <!-- Search & Sorting Controls Bar -->
-    <div class="card" style="padding: 1.25rem; margin-bottom: 1.5rem;">
-        <form method="GET" action="/works" style="display: flex; flex-direction: column; gap: 1rem;">
-            <!-- Keyword Search Row -->
-            <div style="display: flex; gap: 0.5rem;">
-                <input type="text" name="q" value="{{ current_q }}" placeholder="Search stories by title, summary, or keywords..." style="flex: 1; padding: 0.6rem 1rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color); font-size: 0.95rem;">
-                <input type="hidden" name="sort" value="{{ current_sort }}">
-                <button type="submit" class="btn" style="padding: 0.6rem 1.25rem; font-weight: 500;">Search</button>
+    <div class="works-browse-layout">
+        <!-- ===============================================================
+             LEFT SIDEBAR: Simple-at-a-glance Filters (Collapsible on Mobile)
+             =============================================================== -->
+        <aside class="works-sidebar" :class="{ 'is-collapsed-mobile': !mobileFiltersOpen }" aria-label="Filter works">
+            <form method="GET" action="/works" x-data="{
+                minWords: '{{ min_words_str }}',
+                maxWords: '{{ max_words_str }}',
+                applyPreset(minVal, maxVal) {
+                    this.minWords = minVal;
+                    this.maxWords = maxVal;
+                }
+            }">
+                <!-- Preserve keyword, sort, and any advanced query builder filters -->
                 {% if !current_q.is_empty() %}
-                <a href="/works?sort={{ current_sort }}" class="btn" style="background-color: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-muted); padding: 0.6rem 1rem; text-decoration: none;">Clear</a>
+                <input type="hidden" name="q" value="{{ current_q }}">
+                {% endif %}
+                {% if current_sort != "date_updated" %}
+                <input type="hidden" name="sort" value="{{ current_sort }}">
+                {% endif %}
+                {% for f in exc_fandoms %}
+                <input type="hidden" name="exc_fandom" value="{{ f }}">
+                {% endfor %}
+                {% if fandom_mode != "any" %}
+                <input type="hidden" name="fandom_mode" value="{{ fandom_mode }}">
+                {% endif %}
+                {% for s in inc_scoped %}
+                <input type="hidden" name="inc_scoped" value="{{ s }}">
+                {% endfor %}
+                {% for s in exc_scoped %}
+                <input type="hidden" name="exc_scoped" value="{{ s }}">
+                {% endfor %}
+                {% if scoped_mode != "all" %}
+                <input type="hidden" name="scoped_mode" value="{{ scoped_mode }}">
+                {% endif %}
+                {% for t in inc_tags %}
+                <input type="hidden" name="inc_tag" value="{{ t }}">
+                {% endfor %}
+                {% for t in exc_tags %}
+                <input type="hidden" name="exc_tag" value="{{ t }}">
+                {% endfor %}
+                {% if tag_mode != "all" %}
+                <input type="hidden" name="tag_mode" value="{{ tag_mode }}">
+                {% endif %}
+                {% for r in exc_ratings %}
+                <input type="hidden" name="exc_rating" value="{{ r }}">
+                {% endfor %}
+                {% if !selected_author.is_empty() %}
+                <input type="hidden" name="author" value="{{ selected_author }}">
+                {% endif %}
+
+                <!-- 1. Fandom quick select -->
+                <div class="works-sidebar-section">
+                    <label for="sidebar-fandom" class="works-sidebar-label">Fandom</label>
+                    <select id="sidebar-fandom"
+                            name="inc_fandom"
+                            class="form-control"
+                            style="font-size: 0.88rem; padding: 0.5rem 0.65rem;">
+                        <option value="">All Fandoms</option>
+                        {% for f in fandom_options %}
+                        <option value="{{ f.slug }}" {% if inc_fandoms.len() == 1 && f.selected %}selected{% endif %}>{{ f.name }}</option>
+                        {% endfor %}
+                    </select>
+                    {% if inc_fandoms.len() > 1 %}
+                    <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.35rem;">
+                        {{ inc_fandoms.len() }} fandoms active via Query Builder.
+                    </div>
+                    {% for f in inc_fandoms %}
+                    <input type="hidden" name="inc_fandom" value="{{ f }}">
+                    {% endfor %}
+                    {% endif %}
+                </div>
+
+                <!-- 2. Content Rating -->
+                <div class="works-sidebar-section">
+                    <span class="works-sidebar-label">Rating</span>
+                    <div class="filter-pill-group">
+                        <label class="filter-pill-check">
+                            <input type="checkbox" name="rating" value="general" {% if self.has_rating("general") %}checked{% endif %}>
+                            <span>General</span>
+                        </label>
+                        <label class="filter-pill-check">
+                            <input type="checkbox" name="rating" value="teen" {% if self.has_rating("teen") %}checked{% endif %}>
+                            <span>Teen &amp; Up</span>
+                        </label>
+                        <label class="filter-pill-check">
+                            <input type="checkbox" name="rating" value="mature" {% if self.has_rating("mature") %}checked{% endif %}>
+                            <span>Mature</span>
+                        </label>
+                        {% if is_adult_verified %}
+                        <label class="filter-pill-check">
+                            <input type="checkbox" name="rating" value="explicit" {% if self.has_rating("explicit") %}checked{% endif %}>
+                            <span>Explicit (18+)</span>
+                        </label>
+                        {% else %}
+                        <span class="filter-pill-check is-disabled" title="Verify 18+ age in your account or age gate to browse Explicit works">
+                            <span>🔒 Explicit</span>
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- 3. Completion Status -->
+                <div class="works-sidebar-section">
+                    <span class="works-sidebar-label">Completion</span>
+                    <div class="filter-pill-group">
+                        <label class="filter-pill-check">
+                            <input type="checkbox" name="status" value="complete" {% if self.has_status("complete") %}checked{% endif %}>
+                            <span>Complete</span>
+                        </label>
+                        <label class="filter-pill-check">
+                            <input type="checkbox" name="status" value="in_progress" {% if self.has_status("in_progress") %}checked{% endif %}>
+                            <span>In Progress</span>
+                        </label>
+                        <label class="filter-pill-check">
+                            <input type="checkbox" name="status" value="abandoned" {% if self.has_status("abandoned") %}checked{% endif %}>
+                            <span>Abandoned</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 4. Word Count -->
+                <div class="works-sidebar-section">
+                    <span class="works-sidebar-label">Word Count</span>
+                    <div class="filter-pill-group" style="margin-bottom: 0.6rem;">
+                        <button type="button"
+                                @click="applyPreset('', '')"
+                                class="btn-secondary"
+                                :class="{ 'is-active': minWords === '' && maxWords === '' }"
+                                style="padding: 0.25rem 0.55rem; font-size: 0.78rem;">Any</button>
+                        <button type="button"
+                                @click="applyPreset('', '5000')"
+                                class="btn-secondary"
+                                :class="{ 'is-active': minWords === '' && maxWords === '5000' }"
+                                style="padding: 0.25rem 0.55rem; font-size: 0.78rem;">&lt; 5k</button>
+                        <button type="button"
+                                @click="applyPreset('5000', '25000')"
+                                class="btn-secondary"
+                                :class="{ 'is-active': minWords === '5000' && maxWords === '25000' }"
+                                style="padding: 0.25rem 0.55rem; font-size: 0.78rem;">5k–25k</button>
+                        <button type="button"
+                                @click="applyPreset('25000', '')"
+                                class="btn-secondary"
+                                :class="{ 'is-active': minWords === '25000' && maxWords === '' }"
+                                style="padding: 0.25rem 0.55rem; font-size: 0.78rem;">25k+</button>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem;">
+                        <input type="number"
+                               name="min_words"
+                               x-model="minWords"
+                               min="0"
+                               step="500"
+                               placeholder="Min"
+                               aria-label="Minimum word count"
+                               class="form-control"
+                               style="font-size: 0.84rem; padding: 0.42rem 0.55rem;">
+                        <input type="number"
+                               name="max_words"
+                               x-model="maxWords"
+                               min="0"
+                               step="500"
+                               placeholder="Max"
+                               aria-label="Maximum word count"
+                               class="form-control"
+                               style="font-size: 0.84rem; padding: 0.42rem 0.55rem;">
+                    </div>
+                </div>
+
+                <!-- 5. Language -->
+                <div class="works-sidebar-section">
+                    <label for="sidebar-lang" class="works-sidebar-label">Language</label>
+                    <select id="sidebar-lang"
+                            name="lang"
+                            class="form-control"
+                            style="font-size: 0.88rem; padding: 0.5rem 0.65rem;">
+                        <option value="">Any Language</option>
+                        {% for l in available_languages %}
+                        <option value="{{ l }}" {% if selected_lang.as_str() == l.as_str() %}selected{% endif %}>{{ l|upper }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <!-- Sidebar Actions -->
+                <div style="display: flex; gap: 0.5rem;">
+                    <button type="submit" class="btn" style="flex: 1; padding: 0.55rem 0.9rem; font-size: 0.88rem;">
+                        Apply Filters
+                    </button>
+                    {% if has_active_filters %}
+                    <a href="{{ reset_all_url }}" class="btn-secondary" style="padding: 0.55rem 0.75rem; font-size: 0.84rem;">
+                        Reset
+                    </a>
+                    {% endif %}
+                </div>
+
+                <!-- Shortcut to open Advanced Query Builder -->
+                <div style="margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color); text-align: center;">
+                    <button type="button"
+                            @click="showBuilder = !showBuilder; if (showBuilder) mobileFiltersOpen = false;"
+                            style="background: none; border: none; color: var(--primary-light); font-size: 0.82rem; font-weight: 600; cursor: pointer;">
+                        <span x-text="showBuilder ? 'Hide Query Builder' : 'Need Include / Exclude or ANY / ALL? Open Query Builder →'"></span>
+                    </button>
+                </div>
+            </form>
+        </aside>
+
+        <!-- ===============================================================
+             RIGHT MAIN COLUMN: Search Bar, Query Builder, Active Chips, Feed
+             =============================================================== -->
+        <section style="min-width: 0;">
+            <!-- Search, Query Builder & Sort Card -->
+            <div class="card" style="padding: 1.15rem 1.25rem; margin-bottom: 1rem;">
+                <!-- Simple Keyword Search Row -->
+                <form method="GET" action="/works" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                    <!-- Preserve active filters when submitting keyword search -->
+                    {% if current_sort != "date_updated" %}
+                    <input type="hidden" name="sort" value="{{ current_sort }}">
+                    {% endif %}
+                    {% for f in inc_fandoms %}
+                    <input type="hidden" name="inc_fandom" value="{{ f }}">
+                    {% endfor %}
+                    {% for f in exc_fandoms %}
+                    <input type="hidden" name="exc_fandom" value="{{ f }}">
+                    {% endfor %}
+                    {% if fandom_mode != "any" %}
+                    <input type="hidden" name="fandom_mode" value="{{ fandom_mode }}">
+                    {% endif %}
+                    {% for s in inc_scoped %}
+                    <input type="hidden" name="inc_scoped" value="{{ s }}">
+                    {% endfor %}
+                    {% for s in exc_scoped %}
+                    <input type="hidden" name="exc_scoped" value="{{ s }}">
+                    {% endfor %}
+                    {% if scoped_mode != "all" %}
+                    <input type="hidden" name="scoped_mode" value="{{ scoped_mode }}">
+                    {% endif %}
+                    {% for t in inc_tags %}
+                    <input type="hidden" name="inc_tag" value="{{ t }}">
+                    {% endfor %}
+                    {% for t in exc_tags %}
+                    <input type="hidden" name="exc_tag" value="{{ t }}">
+                    {% endfor %}
+                    {% if tag_mode != "all" %}
+                    <input type="hidden" name="tag_mode" value="{{ tag_mode }}">
+                    {% endif %}
+                    {% for r in selected_ratings %}
+                    <input type="hidden" name="rating" value="{{ r }}">
+                    {% endfor %}
+                    {% for r in exc_ratings %}
+                    <input type="hidden" name="exc_rating" value="{{ r }}">
+                    {% endfor %}
+                    {% for st in selected_statuses %}
+                    <input type="hidden" name="status" value="{{ st }}">
+                    {% endfor %}
+                    {% if !min_words_str.is_empty() %}
+                    <input type="hidden" name="min_words" value="{{ min_words_str }}">
+                    {% endif %}
+                    {% if !max_words_str.is_empty() %}
+                    <input type="hidden" name="max_words" value="{{ max_words_str }}">
+                    {% endif %}
+                    {% if !selected_lang.is_empty() %}
+                    <input type="hidden" name="lang" value="{{ selected_lang }}">
+                    {% endif %}
+                    {% if !selected_author.is_empty() %}
+                    <input type="hidden" name="author" value="{{ selected_author }}">
+                    {% endif %}
+
+                    <input type="text"
+                           name="q"
+                           value="{{ current_q }}"
+                           aria-label="Search stories by title, summary, or author"
+                           placeholder="Search stories by title, summary, or author..."
+                           class="form-control"
+                           style="flex: 1 1 240px; padding: 0.58rem 0.9rem; font-size: 0.94rem;">
+                    <button type="submit" class="btn" style="padding: 0.58rem 1.2rem; font-size: 0.92rem;">
+                        Search
+                    </button>
+                    {% if !current_q.is_empty() %}
+                    <a href="{{ clear_q_url }}" class="btn-secondary" style="padding: 0.58rem 0.9rem;">
+                        Clear
+                    </a>
+                    {% endif %}
+                    <button type="button"
+                            @click="showBuilder = !showBuilder"
+                            class="btn-secondary"
+                            :class="{ 'is-active': showBuilder || {{ advanced_rule_count }} > 0 }"
+                            :aria-expanded="showBuilder">
+                        <span>⚙ Query Builder</span>
+                        {% if advanced_rule_count > 0 %}
+                        <span class="badge badge-fandom" style="font-size: 0.72rem; padding: 0.08rem 0.45rem;">{{ advanced_rule_count }}</span>
+                        {% endif %}
+                    </button>
+                </form>
+
+                <!-- Expandable Advanced Query Builder Panel -->
+                <div x-show="showBuilder" style="display: none;" class="query-builder-panel">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.85rem;">
+                        <div>
+                            <div style="font-weight: 700; font-size: 0.96rem;">Advanced Query Builder</div>
+                            <div style="font-size: 0.8rem; color: var(--text-muted);">
+                                Combine Include (+) and Exclude (−) rules with per-group ALL/ANY matching. Exclusions hide any matching work.
+                            </div>
+                        </div>
+                        <button type="button" @click="showBuilder = false" class="btn-secondary" style="padding: 0.3rem 0.65rem; font-size: 0.78rem;">
+                            ✕ Close
+                        </button>
+                    </div>
+
+                    <!-- Per-group ALL / ANY Match Switches -->
+                    <div class="qb-modes-grid">
+                        <div class="qb-mode-box">
+                            <span class="qb-mode-title">Included Fandoms</span>
+                            <div class="qb-segmented" role="group" aria-label="Fandom match logic">
+                                <button type="button"
+                                        @click="fandomMode = 'any'"
+                                        :class="{ 'is-selected': fandomMode === 'any' }"
+                                        title="Match works in any selected fandom">
+                                    Match ANY (OR)
+                                </button>
+                                <button type="button"
+                                        @click="fandomMode = 'all'"
+                                        :class="{ 'is-selected': fandomMode === 'all' }"
+                                        title="Crossovers containing all selected fandoms">
+                                    Match ALL (AND)
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="qb-mode-box">
+                            <span class="qb-mode-title">Included Ships &amp; Characters</span>
+                            <div class="qb-segmented" role="group" aria-label="Ships and characters match logic">
+                                <button type="button"
+                                        @click="scopedMode = 'all'"
+                                        :class="{ 'is-selected': scopedMode === 'all' }"
+                                        title="Work must include every selected ship/character">
+                                    Match ALL (AND)
+                                </button>
+                                <button type="button"
+                                        @click="scopedMode = 'any'"
+                                        :class="{ 'is-selected': scopedMode === 'any' }"
+                                        title="Work can match any selected ship/character">
+                                    Match ANY (OR)
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="qb-mode-box">
+                            <span class="qb-mode-title">Included Tropes &amp; Tags</span>
+                            <div class="qb-segmented" role="group" aria-label="Tropes, categories, and warnings match logic">
+                                <button type="button"
+                                        @click="tagMode = 'all'"
+                                        :class="{ 'is-selected': tagMode === 'all' }"
+                                        title="Work must include every selected tag">
+                                    Match ALL (AND)
+                                </button>
+                                <button type="button"
+                                        @click="tagMode = 'any'"
+                                        :class="{ 'is-selected': tagMode === 'any' }"
+                                        title="Work can match any selected tag">
+                                    Match ANY (OR)
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Explicit Query Builder Form -->
+                    <form method="GET" action="/works" @submit.prevent="submitBuilder($el)">
+                        <!-- Preserve simple controls -->
+                        {% if !current_q.is_empty() %}
+                        <input type="hidden" name="q" value="{{ current_q }}">
+                        {% endif %}
+                        {% if current_sort != "date_updated" %}
+                        <input type="hidden" name="sort" value="{{ current_sort }}">
+                        {% endif %}
+                        {% for r in selected_ratings %}
+                        <input type="hidden" name="rating" value="{{ r }}">
+                        {% endfor %}
+                        {% for st in selected_statuses %}
+                        <input type="hidden" name="status" value="{{ st }}">
+                        {% endfor %}
+                        {% if !min_words_str.is_empty() %}
+                        <input type="hidden" name="min_words" value="{{ min_words_str }}">
+                        {% endif %}
+                        {% if !max_words_str.is_empty() %}
+                        <input type="hidden" name="max_words" value="{{ max_words_str }}">
+                        {% endif %}
+                        {% if !selected_lang.is_empty() %}
+                        <input type="hidden" name="lang" value="{{ selected_lang }}">
+                        {% endif %}
+
+                        <!-- Dynamic Rule Rows -->
+                        <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.85rem;">
+                            <template x-if="rules.length === 0">
+                                <div style="padding: 0.85rem 1rem; border: 1px dashed var(--border-color); border-radius: 8px; font-size: 0.85rem; color: var(--text-muted); text-align: center;">
+                                    No tag rules yet. Click <strong>+ Add Rule</strong> to include or exclude fandoms, ships, characters, tropes, warnings, or ratings.
+                                </div>
+                            </template>
+
+                            <template x-for="(rule, idx) in rules" :key="rule.uid">
+                                <div class="qb-rule-row">
+                                    <!-- Operator: Include (+) / Exclude (−) -->
+                                    <select x-model="rule.operator"
+                                            aria-label="Rule operator"
+                                            class="form-control"
+                                            style="font-size: 0.84rem; padding: 0.45rem 0.55rem; font-weight: 600;"
+                                            :style="rule.operator === 'exclude' ? 'border-color: var(--danger); color: var(--danger-text);' : 'border-color: var(--primary-light);'">
+                                        <option value="include">+ Include</option>
+                                        <option value="exclude">− Exclude</option>
+                                    </select>
+
+                                    <!-- Group selector -->
+                                    <select x-model="rule.group"
+                                            @change="onGroupChange(rule)"
+                                            aria-label="Rule field"
+                                            class="form-control"
+                                            style="font-size: 0.84rem; padding: 0.45rem 0.55rem;">
+                                        <option value="scoped">Ship / Character</option>
+                                        <option value="tag">Trope / Tag / Warning</option>
+                                        <option value="fandom">Fandom</option>
+                                        <option value="rating">Rating</option>
+                                    </select>
+
+                                    <!-- Value Control (Group-specific) -->
+                                    <div style="position: relative; min-width: 0;">
+                                        <!-- Fandom select -->
+                                        <template x-if="rule.group === 'fandom'">
+                                            <select x-model="rule.value" aria-label="Select fandom" class="form-control" style="font-size: 0.84rem; padding: 0.45rem 0.6rem;">
+                                                <option value="">Choose a fandom...</option>
+                                                <template x-for="f in fandoms" :key="f.slug">
+                                                    <option :value="f.slug" x-text="f.name"></option>
+                                                </template>
+                                            </select>
+                                        </template>
+
+                                        <!-- Global tag select (Warnings / Categories / Tropes) -->
+                                        <template x-if="rule.group === 'tag'">
+                                            <select x-model="rule.value" aria-label="Select tag" class="form-control" style="font-size: 0.84rem; padding: 0.45rem 0.6rem;">
+                                                <option value="">Choose a warning, category, or trope...</option>
+                                                <optgroup label="Warnings">
+                                                    <template x-for="t in globalTagsByType('warning')" :key="t.slug">
+                                                        <option :value="t.slug" x-text="t.name"></option>
+                                                    </template>
+                                                </optgroup>
+                                                <optgroup label="Categories">
+                                                    <template x-for="t in globalTagsByType('category')" :key="t.slug">
+                                                        <option :value="t.slug" x-text="t.name"></option>
+                                                    </template>
+                                                </optgroup>
+                                                <optgroup label="Tropes &amp; Flavors">
+                                                    <template x-for="t in globalTagsByType('flavor')" :key="t.slug">
+                                                        <option :value="t.slug" x-text="t.name"></option>
+                                                    </template>
+                                                </optgroup>
+                                            </select>
+                                        </template>
+
+                                        <!-- Rating select -->
+                                        <template x-if="rule.group === 'rating'">
+                                            <select x-model="rule.value" aria-label="Select rating" class="form-control" style="font-size: 0.84rem; padding: 0.45rem 0.6rem;">
+                                                <option value="">Choose a rating...</option>
+                                                <option value="general">General Audiences</option>
+                                                <option value="teen">Teen &amp; Up</option>
+                                                <option value="mature">Mature</option>
+                                                {% if is_adult_verified %}
+                                                <option value="explicit">Explicit (18+)</option>
+                                                {% endif %}
+                                            </select>
+                                        </template>
+
+                                        <!-- Scoped Tag (Ship / Character) live alias-resolving autocomplete -->
+                                        <template x-if="rule.group === 'scoped'">
+                                            <div style="position: relative;" @click.outside="rule.suggestions = []">
+                                                <input type="text"
+                                                       x-model="rule.value"
+                                                       @focus="fetchScopedSuggestions(rule)"
+                                                       @input.debounce.200ms="fetchScopedSuggestions(rule)"
+                                                       placeholder="Type ship, character, or alias (e.g. Ani/Padme, Spock)..."
+                                                       aria-label="Ship or character tag"
+                                                       autocomplete="off"
+                                                       class="form-control"
+                                                       style="font-size: 0.84rem; padding: 0.45rem 0.65rem;">
+                                                <div x-show="rule.suggestions && rule.suggestions.length > 0"
+                                                     class="qb-autocomplete-menu">
+                                                    <template x-for="item in rule.suggestions" :key="item.kind + ':' + item.value + ':' + (item.fandom_name || '')">
+                                                        <button type="button"
+                                                                class="qb-autocomplete-item"
+                                                                @click="selectSuggestion(rule, item)">
+                                                            <div>
+                                                                <span x-text="item.label" style="font-weight: 600;"></span>
+                                                                <span x-show="item.matched_alias"
+                                                                      style="font-size: 0.74rem; color: var(--primary-light); margin-left: 0.35rem;"
+                                                                      x-text="'(alias: ' + item.matched_alias + ')'"></span>
+                                                            </div>
+                                                            <div style="display: flex; align-items: center; gap: 0.35rem; flex-shrink: 0;">
+                                                                <span x-show="item.fandom_name"
+                                                                      style="font-size: 0.72rem; color: var(--text-muted);"
+                                                                      x-text="item.fandom_name"></span>
+                                                                <span class="badge"
+                                                                      :class="item.kind === 'relation' ? 'badge-relation' : 'badge-character'"
+                                                                      style="font-size: 0.7rem; padding: 0.1rem 0.4rem;"
+                                                                      x-text="item.kind === 'relation' ? 'Ship' : 'Char'"></span>
+                                                            </div>
+                                                        </button>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                        </template>
+                                    </div>
+
+                                    <!-- Remove Rule Button -->
+                                    <button type="button"
+                                            @click="removeRule(idx)"
+                                            class="btn-secondary"
+                                            aria-label="Remove rule"
+                                            title="Remove rule"
+                                            style="padding: 0.42rem 0.65rem; font-size: 0.84rem;">
+                                        ✕
+                                    </button>
+                                </div>
+                            </template>
+                        </div>
+
+                        <!-- Author filter + Builder Actions -->
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.65rem;">
+                            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                <button type="button" @click="addRule('include', 'scoped')" class="btn-secondary" style="padding: 0.42rem 0.75rem; font-size: 0.82rem;">
+                                    + Add Rule
+                                </button>
+                                <button type="button" @click="addRule('exclude', 'tag')" class="btn-secondary" style="padding: 0.42rem 0.75rem; font-size: 0.82rem;">
+                                    − Add Exclusion
+                                </button>
+                                <input type="text"
+                                       x-model="author"
+                                       placeholder="Filter by author..."
+                                       aria-label="Filter by author username"
+                                       class="form-control"
+                                       style="width: 185px; font-size: 0.82rem; padding: 0.42rem 0.65rem;">
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                <button type="button"
+                                        @click="clearRules()"
+                                        x-show="rules.length > 0 || author.length > 0"
+                                        class="btn-secondary"
+                                        style="padding: 0.42rem 0.75rem; font-size: 0.82rem;">
+                                    Clear Rules
+                                </button>
+                                <button type="submit" class="btn" style="padding: 0.48rem 1.05rem; font-size: 0.85rem;">
+                                    Apply Query
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Sorting & Result Count Row -->
+                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; border-top: 1px solid var(--border-color); margin-top: 0.9rem; padding-top: 0.85rem;">
+                    <nav aria-label="Sort works" style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+                        <span style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 0.15rem;">Sort:</span>
+                        <a href="{{ sort_date_updated_url }}"
+                           class="sort-pill {% if current_sort == "date_updated" || current_sort == "updated" %}is-active{% endif %}"
+                           {% if current_sort == "date_updated" || current_sort == "updated" %}aria-current="page"{% endif %}>
+                            🕒 Date Updated
+                        </a>
+                        <a href="{{ sort_highest_rated_url }}"
+                           class="sort-pill {% if current_sort == "highest_rated" || current_sort == "bayesian" %}is-active{% endif %}"
+                           {% if current_sort == "highest_rated" || current_sort == "bayesian" %}aria-current="page"{% endif %}
+                           title="Ranked by community rating balanced with sample size">
+                            ⭐ Highest Rated
+                        </a>
+                        <a href="{{ sort_most_popular_url }}"
+                           class="sort-pill {% if current_sort == "most_popular" || current_sort == "likes" %}is-active{% endif %}"
+                           {% if current_sort == "most_popular" || current_sort == "likes" %}aria-current="page"{% endif %}>
+                            ❤️ Most Popular
+                        </a>
+                        <a href="{{ sort_most_read_url }}"
+                           class="sort-pill {% if current_sort == "most_read" || current_sort == "views" %}is-active{% endif %}"
+                           {% if current_sort == "most_read" || current_sort == "views" %}aria-current="page"{% endif %}>
+                            👁️ Most Read
+                        </a>
+                    </nav>
+                    <div style="font-size: 0.84rem; color: var(--text-muted);">
+                        {% if total_results == 0 %}
+                        0 results
+                        {% else if total_results == 1 %}
+                        Showing <strong>1</strong> result
+                        {% else %}
+                        Showing <strong>{{ range_start }}–{{ range_end }}</strong> of <strong>{{ total_results_formatted }}</strong> results
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Active Filter Chips Strip -->
+            {% if !active_chips.is_empty() %}
+            <div class="active-filters-bar" aria-label="Active filters">
+                {% for chip in active_chips %}
+                <a href="{{ chip.remove_url }}"
+                   class="active-filter-chip {% if chip.kind == "include" %}is-include{% else if chip.kind == "exclude" %}is-exclude{% endif %}"
+                   title="{% if chip.kind == "toggle" %}Click to switch between Match ALL and Match ANY{% else %}Click to remove filter{% endif %}">
+                    {% if chip.kind == "include" %}<span>+</span>{% else if chip.kind == "exclude" %}<span>−</span>{% endif %}
+                    <span>{{ chip.label }}</span>
+                    {% if chip.kind == "toggle" %}
+                    <span aria-hidden="true" style="opacity: 0.8;">⇄</span>
+                    {% else %}
+                    <span aria-hidden="true" style="opacity: 0.75;">✕</span>
+                    {% endif %}
+                </a>
+                {% endfor %}
+                <a href="{{ reset_all_url }}" style="font-size: 0.8rem; color: var(--text-muted); margin-left: 0.25rem; text-decoration: underline;">
+                    Reset all
+                </a>
+            </div>
+            {% endif %}
+
+            <!-- ===========================================================
+                 SCANNABLE SINGLE-COLUMN WORK FEED
+                 =========================================================== -->
+            {% if works.is_empty() %}
+            <div class="card" style="text-align: center; padding: 3.5rem 1.5rem;">
+                <div style="font-size: 2.25rem; margin-bottom: 0.6rem;">🔍</div>
+                <h2 style="margin: 0 0 0.5rem 0; font-size: 1.25rem;">No matching works found</h2>
+                <p style="color: var(--text-muted); font-size: 0.94rem; margin: 0 0 1.25rem 0; max-width: 48ch; margin-left: auto; margin-right: auto;">
+                    {% if has_active_filters %}
+                    No stories matched your current search and filter rules. Try switching a group from <strong>ALL</strong> to <strong>ANY</strong>, removing an exclusion, or resetting filters.
+                    {% else %}
+                    No published stories are available yet.
+                    {% endif %}
+                </p>
+                {% if has_active_filters %}
+                <a href="/works" class="btn" style="padding: 0.55rem 1.2rem; font-size: 0.9rem;">Reset Filters &amp; View All</a>
                 {% endif %}
             </div>
+            {% else %}
+            <div class="works-feed">
+                {% for work in works %}
+                <article class="work-card">
+                    <!-- 1. Top Meta Eyebrow Row (prevents title crushing on mobile/desktop) -->
+                    <div class="work-card-eyebrow">
+                        <div class="work-card-eyebrow-left">
+                            <span class="badge {{ work.rating_class }}">{{ work.rating }}</span>
+                            <span class="badge {{ work.completion_status_class }}">{{ work.completion_status_label }}</span>
+                            <span>&bull; {{ work.language|upper }}</span>
+                        </div>
+                        <time style="font-size: 0.8rem; color: var(--text-muted);">Updated {{ work.updated_at_label }}</time>
+                    </div>
 
-            <!-- Sorting Tabs / Buttons -->
-            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; border-top: 1px solid var(--border-color); padding-top: 1rem;">
-                <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                    <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 0.25rem;">Sort By:</span>
-                    <a href="/works?sort=date_updated{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "date_updated" || current_sort == "updated" %}background-color: var(--primary); color: var(--btn-text-primary);{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
-                        🕒 Date Updated
-                    </a>
-                    <a href="/works?sort=highest_rated{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "highest_rated" || current_sort == "bayesian" %}background-color: var(--primary); color: var(--btn-text-primary);{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}" title="Ranked by Bayesian score balancing like ratio with sample size">
-                        ⭐ Highest Rated
-                    </a>
-                    <a href="/works?sort=most_popular{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "most_popular" || current_sort == "likes" %}background-color: var(--primary); color: var(--btn-text-primary);{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
-                        ❤️ Most Popular
-                    </a>
-                    <a href="/works?sort=most_read{% if !current_q.is_empty() %}&q={{ current_q }}{% endif %}" class="badge" style="padding: 0.45rem 0.85rem; text-decoration: none; font-size: 0.85rem; font-weight: 500; {% if current_sort == "most_read" || current_sort == "views" %}background-color: var(--primary); color: var(--btn-text-primary);{% else %}background-color: var(--bg-color); color: var(--text-muted); border: 1px solid var(--border-color);{% endif %}">
-                        👁️ Most Read
-                    </a>
-                </div>
-                <div style="font-size: 0.85rem; color: var(--text-muted);">
-                    Showing <strong>{{ works.len() }}</strong> result(s)
-                </div>
-            </div>
-        </form>
-    </div>
-</div>
+                    <!-- 2. Full-Width Title & Clickable Author(s) -->
+                    <div>
+                        <h3 class="work-card-title">
+                            <a href="/works/{{ work.slug }}">{{ work.title }}</a>
+                        </h3>
+                        {% if !work.author_links.is_empty() %}
+                        <div class="work-card-author">
+                            by
+                            {% for (author_name, author_href) in work.author_links %}
+                            <a href="{{ author_href }}">{{ author_name }}</a>{% if !loop.last %}, {% endif %}
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
 
-{% if works.is_empty() %}
-<div class="card" style="text-align: center; padding: 3.5rem 1.5rem;">
-    <div style="font-size: 2.5rem; margin-bottom: 0.75rem;">🔍</div>
-    <h3 style="margin: 0 0 0.5rem 0;">No matching works found</h3>
-    <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0 0 1.25rem 0;">
-        {% if !current_q.is_empty() %}
-        No stories matched your search for "{{ current_q }}". Try different keywords or clear your search query.
-        {% else %}
-        No published stories available yet.
-        {% endif %}
-    </p>
-    {% if !current_q.is_empty() %}
-    <a href="/works" class="btn">View All Works</a>
-    {% endif %}
-</div>
-{% else %}
-<div class="works-grid">
-{% for work in works %}
-<div class="work-card">
-    <div class="work-header">
-        <div>
-            <h3 style="margin: 0 0 0.25rem 0; font-size: 1.2rem;">
-                <a href="/works/{{ work.slug }}" style="color: var(--text-color); text-decoration: none;">{{ work.title }}</a>
-            </h3>
-            <div style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.5rem;">
-                by 
-                {% for author in work.authors %}
-                <strong style="color: var(--text-color);">{{ author }}</strong>{% if !loop.last %}, {% endif %}
+                    <!-- 3. Bounded Structured Tag Line:
+                            Always shows Fandoms + Warnings; caps Ships/Characters/Categories/Tropes at 8 inline with "+N more" -->
+                    {% if !work.fandoms.is_empty() || !work.warning_chips.is_empty() || !work.secondary_tags.is_empty() %}
+                    <div class="work-card-tags" x-data="{ expanded: false }">
+                        <!-- Always-visible Fandoms -->
+                        {% for fandom in work.fandoms %}
+                        <a href="/works?inc_fandom={{ fandom.slug }}" class="badge badge-fandom" title="Filter by fandom: {{ fandom.name }}">{{ fandom.name }}</a>
+                        {% endfor %}
+
+                        <!-- Always-visible Warnings (neutral styling for 'No Archive Warnings Apply') -->
+                        {% for warning in work.warning_chips %}
+                        <a href="/works?inc_tag={{ warning.slug }}"
+                           class="badge {% if warning.is_neutral %}badge-warning-neutral{% else %}badge-warning{% endif %}"
+                           {% if let Some(d) = warning.description %}title="{{ d }}"{% endif %}>{{ warning.name }}</a>
+                        {% endfor %}
+
+                        <!-- Secondary tags (Ships -> Characters -> Categories -> Tropes), capped at 8 inline -->
+                        {% for tag in work.secondary_tags %}
+                            {% if loop.index0 < 8 %}
+                            <a href="{{ tag.href }}"
+                               class="badge {{ tag.css_class }}"
+                               {% if let Some(d) = tag.description %}title="{{ d }}"{% endif %}>{{ tag.label }}</a>
+                            {% else %}
+                            <a href="{{ tag.href }}"
+                               x-show="expanded"
+                               style="display: none;"
+                               class="badge {{ tag.css_class }}"
+                               {% if let Some(d) = tag.description %}title="{{ d }}"{% endif %}>{{ tag.label }}</a>
+                            {% endif %}
+                        {% endfor %}
+
+                        {% if work.secondary_tags.len() > 8 %}
+                        <button type="button"
+                                @click="expanded = !expanded"
+                                class="work-tags-more-btn"
+                                :aria-expanded="expanded"
+                                x-text="expanded ? 'Show fewer' : '+ {{ work.secondary_tags.len() - 8 }} more tags'">
+                            + {{ work.secondary_tags.len() - 8 }} more tags
+                        </button>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    <!-- 4. Clamped Summary -->
+                    {% if !work.summary.is_empty() %}
+                    <p class="work-summary">{{ work.summary }}</p>
+                    {% endif %}
+
+                    <!-- 5. Clean Footer Metrics -->
+                    <div class="work-footer">
+                        <span class="work-stat-item"><strong>{{ work.word_count_formatted }}</strong> words</span>
+                        <span class="work-stat-item">
+                            <strong>{{ work.chapter_count }}</strong>
+                            {% if work.chapter_count == 1 %}chapter{% else %}chapters{% endif %}
+                        </span>
+                        <span class="work-stat-item" title="Estimated reading time">⏱ {{ work.reading_time_formatted }}</span>
+                        <span class="work-stat-item" title="Likes" aria-label="{{ work.likes_count_formatted }} likes">❤️ <strong>{{ work.likes_count_formatted }}</strong></span>
+                        <span class="work-stat-item" title="Views" aria-label="{{ work.views_count_formatted }} views">👁️ <strong>{{ work.views_count_formatted }}</strong></span>
+                    </div>
+                </article>
                 {% endfor %}
             </div>
-        </div>
-        <div style="display: flex; gap: 0.35rem; align-items: center; flex-shrink: 0;">
-            <span class="badge {{ work.completion_status_class }}">{{ work.completion_status_label }}</span>
-            <span class="badge {{ work.rating_class }}">{{ work.rating }}</span>
-        </div>
-    </div>
 
-    <!-- Tags Row -->
-    <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.75rem; font-size: 0.85rem;">
-        {% for fandom in work.fandoms %}
-        <a href="/fandoms/{{ fandom.slug }}" class="badge badge-fandom">{{ fandom.name }}</a>
-        {% endfor %}
-
-        {% for warning in work.warnings %}
-        <span class="badge badge-warning"{% if let Some(d) = warning.description %} title="{{ d }}"{% endif %}>{{ warning.name }}</span>
-        {% endfor %}
-        
-        {% for category in work.categories %}
-        <span class="badge badge-category"{% if let Some(d) = category.description %} title="{{ d }}"{% endif %}>{{ category.name }}</span>
-        {% endfor %}
-
-        {% for flavor in work.flavors %}
-        <span class="badge badge-flavor"{% if let Some(d) = flavor.description %} title="{{ d }}"{% endif %}>{{ flavor.name }}</span>
-        {% endfor %}
-    </div>
-
-    <div class="work-summary">{{ work.summary }}</div>
-
-    <div class="work-footer">
-        <span><strong>{{ work.word_count }}</strong> words</span>
-        <span><strong>{{ work.chapter_count }}</strong> chapter(s)</span>
-        <span>❤️ <strong>{{ work.likes_count }}</strong></span>
-        <span>👁️ <strong>{{ work.views_count }}</strong></span>
-        <span>Language: {{ work.language }}</span>
+            <!-- Pagination -->
+            {% if total_pages > 1 %}
+            <nav class="pagination-bar" aria-label="Pagination">
+                {% if let Some(prev) = prev_page_url %}
+                <a href="{{ prev }}" class="pagination-link">&larr; Prev</a>
+                {% endif %}
+                {% for pl in page_links %}
+                <a href="{{ pl.url }}"
+                   class="pagination-link {% if pl.is_current %}is-current{% endif %}"
+                   {% if pl.is_current %}aria-current="page"{% endif %}>{{ pl.page }}</a>
+                {% endfor %}
+                {% if let Some(next) = next_page_url %}
+                <a href="{{ next }}" class="pagination-link">Next &rarr;</a>
+                {% endif %}
+            </nav>
+            {% endif %}
+            {% endif %}
+        </section>
     </div>
 </div>
-{% endfor %}
-</div>
-{% endif %}
+
+<script>
+function worksBrowseApp() {
+    let nextUid = 1;
+    return {
+        mobileFiltersOpen: false,
+        showBuilder: false,
+        fandomMode: 'any',
+        scopedMode: 'all',
+        tagMode: 'all',
+        author: '',
+        rules: [],
+        fandoms: [],
+        globalTags: [],
+
+        init() {
+            try {
+                const raw = this.$el.dataset.bootstrap;
+                if (raw) {
+                    const data = JSON.parse(raw);
+                    this.fandomMode = data.fandom_mode || 'any';
+                    this.scopedMode = data.scoped_mode || 'all';
+                    this.tagMode = data.tag_mode || 'all';
+                    this.author = data.author || '';
+                    this.fandoms = data.fandoms || [];
+                    this.globalTags = data.global_tags || [];
+                    this.rules = (data.rules || []).map(r => ({
+                        uid: nextUid++,
+                        group: r.group || 'scoped',
+                        operator: r.operator || 'include',
+                        value: r.value || '',
+                        suggestions: [],
+                    }));
+                }
+            } catch (e) {
+                console.warn('Failed to hydrate query builder state', e);
+            }
+        },
+
+        globalTagsByType(t) {
+            return this.globalTags.filter(item => item.tag_type === t);
+        },
+
+        addRule(operator, group) {
+            this.rules.push({
+                uid: nextUid++,
+                group: group || 'scoped',
+                operator: operator || 'include',
+                value: '',
+                suggestions: [],
+            });
+        },
+
+        removeRule(idx) {
+            this.rules.splice(idx, 1);
+        },
+
+        onGroupChange(rule) {
+            rule.value = '';
+            rule.suggestions = [];
+        },
+
+        clearRules() {
+            this.rules = [];
+            this.author = '';
+            this.fandomMode = 'any';
+            this.scopedMode = 'all';
+            this.tagMode = 'all';
+        },
+
+        activeIncludedFandoms() {
+            return this.rules
+                .filter(r => r.group === 'fandom' && r.operator === 'include' && r.value)
+                .map(r => r.value);
+        },
+
+        async fetchScopedSuggestions(rule) {
+            const q = (rule.value || '').trim();
+            const fandoms = this.activeIncludedFandoms();
+            const params = new URLSearchParams();
+            params.set('kind', 'scoped');
+            params.set('limit', '12');
+            if (q.length > 0) params.set('q', q);
+            if (fandoms.length > 0) params.set('fandoms', fandoms.join(','));
+
+            try {
+                const resp = await fetch('/api/v1/tags/search?' + params.toString());
+                if (resp.ok) {
+                    const payload = await resp.json();
+                    rule.suggestions = payload.data || [];
+                }
+            } catch (e) {
+                rule.suggestions = [];
+            }
+        },
+
+        selectSuggestion(rule, item) {
+            rule.value = item.value;
+            rule.suggestions = [];
+        },
+
+        submitBuilder(formEl) {
+            const params = new URLSearchParams();
+            // Copy preserved hidden inputs from the form
+            const fd = new FormData(formEl);
+            for (const [k, v] of fd.entries()) {
+                if (typeof v === 'string' && v.trim() !== '') {
+                    params.append(k, v.trim());
+                }
+            }
+
+            let incFandomCount = 0;
+            let incScopedCount = 0;
+            let incTagCount = 0;
+
+            for (const r of this.rules) {
+                const val = (r.value || '').trim();
+                if (!val) continue;
+                const isInc = r.operator === 'include';
+
+                if (r.group === 'fandom') {
+                    params.append(isInc ? 'inc_fandom' : 'exc_fandom', val);
+                    if (isInc) incFandomCount++;
+                } else if (r.group === 'scoped') {
+                    params.append(isInc ? 'inc_scoped' : 'exc_scoped', val);
+                    if (isInc) incScopedCount++;
+                } else if (r.group === 'tag') {
+                    params.append(isInc ? 'inc_tag' : 'exc_tag', val);
+                    if (isInc) incTagCount++;
+                } else if (r.group === 'rating') {
+                    if (isInc) {
+                        if (!params.getAll('rating').includes(val)) {
+                            params.append('rating', val);
+                        }
+                    } else {
+                        params.append('exc_rating', val);
+                    }
+                }
+            }
+
+            if (incFandomCount > 0 && this.fandomMode !== 'any') {
+                params.set('fandom_mode', this.fandomMode);
+            }
+            if (incScopedCount > 0 && this.scopedMode !== 'all') {
+                params.set('scoped_mode', this.scopedMode);
+            }
+            if (incTagCount > 0 && this.tagMode !== 'all') {
+                params.set('tag_mode', this.tagMode);
+            }
+            if (this.author.trim() !== '') {
+                params.set('author', this.author.trim());
+            }
+
+            const qs = params.toString();
+            window.location.href = qs ? ('/works?' + qs) : '/works';
+        }
+    };
+}
+</script>
 {% endblock %}
-

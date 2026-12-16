@@ -866,15 +866,355 @@ pub async fn fetch_work_tag_ids(
     Ok((fandom_ids, global_tag_ids))
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TagMatchMode {
+    #[default]
+    All,
+    Any,
+}
+
+impl TagMatchMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TagMatchMode::All => "all",
+            TagMatchMode::Any => "any",
+        }
+    }
+
+    pub fn parse_or(value: Option<&str>, default: Self) -> Self {
+        match value.map(|s| s.trim().to_lowercase()).as_deref() {
+            Some("all") | Some("and") => TagMatchMode::All,
+            Some("any") | Some("or") => TagMatchMode::Any,
+            _ => default,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct ListWorksFilter {
     pub fandom_id: Option<Uuid>,
     pub fandom_slug: Option<String>,
+    pub include_fandoms: Vec<String>,
+    pub exclude_fandoms: Vec<String>,
+    pub fandom_mode: TagMatchMode,
+    pub include_scoped_tags: Vec<String>,
+    pub exclude_scoped_tags: Vec<String>,
+    pub scoped_tag_mode: TagMatchMode,
+    pub include_global_tags: Vec<String>,
+    pub exclude_global_tags: Vec<String>,
+    pub global_tag_mode: TagMatchMode,
+    pub include_ratings: Vec<ContentRating>,
+    pub exclude_ratings: Vec<ContentRating>,
+    pub include_statuses: Vec<shared::models::CompletionStatus>,
+    pub min_words: Option<i32>,
+    pub max_words: Option<i32>,
+    pub language: Option<String>,
+    pub author: Option<String>,
     pub query: Option<String>,
     pub sort: Option<shared::models::WorkSortOrder>,
     pub is_adult_verified: bool,
     pub limit: i64,
     pub offset: i64,
+}
+
+impl Default for ListWorksFilter {
+    fn default() -> Self {
+        Self {
+            fandom_id: None,
+            fandom_slug: None,
+            include_fandoms: Vec::new(),
+            exclude_fandoms: Vec::new(),
+            fandom_mode: TagMatchMode::Any,
+            include_scoped_tags: Vec::new(),
+            exclude_scoped_tags: Vec::new(),
+            scoped_tag_mode: TagMatchMode::All,
+            include_global_tags: Vec::new(),
+            exclude_global_tags: Vec::new(),
+            global_tag_mode: TagMatchMode::All,
+            include_ratings: Vec::new(),
+            exclude_ratings: Vec::new(),
+            include_statuses: Vec::new(),
+            min_words: None,
+            max_words: None,
+            language: None,
+            author: None,
+            query: None,
+            sort: None,
+            is_adult_verified: false,
+            limit: 20,
+            offset: 0,
+        }
+    }
+}
+
+fn rating_db_str(r: ContentRating) -> &'static str {
+    match r {
+        ContentRating::General => "general",
+        ContentRating::Teen => "teen",
+        ContentRating::Mature => "mature",
+        ContentRating::Explicit => "explicit",
+    }
+}
+
+fn status_db_str(s: shared::models::CompletionStatus) -> &'static str {
+    match s {
+        shared::models::CompletionStatus::InProgress => "in_progress",
+        shared::models::CompletionStatus::Complete => "complete",
+        shared::models::CompletionStatus::Abandoned => "abandoned",
+    }
+}
+
+fn append_work_filter_clauses(
+    builder: &mut sqlx::QueryBuilder<'_, sqlx::Postgres>,
+    filter: &ListWorksFilter,
+) {
+    builder.push(" WHERE w.status = 'published' ");
+
+    if !filter.is_adult_verified {
+        builder.push(" AND w.rating != 'explicit' ");
+    }
+
+    if let Some(fandom_id) = filter.fandom_id {
+        builder
+            .push(" AND EXISTS (SELECT 1 FROM work_fandoms wf WHERE wf.work_id = w.id AND wf.fandom_id = ")
+            .push_bind(fandom_id)
+            .push(") ");
+    }
+
+    // Merge legacy single fandom_slug with include_fandoms
+    let mut inc_fandoms: Vec<String> = filter
+        .include_fandoms
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if let Some(slug) = filter
+        .fandom_slug
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if !inc_fandoms.iter().any(|s| s.eq_ignore_ascii_case(slug)) {
+            inc_fandoms.push(slug.to_string());
+        }
+    }
+
+    if !inc_fandoms.is_empty() {
+        match filter.fandom_mode {
+            TagMatchMode::Any => {
+                builder
+                    .push(" AND EXISTS (SELECT 1 FROM work_fandoms wf JOIN fandoms f ON f.id = wf.fandom_id WHERE wf.work_id = w.id AND f.slug = ANY(")
+                    .push_bind(inc_fandoms)
+                    .push(")) ");
+            }
+            TagMatchMode::All => {
+                for slug in inc_fandoms {
+                    builder
+                        .push(" AND EXISTS (SELECT 1 FROM work_fandoms wf JOIN fandoms f ON f.id = wf.fandom_id WHERE wf.work_id = w.id AND f.slug = ")
+                        .push_bind(slug)
+                        .push(") ");
+                }
+            }
+        }
+    }
+
+    let exc_fandoms: Vec<String> = filter
+        .exclude_fandoms
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !exc_fandoms.is_empty() {
+        builder
+            .push(" AND NOT EXISTS (SELECT 1 FROM work_fandoms wf JOIN fandoms f ON f.id = wf.fandom_id WHERE wf.work_id = w.id AND f.slug = ANY(")
+            .push_bind(exc_fandoms)
+            .push(")) ");
+    }
+
+    // Global tags (Warnings, Categories, Flavors/Tropes)
+    let inc_global: Vec<String> = filter
+        .include_global_tags
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !inc_global.is_empty() {
+        match filter.global_tag_mode {
+            TagMatchMode::Any => {
+                builder
+                    .push(" AND EXISTS (SELECT 1 FROM work_global_tags wgt JOIN global_tags gt ON gt.id = wgt.tag_id WHERE wgt.work_id = w.id AND gt.slug = ANY(")
+                    .push_bind(inc_global)
+                    .push(")) ");
+            }
+            TagMatchMode::All => {
+                for slug in inc_global {
+                    builder
+                        .push(" AND EXISTS (SELECT 1 FROM work_global_tags wgt JOIN global_tags gt ON gt.id = wgt.tag_id WHERE wgt.work_id = w.id AND gt.slug = ")
+                        .push_bind(slug)
+                        .push(") ");
+                }
+            }
+        }
+    }
+
+    let exc_global: Vec<String> = filter
+        .exclude_global_tags
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !exc_global.is_empty() {
+        builder
+            .push(" AND NOT EXISTS (SELECT 1 FROM work_global_tags wgt JOIN global_tags gt ON gt.id = wgt.tag_id WHERE wgt.work_id = w.id AND gt.slug = ANY(")
+            .push_bind(exc_global)
+            .push(")) ");
+    }
+
+    // Scoped tags (Relationships & Characters) with transparent canonical alias resolution
+    let inc_scoped: Vec<String> = filter
+        .include_scoped_tags
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !inc_scoped.is_empty() {
+        match filter.scoped_tag_mode {
+            TagMatchMode::Any => {
+                let lower_names: Vec<String> =
+                    inc_scoped.iter().map(|s| s.to_lowercase()).collect();
+                let norm_names: Vec<String> = inc_scoped
+                    .iter()
+                    .map(|s| tag_service::normalize_tag_string(s))
+                    .collect();
+                builder
+                    .push(" AND EXISTS (SELECT 1 FROM work_scoped_tags wst JOIN scoped_tags st ON st.id = wst.tag_id WHERE wst.work_id = w.id AND (LOWER(st.canonical_name) = ANY(")
+                    .push_bind(lower_names)
+                    .push(") OR EXISTS (SELECT 1 FROM tag_aliases ta WHERE ta.scoped_tag_id = st.id AND ta.normalized_alias = ANY(")
+                    .push_bind(norm_names)
+                    .push(")))) ");
+            }
+            TagMatchMode::All => {
+                for raw in inc_scoped {
+                    let lower = raw.to_lowercase();
+                    let norm = tag_service::normalize_tag_string(&raw);
+                    builder
+                        .push(" AND EXISTS (SELECT 1 FROM work_scoped_tags wst JOIN scoped_tags st ON st.id = wst.tag_id WHERE wst.work_id = w.id AND (LOWER(st.canonical_name) = ")
+                        .push_bind(lower)
+                        .push(" OR EXISTS (SELECT 1 FROM tag_aliases ta WHERE ta.scoped_tag_id = st.id AND ta.normalized_alias = ")
+                        .push_bind(norm)
+                        .push("))) ");
+                }
+            }
+        }
+    }
+
+    let exc_scoped: Vec<String> = filter
+        .exclude_scoped_tags
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !exc_scoped.is_empty() {
+        let lower_names: Vec<String> = exc_scoped.iter().map(|s| s.to_lowercase()).collect();
+        let norm_names: Vec<String> = exc_scoped
+            .iter()
+            .map(|s| tag_service::normalize_tag_string(s))
+            .collect();
+        builder
+            .push(" AND NOT EXISTS (SELECT 1 FROM work_scoped_tags wst JOIN scoped_tags st ON st.id = wst.tag_id WHERE wst.work_id = w.id AND (LOWER(st.canonical_name) = ANY(")
+            .push_bind(lower_names)
+            .push(") OR EXISTS (SELECT 1 FROM tag_aliases ta WHERE ta.scoped_tag_id = st.id AND ta.normalized_alias = ANY(")
+            .push_bind(norm_names)
+            .push(")))) ");
+    }
+
+    // Ratings (Include / Exclude)
+    if !filter.include_ratings.is_empty() {
+        let ratings: Vec<String> = filter
+            .include_ratings
+            .iter()
+            .map(|r| rating_db_str(*r).to_string())
+            .collect();
+        builder
+            .push(" AND w.rating::text = ANY(")
+            .push_bind(ratings)
+            .push(") ");
+    }
+    if !filter.exclude_ratings.is_empty() {
+        let ratings: Vec<String> = filter
+            .exclude_ratings
+            .iter()
+            .map(|r| rating_db_str(*r).to_string())
+            .collect();
+        builder
+            .push(" AND NOT (w.rating::text = ANY(")
+            .push_bind(ratings)
+            .push(")) ");
+    }
+
+    // Completion statuses
+    if !filter.include_statuses.is_empty() {
+        let statuses: Vec<String> = filter
+            .include_statuses
+            .iter()
+            .map(|s| status_db_str(*s).to_string())
+            .collect();
+        builder
+            .push(" AND w.completion_status::text = ANY(")
+            .push_bind(statuses)
+            .push(") ");
+    }
+
+    // Word count bounds
+    if let Some(min_w) = filter.min_words {
+        builder.push(" AND w.word_count >= ").push_bind(min_w);
+    }
+    if let Some(max_w) = filter.max_words {
+        builder.push(" AND w.word_count <= ").push_bind(max_w);
+    }
+
+    // Language
+    if let Some(lang) = filter
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        builder
+            .push(" AND LOWER(w.language) = LOWER(")
+            .push_bind(lang.to_string())
+            .push(") ");
+    }
+
+    // Author filter
+    if let Some(author) = filter
+        .author
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let pattern = format!("%{}%", author);
+        builder
+            .push(" AND EXISTS (SELECT 1 FROM work_authors wa JOIN users u ON u.id = wa.user_id WHERE wa.work_id = w.id AND u.username ILIKE ")
+            .push_bind(pattern)
+            .push(") ");
+    }
+
+    // Keyword search (title, summary, or author username)
+    if let Some(q) = filter.query.as_deref() {
+        let q_clean = q.trim();
+        if !q_clean.is_empty() {
+            let pattern = format!("%{}%", q_clean);
+            builder
+                .push(" AND (w.title ILIKE ")
+                .push_bind(pattern.clone())
+                .push(" OR w.summary ILIKE ")
+                .push_bind(pattern.clone())
+                .push(" OR EXISTS (SELECT 1 FROM work_authors wa JOIN users u ON u.id = wa.user_id WHERE wa.work_id = w.id AND u.username ILIKE ")
+                .push_bind(pattern)
+                .push(")) ");
+        }
+    }
 }
 
 pub async fn list_published_works(
@@ -893,47 +1233,7 @@ pub async fn list_published_works(
         "#,
     );
 
-    if filter
-        .fandom_slug
-        .as_deref()
-        .map(|s| !s.trim().is_empty())
-        .unwrap_or(false)
-    {
-        builder.push(
-            " JOIN work_fandoms wf ON w.id = wf.work_id JOIN fandoms f ON wf.fandom_id = f.id ",
-        );
-    } else if filter.fandom_id.is_some() {
-        builder.push(" JOIN work_fandoms wf ON w.id = wf.work_id ");
-    }
-
-    builder.push(" WHERE w.status = 'published' ");
-
-    if !filter.is_adult_verified {
-        builder.push(" AND w.rating != 'explicit' ");
-    }
-
-    if let Some(fandom_slug) = filter
-        .fandom_slug
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-    {
-        builder.push(" AND f.slug = ").push_bind(fandom_slug.trim());
-    } else if let Some(fandom_id) = filter.fandom_id {
-        builder.push(" AND wf.fandom_id = ").push_bind(fandom_id);
-    }
-
-    if let Some(q) = filter.query.as_deref() {
-        let q_clean = q.trim();
-        if !q_clean.is_empty() {
-            let pattern = format!("%{}%", q_clean);
-            builder
-                .push(" AND (w.title ILIKE ")
-                .push_bind(pattern.clone())
-                .push(" OR w.summary ILIKE ")
-                .push_bind(pattern)
-                .push(") ");
-        }
-    }
+    append_work_filter_clauses(&mut builder, &filter);
 
     let sort = filter.sort.unwrap_or_default();
     match sort {
@@ -967,50 +1267,9 @@ pub async fn list_published_works(
 }
 
 pub async fn count_published_works(state: &AppState, filter: &ListWorksFilter) -> AppResult<i64> {
-    let mut builder =
-        sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT COUNT(DISTINCT w.id) FROM works w");
+    let mut builder = sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT COUNT(*) FROM works w");
 
-    if filter
-        .fandom_slug
-        .as_deref()
-        .map(|s| !s.trim().is_empty())
-        .unwrap_or(false)
-    {
-        builder.push(
-            " JOIN work_fandoms wf ON w.id = wf.work_id JOIN fandoms f ON wf.fandom_id = f.id ",
-        );
-    } else if filter.fandom_id.is_some() {
-        builder.push(" JOIN work_fandoms wf ON w.id = wf.work_id ");
-    }
-
-    builder.push(" WHERE w.status = 'published' ");
-
-    if !filter.is_adult_verified {
-        builder.push(" AND w.rating != 'explicit' ");
-    }
-
-    if let Some(fandom_slug) = filter
-        .fandom_slug
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-    {
-        builder.push(" AND f.slug = ").push_bind(fandom_slug.trim());
-    } else if let Some(fandom_id) = filter.fandom_id {
-        builder.push(" AND wf.fandom_id = ").push_bind(fandom_id);
-    }
-
-    if let Some(q) = filter.query.as_deref() {
-        let q_clean = q.trim();
-        if !q_clean.is_empty() {
-            let pattern = format!("%{}%", q_clean);
-            builder
-                .push(" AND (w.title ILIKE ")
-                .push_bind(pattern.clone())
-                .push(" OR w.summary ILIKE ")
-                .push_bind(pattern)
-                .push(") ");
-        }
-    }
+    append_work_filter_clauses(&mut builder, filter);
 
     let count: i64 = builder
         .build_query_scalar()
@@ -1019,6 +1278,15 @@ pub async fn count_published_works(state: &AppState, filter: &ListWorksFilter) -
         .map_err(AppError::DatabaseError)?;
 
     Ok(count)
+}
+
+pub async fn list_distinct_published_languages(state: &AppState) -> AppResult<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT language FROM works WHERE status = 'published' ORDER BY language ASC",
+    )
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)
 }
 
 pub async fn list_published_works_full(
@@ -1098,7 +1366,7 @@ pub async fn fetch_work_full_metadata(state: &AppState, work: Work) -> AppResult
 
     // 3. Global tags (Warnings, Categories, Flavors)
     let global_tags = sqlx::query(
-        "SELECT gt.tag_type, gt.name, gt.description FROM work_global_tags wgt JOIN global_tags gt ON wgt.tag_id = gt.id WHERE wgt.work_id = $1 ORDER BY gt.name ASC"
+        "SELECT gt.tag_type, gt.name, gt.slug, gt.description FROM work_global_tags wgt JOIN global_tags gt ON wgt.tag_id = gt.id WHERE wgt.work_id = $1 ORDER BY gt.name ASC"
     )
     .bind(work.id)
     .fetch_all(state.db())
@@ -1114,8 +1382,13 @@ pub async fn fetch_work_full_metadata(state: &AppState, work: Work) -> AppResult
             .try_get("tag_type")
             .unwrap_or(shared::models::GlobalTagType::Category);
         let name: String = row.try_get("name").unwrap_or_default();
+        let slug: String = row.try_get("slug").unwrap_or_default();
         let description: Option<String> = row.try_get("description").unwrap_or(None);
-        let tag = WorkTag { name, description };
+        let tag = WorkTag {
+            name,
+            slug,
+            description,
+        };
 
         match tag_type {
             shared::models::GlobalTagType::Warning => warnings.push(tag),

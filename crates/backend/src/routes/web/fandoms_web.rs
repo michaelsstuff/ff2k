@@ -98,12 +98,10 @@ pub async fn get_fandom_web(
         &state,
         crate::services::work_service::ListWorksFilter {
             fandom_id: Some(fandom.id),
-            fandom_slug: None,
-            query: None,
-            sort: None,
             is_adult_verified: age_ctx.is_adult_verified,
             limit: 50,
             offset: 0,
+            ..Default::default()
         },
     )
     .await
