@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+
+{% block title %}How Recommendations Work - FF2K{% endblock %}
+
+{% block meta_description %}Full transparency into how FF2K's hybrid, privacy-first recommendation engine matches mood, prose style, pacing, and fandom crossovers without generative AI or hidden tracking.{% endblock %}
+
+{% block content %}
+<div class="reading-container">
+    <article class="card" style="padding: 2rem;">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--border-color); padding-bottom: 1.25rem; margin-bottom: 1.5rem;">
+            <div>
+                <span class="badge badge-fandom" style="margin-bottom: 0.5rem;">Radical Transparency</span>
+                <h1 style="margin: 0.25rem 0 0.4rem 0; font-size: 1.85rem;">How FF2K Recommendations Work</h1>
+                <p style="margin: 0; color: var(--text-muted); font-size: 0.98rem;">
+                    No black boxes, no generative AI, no external data brokers, and no secret user profiling. Here is everything running under the hood.
+                </p>
+            </div>
+            <a href="/search" class="btn-secondary" style="padding: 0.5rem 0.95rem; font-size: 0.88rem; text-decoration: none;">
+                &larr; Back to Search
+            </a>
+        </div>
+
+        <section style="margin-bottom: 1.75rem;">
+            <h2 style="font-size: 1.25rem; color: var(--primary-light); margin-bottom: 0.6rem;">1. Why We Don't Just Match Raw Tags or "Others Also Liked"</h2>
+            <p style="margin-top: 0;">
+                Two stories can share the exact same fandom and trope tag—say, <em>Found Family</em> or <em>Slow Burn</em>—yet feel completely different: one might be a cozy, dialogue-driven slice-of-life while the other is a dark, high-tension political thriller.
+                Likewise, naive <em>"readers who liked X also liked Y"</em> recommendations fail in fanfiction because readers regularly switch between completely unrelated moods and fandoms.
+            </p>
+            <p style="margin-bottom: 0;">
+                Instead, FF2K uses a <strong>fandom-grounded hybrid engine</strong> focused on <strong>mood, prose feel, pacing, and narrative intent</strong>. Every recommendation card tells you directly why it was picked.
+            </p>
+        </section>
+
+        <section style="margin-bottom: 1.75rem;">
+            <h2 style="font-size: 1.25rem; color: var(--primary-light); margin-bottom: 0.75rem;">2. The Exact Signals &amp; Weights</h2>
+            <div style="display: grid; gap: 0.85rem;">
+                <div class="card-subtle" style="padding: 1rem 1.15rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem;">
+                        <strong>Local Semantic Atmosphere Embedding (pgvector)</strong>
+                        <span class="badge badge-fandom">30% weight</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.92rem; color: var(--text-muted);">
+                        Our background worker computes a compact 384-number mathematical vector from the story's summary, tags, and up to 11 evenly spaced excerpts across the story arc (so even 1,000,000-word epics are represented fairly from opening to latest chapters).
+                        This runs strictly on our own self-hosted open-weight model (<code>{{ status.embedding_model }}</code>) inside our private server network.
+                    </p>
+                </div>
+
+                <div class="card-subtle" style="padding: 1rem 1.15rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem;">
+                        <strong>Curated Mood, Pacing &amp; Focus Profile</strong>
+                        <span class="badge badge-category">25% weight</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.92rem; color: var(--text-muted);">
+                        Combines optional author-selected moods (e.g., <em>Dark &amp; Gritty</em>, <em>Cozy &amp; Comforting</em>, <em>Slow &amp; Meditative</em>) with optional, cryptographically anonymous reader vibe impressions.
+                    </p>
+                </div>
+
+                <div class="card-subtle" style="padding: 1rem 1.15rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem;">
+                        <strong>Pure-Rust Prose Stylometry</strong>
+                        <span class="badge badge-character">20% weight</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.92rem; color: var(--text-muted);">
+                        Deterministic text math—no ML required—measuring dialogue-to-narration ratio, sentence rhythm, length-invariant vocabulary richness (MATTR), narrative POV (1st/2nd/3rd person), pacing index, emotional tone, and tension.
+                    </p>
+                </div>
+
+                <div class="card-subtle" style="padding: 1rem 1.15rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem;">
+                        <strong>Rarity-Weighted (IDF) Tag &amp; Character/Ship Overlap</strong>
+                        <span class="badge badge-relation">15% weight</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.92rem; color: var(--text-muted);">
+                        Rare, specific tropes and pairings carry much more weight than ubiquitous umbrella tags, preventing generic tags from drowning out specific themes.
+                    </p>
+                </div>
+
+                <div class="card-subtle" style="padding: 1rem 1.15rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem;">
+                        <strong>Community Quality &amp; Length Compatibility</strong>
+                        <span class="badge badge-flavor">10% weight</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.92rem; color: var(--text-muted);">
+                        Balances FF2K's Bayesian quality score with approximate story length compatibility so multi-chapter slow-burn epics naturally surface fellow long-form stories alongside compatible shorter gems.
+                    </p>
+                </div>
+            </div>
+            <p style="font-size: 0.86rem; color: var(--text-muted); margin-top: 0.75rem;">
+                <em>Graceful fallback:</em> If a newly published story does not yet have a local embedding vector, the 30% embedding weight redistributes cleanly across Mood (37%), Stylometry (31%), Tags (22%), and Quality/Length (10%).
+            </p>
+        </section>
+
+        <section style="margin-bottom: 1.75rem; padding: 1.15rem 1.25rem; border-radius: 8px; border: 1px solid var(--border-color); background-color: var(--bg-color);">
+            <h2 style="font-size: 1.2rem; margin: 0 0 0.5rem 0;">3. Zero Generative AI &amp; Zero External APIs Guarantee</h2>
+            <ul style="margin: 0; padding-left: 1.25rem; display: grid; gap: 0.45rem; font-size: 0.93rem;">
+                <li><strong>No LLMs or Generative AI:</strong> FF2K never sends your stories to OpenAI, Anthropic, Google, or any third-party AI provider, and never trains generative models on authors' writing.</li>
+                <li><strong>Read-only math vectors:</strong> Our self-hosted embedding model (<code>{{ status.embedding_model }}</code>) is an open-weight mathematical encoder that maps text into 384 coordinates solely to compute geometric cosine distance between stories. It cannot generate prose or reproduce your text.</li>
+                <li><strong>Strict Age-Gate Compliance:</strong> Unverified guests and under-18 readers are never recommended Mature or Explicit stories at the database query level.</li>
+            </ul>
+        </section>
+
+        <section style="margin-bottom: 1.75rem;">
+            <h2 style="font-size: 1.25rem; color: var(--primary-light); margin-bottom: 0.5rem;">4. How Anonymous Reader Vibe Voting Protects Your Privacy</h2>
+            <p style="margin-top: 0; font-size: 0.94rem;">
+                When you optionally tap a mood or pacing impression on a story, FF2K enforces <strong>one unique vote per reader per story</strong> without ever recording <em>who voted for what</em>:
+            </p>
+            <ul style="margin: 0; padding-left: 1.25rem; display: grid; gap: 0.4rem; font-size: 0.93rem; color: var(--text-muted);">
+                <li><strong>Aggregated tallies only:</strong> <code>work_vibe_tallies</code> stores only <code>(story, mood, count)</code>—never a user ID.</li>
+                <li><strong>Unlinkable cryptographic receipt:</strong> <code>work_vibe_receipts</code> stores only a per-story salted hash <code>HMAC-SHA256(SERVER_PEPPER, "vibe_vote:" + work_id + ":" + user_id)</code>—with <strong>no user ID, no chosen mood, and no timestamp</strong>.</li>
+                <li><strong>Trade-off we disclose upfront:</strong> Because the database literally cannot reconstruct which mood you selected, an anonymous impression is submitted once per story and cannot be individually edited later.</li>
+            </ul>
+        </section>
+
+        <section style="margin-bottom: 1.75rem;">
+            <h2 style="font-size: 1.25rem; color: var(--primary-light); margin-bottom: 0.5rem;">5. Fandoms, Crossovers &amp; Stale Reading Awareness</h2>
+            <ul style="margin: 0; padding-left: 1.25rem; display: grid; gap: 0.4rem; font-size: 0.93rem; color: var(--text-muted);">
+                <li><strong>Fandom-First Pivots:</strong> <em>More Like This</em> defaults to <strong>Same Fandom</strong>, with optional one-click pivots to <strong>With Crossovers</strong> and <strong>Crossovers Only</strong> (never random unrelated fandoms).</li>
+                <li><strong>Multi-Cluster "For You":</strong> On the homepage's <em>✨ For You</em> tab, your distinct taste pockets (for example, dark detective fics vs. cozy sci-fi fics) stay in separate labeled shelves instead of being blended into a muddy average.</li>
+                <li><strong>Active vs. Stale Reading Split (14 days):</strong> Stories you finished or read within the last 14 days are automatically hidden from recommendations so we don't repeat what you're actively reading. Stories you started more than 14 days ago and haven't returned to aren't buried forever—we gently remind you where you left off.</li>
+            </ul>
+        </section>
+
+        <section style="padding: 1.15rem 1.25rem; border-radius: 8px; border: 1px solid var(--border-color); background-color: var(--bg-color);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.6rem;">
+                <h2 style="font-size: 1.15rem; margin: 0;">6. Live Collaborative Signal Status (Phase 3 Gate)</h2>
+                {% if status.pmi_effectively_active %}
+                <span class="badge badge-complete">Active (Confidence-Scaled up to 20%)</span>
+                {% else if status.pmi_gate_mode == "shadow" %}
+                <span class="badge badge-in-progress">Shadow Mode — 0% Live Weight</span>
+                {% else if status.pmi_gate_mode == "auto" %}
+                <span class="badge badge-draft">Auto-Gated (Warming Up — 0% Live Weight)</span>
+                {% else %}
+                <span class="badge badge-abandoned">Disabled</span>
+                {% endif %}
+            </div>
+            <p style="margin: 0 0 0.75rem 0; font-size: 0.9rem; color: var(--text-muted);">
+                To avoid noisy "others also liked" recommendations on small datasets, FF2K gates its scoped co-completion collaborative signal (PMI) behind strict statistical confidence floors (<code>&ge; {{ status.eligible_readers_target }}</code> active readers, <code>&ge; {{ status.qualified_edges_target }}</code> high-confidence edges, and <code>&ge; 15%</code> catalog coverage). Until both readiness and activation pass, recommendations rely 100% on content, mood, stylometry, and local semantic similarity.
+            </p>
+            <div style="display: flex; flex-wrap: wrap; gap: 1.25rem; font-size: 0.85rem; color: var(--text-muted);">
+                <span><strong>Semantic vectors indexed:</strong> {{ status.embedded_works_count }} / {{ status.total_published_works_count }} works</span>
+                <span><strong>Eligible readers:</strong> {{ status.eligible_readers_count }} / {{ status.eligible_readers_target }}</span>
+                <span><strong>Qualified edges:</strong> {{ status.qualified_edges_count }} / {{ status.qualified_edges_target }}</span>
+                <span><strong>Catalog coverage:</strong> {{ coverage_pct }} / 15.0%</span>
+            </div>
+        </section>
+    </article>
+</div>
+{% endblock %}

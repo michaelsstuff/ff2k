@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     container_name: ff2k-postgres
     restart: unless-stopped
     environment:
@@ -44,6 +44,19 @@ services:
     volumes:
       - miniodata:/data
 
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-latest
+    container_name: ff2k-embeddings
+    restart: unless-stopped
+    command:
+      - "--model-id"
+      - "intfloat/multilingual-e5-small"
+      - "--max-client-batch-size"
+      - "16"
+      - "--auto-truncate"
+    volumes:
+      - embeddingsdata:/data
+
   backend:
     build:
       context: .
@@ -61,6 +74,8 @@ services:
       REDIS_URL: "redis://redis:6379"
       S3_ENDPOINT: "http://minio:9000"
       S3_EXTERNAL_ENDPOINT: "http://localhost:9000"
+      EMBEDDING_SERVICE_URL: "http://embeddings:80"
+      EMBEDDING_MODEL: "intfloat/multilingual-e5-small"
     depends_on:
       postgres:
         condition: service_healthy
@@ -84,6 +99,8 @@ services:
       REDIS_URL: "redis://redis:6379"
       S3_ENDPOINT: "http://minio:9000"
       S3_EXTERNAL_ENDPOINT: "http://localhost:9000"
+      EMBEDDING_SERVICE_URL: "http://embeddings:80"
+      EMBEDDING_MODEL: "intfloat/multilingual-e5-small"
     depends_on:
       backend:
         condition: service_healthy
@@ -120,5 +137,6 @@ services:
 volumes:
   pgdata:
   miniodata:
+  embeddingsdata:
 
 

@@ -211,6 +211,9 @@ mod tests {
             turnstile_secret_key: None,
             turnstile_verify_url: "https://challenges.cloudflare.com/turnstile/v0/siteverify"
                 .to_string(),
+            embedding_service_url: None,
+            embedding_model: "intfloat/multilingual-e5-small".to_string(),
+            embedding_timeout_ms: 15000,
         };
 
         let db = sqlx::postgres::PgPoolOptions::new()

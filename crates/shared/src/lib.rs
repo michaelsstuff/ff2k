@@ -8,6 +8,7 @@ pub mod models;
 pub mod queue;
 pub mod services;
 pub mod storage;
+pub mod stylometry;
 
 pub use config::AppConfig;
 pub use errors::{AppError, AppResult};

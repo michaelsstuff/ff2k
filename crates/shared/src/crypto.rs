@@ -19,6 +19,23 @@ pub fn hash_identity_peppered(identifier: &str, pepper: &str) -> String {
     hex::encode(result.into_bytes())
 }
 
+/// Generates a per-work unlinkable cryptographic nullifier for anonymous reader vibe voting.
+///
+/// Stored ONLY in `work_vibe_receipts(work_id, voter_nullifier_hash)` with no `user_id`,
+/// no chosen mood key, and no timestamp — enforcing 1 unique vote per reader per work
+/// without allowing reconstruction of who voted for which mood.
+pub fn compute_vibe_vote_nullifier(
+    work_id: &uuid::Uuid,
+    user_id: &uuid::Uuid,
+    pepper: &str,
+) -> String {
+    let payload = format!("vibe_vote:{}:{}", work_id, user_id);
+    let mut mac =
+        HmacSha256::new_from_slice(pepper.as_bytes()).expect("HMAC can take key of any size");
+    mac.update(payload.as_bytes());
+    hex::encode(mac.finalize().into_bytes())
+}
+
 /// Generates an Argon2id password hash with a secure random salt.
 pub fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error> {
     let salt = SaltString::generate(&mut OsRng);
@@ -553,5 +570,26 @@ mod tests {
         assert!(!verify_webhook_signature(payload, &sig, "wrong_secret"));
         assert!(!verify_webhook_signature(b"tampered", &sig, secret));
         assert!(!verify_webhook_signature(payload, "not_hex", secret));
+    }
+
+    #[test]
+    fn test_vibe_vote_nullifier_deterministic_and_unlinkable() {
+        let work_a = uuid::Uuid::new_v4();
+        let work_b = uuid::Uuid::new_v4();
+        let user_1 = uuid::Uuid::new_v4();
+        let user_2 = uuid::Uuid::new_v4();
+        let pepper = "test_vibe_pepper";
+
+        let n1 = compute_vibe_vote_nullifier(&work_a, &user_1, pepper);
+        let n1_repeat = compute_vibe_vote_nullifier(&work_a, &user_1, pepper);
+        let n_other_work = compute_vibe_vote_nullifier(&work_b, &user_1, pepper);
+        let n_other_user = compute_vibe_vote_nullifier(&work_a, &user_2, pepper);
+        let n_other_pepper = compute_vibe_vote_nullifier(&work_a, &user_1, "different_pepper");
+
+        assert_eq!(n1.len(), 64);
+        assert_eq!(n1, n1_repeat);
+        assert_ne!(n1, n_other_work);
+        assert_ne!(n1, n_other_user);
+        assert_ne!(n1, n_other_pepper);
     }
 }

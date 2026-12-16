@@ -1,0 +1,101 @@
+<div id="vibe-vote-box" class="card-subtle" style="margin-top: 1.25rem; padding: 1rem 1.15rem;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem;">
+        <div>
+            <strong style="font-size: 0.92rem;">🎭 Story Atmosphere &amp; Vibe</strong>
+            <span style="font-size: 0.8rem; color: var(--text-muted); margin-left: 0.4rem;">
+                Optional &amp; cryptographically anonymous &middot;
+                <a href="/about/recommendations" style="color: var(--primary-light); text-decoration: underline;">How privacy works</a>
+            </span>
+        </div>
+        {% if vibe_summary.total_vibe_votes > 0 %}
+        <span style="font-size: 0.78rem; color: var(--text-muted);">{{ vibe_summary.total_vibe_votes }} anonymous reader impressions</span>
+        {% endif %}
+    </div>
+
+    {% if !vibe_summary.top_reader_moods.is_empty() || !vibe_summary.author_moods.is_empty() %}
+    <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.65rem;">
+        {% for item in vibe_summary.top_reader_moods %}
+        <span class="badge badge-category" style="font-size: 0.78rem;">
+            {{ item.icon }} {{ item.label }} ({{ item.vote_count }})
+        </span>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if let Some(msg) = vibe_feedback_message %}
+    <div class="alert {% if vibe_feedback_is_error %}alert-danger{% else %}alert-success{% endif %}" style="margin-bottom: 0.65rem; padding: 0.55rem 0.8rem; font-size: 0.86rem;">
+        {{ msg }}
+    </div>
+    {% endif %}
+
+    {% if is_logged_in %}
+        {% if vibe_summary.viewer_has_voted %}
+        <div style="font-size: 0.84rem; color: var(--text-muted);">
+            ✓ You have already shared an anonymous vibe impression for this story. (Your choice is not linked to your account.)
+        </div>
+        {% else %}
+        <div x-data="{ open: false }">
+            <button type="button"
+                    @click="open = !open"
+                    class="sort-pill"
+                    style="cursor: pointer; font-size: 0.82rem;">
+                <span x-text="open ? 'Hide optional vibe form' : '+ Share how this story felt (optional & anonymous)'"></span>
+            </button>
+
+            <form x-show="open"
+                  style="margin-top: 0.85rem; display: flex; flex-direction: column; gap: 0.75rem;"
+                  hx-post="/works/{{ work_slug }}/vibe-vote"
+                  hx-target="#vibe-vote-box"
+                  hx-swap="outerHTML">
+                <div>
+                    <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.4rem;">
+                        Mood / Atmosphere (pick up to 3)
+                    </div>
+                    <div class="filter-pill-group">
+                        {% for m in mood_choices %}
+                        <label class="filter-pill-check">
+                            <input type="checkbox" name="moods" value="{{ m.key }}">
+                            <span>{{ m.icon }} {{ m.label }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem;">
+                    <div>
+                        <label style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.25rem;">Pacing (Optional)</label>
+                        <select name="pacing" class="form-control" style="padding: 0.4rem 0.6rem; font-size: 0.86rem;">
+                            <option value="">-- Skip --</option>
+                            {% for p in pacing_choices %}
+                            <option value="{{ p.key }}">{{ p.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.25rem;">Narrative Focus (Optional)</label>
+                        <select name="focus" class="form-control" style="padding: 0.4rem 0.6rem; font-size: 0.86rem;">
+                            <option value="">-- Skip --</option>
+                            {% for f in focus_choices %}
+                            <option value="{{ f.key }}">{{ f.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;">
+                    <span style="font-size: 0.76rem; color: var(--text-muted);">
+                        One anonymous submission per story. We store only a one-way receipt hash—never which moods you picked.
+                    </span>
+                    <button type="submit" class="btn" style="padding: 0.42rem 0.95rem; font-size: 0.85rem;">
+                        Submit Anonymous Vibe
+                    </button>
+                </div>
+            </form>
+        </div>
+        {% endif %}
+    {% else %}
+    <div style="font-size: 0.83rem; color: var(--text-muted);">
+        <a href="/login?next=/works/{{ work_slug }}" style="color: var(--primary-light);">Log in</a> to optionally share an anonymous mood impression for this story.
+    </div>
+    {% endif %}
+</div>

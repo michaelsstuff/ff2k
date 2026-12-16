@@ -99,6 +99,41 @@
             </div>
         </div>
 
+        <div class="card-subtle" style="padding: 1rem;">
+            <div style="font-weight: 600; margin-bottom: 0.25rem;">🎭 Mood, Pacing &amp; Focus (Optional — Helps Readers Find Your Story's Feel)</div>
+            <p style="margin: 0 0 0.75rem 0; font-size: 0.82rem; color: var(--text-muted);">
+                Tags describe <em>what</em> happens; mood and pacing describe how the story <em>feels</em>. Pick up to 3 moods.
+            </p>
+            <div class="filter-pill-group" style="margin-bottom: 0.85rem;">
+                {% for m in mood_options %}
+                <label class="filter-pill-check">
+                    <input type="checkbox" name="author_moods" value="{{ m.key }}" {% if m.selected %}checked{% endif %}>
+                    <span>{{ m.icon }} {{ m.label }}</span>
+                </label>
+                {% endfor %}
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.85rem;">
+                <div>
+                    <label style="display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 0.3rem;">Pacing</label>
+                    <select name="author_pacing" style="width: 100%; padding: 0.55rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color);">
+                        <option value="">-- Not specified --</option>
+                        <option value="slow" {% if author_pacing == "slow" %}selected{% endif %}>Slow &amp; Meditative</option>
+                        <option value="medium" {% if author_pacing == "medium" %}selected{% endif %}>Balanced Pacing</option>
+                        <option value="fast" {% if author_pacing == "fast" %}selected{% endif %}>Fast &amp; Brisk</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 0.3rem;">Narrative Focus</label>
+                    <select name="author_focus" style="width: 100%; padding: 0.55rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color);">
+                        <option value="">-- Not specified --</option>
+                        <option value="character" {% if author_focus == "character" %}selected{% endif %}>Character Study</option>
+                        <option value="balanced" {% if author_focus == "balanced" %}selected{% endif %}>Character &amp; Plot</option>
+                        <option value="plot" {% if author_focus == "plot" %}selected{% endif %}>Plot-Driven</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
         <div>
             <label style="display: block; font-weight: 600; margin-bottom: 0.35rem;">Story Summary *</label>
             <textarea name="summary" required rows="4" placeholder="Brief premise and summary for readers..." style="width: 100%; padding: 0.65rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); color: var(--text-color); font-family: inherit; font-size: 0.95rem;">{{ summary }}</textarea>

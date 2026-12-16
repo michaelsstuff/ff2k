@@ -1,6 +1,6 @@
 use crate::{
     extractors::{AgeGateContext, SessionAuth},
-    services::work_service,
+    services::{recommendation_service, work_service},
     state::AppState,
 };
 use askama::Template;
@@ -8,13 +8,15 @@ use askama_axum::IntoResponse;
 use axum::extract::{Query, State};
 use serde::Deserialize;
 use shared::models::{
-    calculate_reading_time_minutes, format_reading_time, FandomTag, WorkSortOrder, WorkTag,
+    calculate_reading_time_minutes, format_reading_time,
+    recommendation::{ForYouShelf, StaleReadingReminder},
+    FandomTag, WorkSortOrder, WorkTag,
 };
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize, Default)]
 pub struct HomeQuery {
-    pub sort: Option<WorkSortOrder>,
+    pub sort: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -210,9 +212,13 @@ pub struct IndexTemplate {
     pub current_username: String,
     pub current_user_role: String,
     pub current_theme: String,
+    pub is_logged_in: bool,
+    pub is_for_you: bool,
     pub current_sort: String,
     pub current_sort_label: String,
     pub works: Vec<WorkViewItem>,
+    pub for_you_shelves: Vec<ForYouShelf>,
+    pub stale_reminders: Vec<StaleReadingReminder>,
 }
 
 pub async fn index_handler(
@@ -224,7 +230,47 @@ pub async fn index_handler(
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
     let current_theme = session_auth.theme().to_string();
-    let sort = query.sort.unwrap_or_default();
+    let is_logged_in = session_auth.user.is_some();
+
+    let sort_raw = query.sort.as_deref().map(|s| s.trim().to_ascii_lowercase());
+    let is_for_you = sort_raw.as_deref() == Some("for_you") && is_logged_in;
+
+    if is_for_you {
+        let user_id = session_auth.user.as_ref().map(|u| u.id);
+        let for_you = if let Some(uid) = user_id {
+            recommendation_service::get_for_you_shelves(&state, uid, age_ctx.is_adult_verified)
+                .await
+                .unwrap_or(shared::models::recommendation::ForYouResponse {
+                    stale_reminders: Vec::new(),
+                    shelves: Vec::new(),
+                })
+        } else {
+            shared::models::recommendation::ForYouResponse {
+                stale_reminders: Vec::new(),
+                shelves: Vec::new(),
+            }
+        };
+
+        return IndexTemplate {
+            current_username,
+            current_user_role,
+            current_theme,
+            is_logged_in,
+            is_for_you: true,
+            current_sort: "for_you".to_string(),
+            current_sort_label: "For You".to_string(),
+            works: Vec::new(),
+            for_you_shelves: for_you.shelves,
+            stale_reminders: for_you.stale_reminders,
+        };
+    }
+
+    let sort = match sort_raw.as_deref() {
+        Some("highest_rated") | Some("bayesian") => WorkSortOrder::HighestRated,
+        Some("most_popular") | Some("likes") => WorkSortOrder::MostPopular,
+        Some("most_read") | Some("views") => WorkSortOrder::MostRead,
+        _ => WorkSortOrder::DateUpdated,
+    };
 
     let works = work_service::list_published_works(
         &state,
@@ -248,8 +294,12 @@ pub async fn index_handler(
         current_username,
         current_user_role,
         current_theme,
+        is_logged_in,
+        is_for_you: false,
         current_sort: sort.as_str().to_string(),
         current_sort_label: sort.display_label().to_string(),
         works: work_items,
+        for_you_shelves: Vec::new(),
+        stale_reminders: Vec::new(),
     }
 }

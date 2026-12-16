@@ -3,6 +3,7 @@ pub mod engagement_service;
 pub mod hibp_service;
 pub mod likes_service;
 pub mod reading_progress_service;
+pub mod recommendation_service;
 pub mod report_service;
 pub mod search_service;
 pub mod sitemap_service;

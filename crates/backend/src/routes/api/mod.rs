@@ -13,6 +13,11 @@ use crate::{
             __path_get_work_progress, __path_update_chapter_progress_session,
             ReadingHistoryListResponse,
         },
+        recommendations::{
+            __path_dismiss_recommendation, __path_get_for_you_recommendations,
+            __path_get_recommendation_status, __path_get_work_recommendations,
+            __path_get_work_vibe, __path_submit_vibe_vote,
+        },
         reports::{__path_list_my_reports, __path_submit_user_report},
         tags::{
             __path_list_fandom_scoped_tags, __path_list_taxonomy, __path_search_tags,
@@ -38,6 +43,11 @@ use crate::{
     state::AppState,
 };
 use axum::Router;
+use shared::models::recommendation::{
+    ForYouResponse, ForYouShelf, PmiGateMode, RecommendationEngineStatusDto, RecommendationItem,
+    RecommendationMode, StaleReadingReminder, SubmitVibeVoteRequest, SubmitVibeVoteResponse,
+    VibeTallyItem, WorkRecommendationsResponse, WorkVibeSummary,
+};
 use shared::models::{
     AuthResponse, ChapterDetailsResponse, CompletionStatus, ContentRating, CreateChapterRequest,
     CreatePatRequest, CreateUserReportRequest, CreateWorkRequest, Fandom, FandomTag, GlobalTag,
@@ -112,7 +122,13 @@ impl Modify for SecurityAddon {
         update_user_preferences,
         update_theme_preference,
         submit_user_report,
-        list_my_reports
+        list_my_reports,
+        get_work_recommendations,
+        get_work_vibe,
+        submit_vibe_vote,
+        dismiss_recommendation,
+        get_for_you_recommendations,
+        get_recommendation_status
     ),
     components(schemas(
         shared::models::ApiErrorResponse,
@@ -168,7 +184,19 @@ impl Modify for SecurityAddon {
         UserReportStatus,
         CreateUserReportRequest,
         UserReportResponse,
-        UserReportListResponse
+        UserReportListResponse,
+        RecommendationMode,
+        PmiGateMode,
+        VibeTallyItem,
+        WorkVibeSummary,
+        SubmitVibeVoteRequest,
+        SubmitVibeVoteResponse,
+        RecommendationItem,
+        WorkRecommendationsResponse,
+        StaleReadingReminder,
+        ForYouShelf,
+        ForYouResponse,
+        RecommendationEngineStatusDto
     )),
     tags(
         (name = "Health", description = "Service health check"),
@@ -178,7 +206,8 @@ impl Modify for SecurityAddon {
         (name = "Reading Progress", description = "User reading progress tracking and reading lists"),
         (name = "Tags", description = "Taxonomy, global tags, and fandom-scoped tags"),
         (name = "Users", description = "User profile and preference operations"),
-        (name = "Moderation", description = "User reporting and moderation ticket tracking")
+        (name = "Moderation", description = "User reporting and moderation ticket tracking"),
+        (name = "Recommendations", description = "Explainable hybrid recommendations and anonymous reader vibe voting")
     ),
     info(
         title = "FF2K Developer API",

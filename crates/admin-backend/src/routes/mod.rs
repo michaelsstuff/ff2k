@@ -1,6 +1,7 @@
 pub mod audit_logs;
 pub mod dashboard;
 pub mod health;
+pub mod recommendations;
 pub mod reports;
 pub mod users;
 pub mod webhooks;
@@ -32,6 +33,18 @@ pub fn create_router(state: AdminState) -> Router {
         .route("/users/:id/role", post(users::update_user_role_handler))
         .route("/users/:id/ban", post(users::ban_user_handler))
         .route("/users/:id/unban", post(users::unban_user_handler))
+        .route(
+            "/recommendations",
+            get(recommendations::recommendations_diagnostics_handler),
+        )
+        .route(
+            "/recommendations/gate-mode",
+            post(recommendations::update_gate_mode_handler),
+        )
+        .route(
+            "/recommendations/recompute-pmi",
+            post(recommendations::recompute_pmi_handler),
+        )
         .layer(from_fn(csrf_same_origin_middleware));
 
     let webhook_router = Router::new()

@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+
+{% block title %}Recommendations Diagnostics - FF2K Admin{% endblock %}
+
+{% block content %}
+<div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
+    <div>
+        <h1 class="page-title" style="margin: 0;">✨ Recommendation Engine &amp; Shadow PMI Diagnostics</h1>
+        <p style="color: var(--text-muted); margin: 0.35rem 0 0 0; font-size: 0.9rem;">
+            Inspect Phase 2 semantic coverage, Phase 3 statistical readiness thresholds, and Live vs. Shadow PMI rankings before activating collaborative blending.
+        </p>
+    </div>
+    <form method="POST" action="/recommendations/recompute-pmi">
+        <button type="submit" class="btn btn-primary">↻ Recompute PMI Now</button>
+    </form>
+</div>
+
+{% if let Some(msg) = flash_message %}
+<div style="padding: 0.85rem 1rem; margin-bottom: 1.25rem; border-radius: 8px; background: var(--success-bg); border: 1px solid var(--success); color: #6ee7b7; font-size: 0.9rem;">
+    ✓ {{ msg }}
+</div>
+{% endif %}
+
+<!-- Top KPI Strip -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+    <div class="stat-card">
+        <div class="stat-label">Phase 3 Gate Mode</div>
+        <div class="stat-value" style="font-size: 1.4rem; text-transform: uppercase;">
+            {{ pmi_gate_mode }}
+        </div>
+        <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.35rem;">
+            {% if pmi_effectively_active %}
+            <span style="color: var(--success); font-weight: 600;">● Live Blending Active (up to 20%)</span>
+            {% else %}
+            <span style="color: var(--warning); font-weight: 600;">● 0.0% Live Weight (Shadow / Warming Up)</span>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-label">Semantic Embeddings (pgvector)</div>
+        <div class="stat-value">{{ embedded_works_count }} / {{ total_published_works_count }}</div>
+        <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.35rem;">
+            Published works with 384d vectors
+        </div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-label">Anonymous Vibe Receipts</div>
+        <div class="stat-value">{{ total_vibe_receipts }}</div>
+        <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.35rem;">
+            Unlinkable HMAC nullifier receipts
+        </div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-label">Shadow PMI Edges</div>
+        <div class="stat-value">{{ total_pmi_edges }}</div>
+        <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.35rem;">
+            Last run: {{ last_computed_at }}
+        </div>
+    </div>
+</div>
+
+<!-- Readiness Progress + Gate Mode Controls -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.25rem; margin-bottom: 1.5rem;">
+    <section class="card" style="padding: 1.25rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h2 style="margin: 0; font-size: 1.05rem;">Statistical Readiness Gate (Auto-Activation Floor)</h2>
+            {% if is_statistically_ready %}
+            <span class="badge" style="background: var(--success-bg); color: #6ee7b7;">READY</span>
+            {% else %}
+            <span class="badge" style="background: var(--warning-bg); color: #fde68a;">COLLECTING DATA</span>
+            {% endif %}
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 0.9rem;">
+            <div>
+                <div style="display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 0.3rem;">
+                    <span>Eligible Readers (&ge; 3 completed/liked works)</span>
+                    <strong>{{ eligible_readers_count }} / {{ eligible_readers_target }}</strong>
+                </div>
+                <div style="height: 8px; background: var(--bg-color); border-radius: 4px; overflow: hidden; border: 1px solid var(--border-color);">
+                    <div style="height: 100%; width: {{ eligible_readers_pct }}%; background: var(--primary);"></div>
+                </div>
+            </div>
+
+            <div>
+                <div style="display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 0.3rem;">
+                    <span>Qualified High-Confidence Edges (co_readers &ge; 5, PMI &gt; 0.25)</span>
+                    <strong>{{ qualified_edges_count }} / {{ qualified_edges_target }}</strong>
+                </div>
+                <div style="height: 8px; background: var(--bg-color); border-radius: 4px; overflow: hidden; border: 1px solid var(--border-color);">
+                    <div style="height: 100%; width: {{ qualified_edges_pct }}%; background: var(--primary);"></div>
+                </div>
+            </div>
+
+            <div>
+                <div style="display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 0.3rem;">
+                    <span>Catalog Coverage (works with &ge; 3 qualified edges)</span>
+                    <strong>{{ catalog_coverage_pct_label }} / 15.0%</strong>
+                </div>
+                <div style="height: 8px; background: var(--bg-color); border-radius: 4px; overflow: hidden; border: 1px solid var(--border-color);">
+                    <div style="height: 100%; width: {{ catalog_coverage_bar_pct }}%; background: var(--primary);"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="card" style="padding: 1.25rem;">
+        <h2 style="margin: 0 0 0.5rem 0; font-size: 1.05rem;">Phase 3 Gate Control</h2>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0 0 1rem 0;">
+            In <strong>Shadow</strong> mode, PMI runs every 6 hours and appears in the Shadow Inspector below while contributing <code>0.0</code> to users.
+            Switch to <strong>Auto</strong> when satisfied so PMI self-activates once all 3 thresholds pass.
+        </p>
+
+        <form method="POST" action="/recommendations/gate-mode" style="display: flex; flex-direction: column; gap: 0.85rem;">
+            <select name="pmi_gate_mode" style="padding: 0.6rem; border-radius: 6px; background: var(--bg-color); color: var(--text-color); border: 1px solid var(--border-color); font-size: 0.92rem;">
+                <option value="shadow" {% if pmi_gate_mode == "shadow" %}selected{% endif %}>Shadow Mode (Compute &amp; Inspect Only — 0% Live Weight)</option>
+                <option value="auto" {% if pmi_gate_mode == "auto" %}selected{% endif %}>Auto Self-Activating (0% until Ready, then up to 20% Shrinkage-Scaled)</option>
+                <option value="disabled" {% if pmi_gate_mode == "disabled" %}selected{% endif %}>Disabled (Skip PMI Batch Job)</option>
+            </select>
+            <div>
+                <button type="submit" class="btn btn-primary">Save Gate Mode</button>
+            </div>
+        </form>
+    </section>
+</div>
+
+<!-- Side-by-Side Live vs. Shadow Top-5 Inspector -->
+<section class="card" style="padding: 1.25rem; margin-bottom: 1.5rem;">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem;">
+        <div>
+            <h2 style="margin: 0; font-size: 1.08rem;">Live Top-5 vs. Shadow PMI Top-5 Inspector</h2>
+            <div style="font-size: 0.83rem; color: var(--text-muted);">
+                Comparing recommendations for <strong>{{ selected_work_title }}</strong>
+            </div>
+        </div>
+        <form method="GET" action="/recommendations" style="display: flex; gap: 0.5rem; align-items: center;">
+            <select name="work_id" style="padding: 0.45rem 0.65rem; border-radius: 6px; background: var(--bg-color); color: var(--text-color); border: 1px solid var(--border-color); font-size: 0.86rem;">
+                {% for w in work_options %}
+                <option value="{{ w.id }}" {% if w.selected %}selected{% endif %}>{{ w.title }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-secondary">Inspect</button>
+        </form>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem;">
+        <div style="border: 1px solid var(--border-color); border-radius: 8px; padding: 1rem; background: var(--bg-color);">
+            <h3 style="margin: 0 0 0.75rem 0; font-size: 0.95rem; color: #a5b4fc;">Live Ranking (Current User Experience)</h3>
+            {% if live_top5.is_empty() %}
+            <p style="color: var(--text-muted); font-size: 0.85rem; margin: 0;">No same-fandom candidates for this story yet.</p>
+            {% else %}
+            <table style="width: 100%; border-collapse: collapse; font-size: 0.84rem;">
+                <thead>
+                    <tr style="border-bottom: 1px solid var(--border-color); text-align: left; color: var(--text-muted);">
+                        <th style="padding: 0.4rem;">#</th>
+                        <th style="padding: 0.4rem;">Story</th>
+                        <th style="padding: 0.4rem;">Base</th>
+                        <th style="padding: 0.4rem;">PMI</th>
+                        <th style="padding: 0.4rem;">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in live_top5 %}
+                    <tr style="border-bottom: 1px solid var(--border-color);">
+                        <td style="padding: 0.45rem;">{{ item.rank }}</td>
+                        <td style="padding: 0.45rem;">
+                            <strong>{{ item.title }}</strong>
+                            {% if item.has_vector %}<span title="Has 384d semantic embedding" style="font-size: 0.72rem; color: #6ee7b7; margin-left: 0.25rem;">[vec]</span>{% endif %}
+                        </td>
+                        <td style="padding: 0.45rem; font-family: monospace;">{{ item.base_score }}</td>
+                        <td style="padding: 0.45rem; font-family: monospace; color: var(--text-muted);">{{ item.pmi_boost }}</td>
+                        <td style="padding: 0.45rem; font-family: monospace; font-weight: 700;">{{ item.total_score }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+        </div>
+
+        <div style="border: 1px solid var(--border-color); border-radius: 8px; padding: 1rem; background: var(--bg-color);">
+            <h3 style="margin: 0 0 0.75rem 0; font-size: 0.95rem; color: #6ee7b7;">Shadow PMI Ranking (If Phase 3 Were Active)</h3>
+            {% if shadow_top5.is_empty() %}
+            <p style="color: var(--text-muted); font-size: 0.85rem; margin: 0;">No same-fandom candidates for this story yet.</p>
+            {% else %}
+            <table style="width: 100%; border-collapse: collapse; font-size: 0.84rem;">
+                <thead>
+                    <tr style="border-bottom: 1px solid var(--border-color); text-align: left; color: var(--text-muted);">
+                        <th style="padding: 0.4rem;">#</th>
+                        <th style="padding: 0.4rem;">Story</th>
+                        <th style="padding: 0.4rem;">Co-Reads</th>
+                        <th style="padding: 0.4rem;">PMI Boost</th>
+                        <th style="padding: 0.4rem;">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in shadow_top5 %}
+                    <tr style="border-bottom: 1px solid var(--border-color);">
+                        <td style="padding: 0.45rem;">{{ item.rank }}</td>
+                        <td style="padding: 0.45rem;"><strong>{{ item.title }}</strong></td>
+                        <td style="padding: 0.45rem; font-family: monospace;">{{ item.co_readers }}</td>
+                        <td style="padding: 0.45rem; font-family: monospace; color: #6ee7b7;">{{ item.pmi_boost }}</td>
+                        <td style="padding: 0.45rem; font-family: monospace; font-weight: 700;">{{ item.total_score }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+        </div>
+    </div>
+</section>
+
+<!-- Top Shadow PMI Co-Reading Edges -->
+<section class="card" style="padding: 1.25rem;">
+    <h2 style="margin: 0 0 0.75rem 0; font-size: 1.05rem;">Top Computed Co-Completion PMI Edges (Shadow Log)</h2>
+    {% if top_edges.is_empty() %}
+    <p style="color: var(--text-muted); font-size: 0.88rem; margin: 0;">
+        No co-reading edges computed yet (requires at least 2 readers sharing committed reads). Click <strong>Recompute PMI Now</strong> after reading activity accumulates.
+    </p>
+    {% else %}
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Source Story</th>
+                    <th>Target Story</th>
+                    <th>Co-Readers</th>
+                    <th>Normalized PMI</th>
+                    <th>Same Fandom</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for edge in top_edges %}
+                <tr>
+                    <td>{{ edge.source_title }}</td>
+                    <td>{{ edge.target_title }}</td>
+                    <td style="font-family: monospace;">{{ edge.co_readers }}</td>
+                    <td style="font-family: monospace;">{{ edge.pmi_score }}</td>
+                    <td>{% if edge.same_fandom %}Yes{% else %}Crossover / Cross{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

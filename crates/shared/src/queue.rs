@@ -45,6 +45,10 @@ pub enum BackgroundJob {
     FlushViews,
     FlushLikes,
     CalculateBayesianScores,
+    AnalyzeWorkTaste {
+        work_id: Uuid,
+    },
+    ComputeRecommendationPmi,
 }
 
 #[derive(Clone)]
@@ -117,6 +121,8 @@ mod tests {
             BackgroundJob::FlushViews,
             BackgroundJob::FlushLikes,
             BackgroundJob::CalculateBayesianScores,
+            BackgroundJob::AnalyzeWorkTaste { work_id },
+            BackgroundJob::ComputeRecommendationPmi,
         ];
 
         for job in jobs {

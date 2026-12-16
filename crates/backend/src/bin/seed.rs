@@ -49,6 +49,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         // 1. Clean previous data (full reset mode for local development / E2E tests)
         println!("🧹 Cleaning old test data...");
+        sqlx::query("DELETE FROM user_recommendation_dismissals")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM work_co_reading_edges")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM work_vibe_receipts")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM work_vibe_tallies")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM work_taste_profiles")
+            .execute(&pool)
+            .await?;
         sqlx::query("DELETE FROM user_work_progress")
             .execute(&pool)
             .await?;
@@ -938,6 +953,88 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ]),
         None, Some("Chapter 3 will feature the landing party exploration.")).await?;
 
+    // Work 11: Starlight Over Hogwarts (Star Wars x Harry Potter Crossover - General, Complete)
+    let w11_id = Uuid::parse_str("c1111111-0000-0000-0000-000000000011")?;
+    seed_work(&pool, w11_id, "Starlight Over Hogwarts", "starlight-over-hogwarts",
+        "When an ancient Force rift opens beneath the Hogwarts library, Luke Skywalker and Hermione Granger must decode two intertwined traditions of wonder before the rift collapses.",
+        Some("A cozy, adventurous crossover bridging Jedi philosophy and wizarding scholarship."),
+        ContentRating::General, 3800, 2, 118, CompletionStatus::Complete).await?;
+    link_author(&pool, w11_id, author_scribe, true).await?;
+    link_fandom(&pool, w11_id, sw_fandom).await?;
+    link_fandom(&pool, w11_id, hp_fandom).await?;
+    link_global_tags(
+        &pool,
+        w11_id,
+        &["gen", "alternate-universe", "no-warnings-apply"],
+    )
+    .await?;
+    link_scoped_tags(
+        &pool,
+        w11_id,
+        &[
+            "a1111111-0000-0000-0000-000000000001",
+            "a2222222-0000-0000-0000-000000000001",
+        ],
+    )
+    .await?;
+
+    let ch11_1_id = Uuid::new_v4();
+    upload_chapter(&pool, &storage, w11_id, ch11_1_id, 1, "The Rift in the Stacks", 1900,
+        &generate_chapter_html("Warm lamplight flickered across towering shelves of parchment as Hermione paused beside a humming circle of pale blue light.",
+            &[
+                "\"This isn't a Portkey,\" Hermione murmured, smiling faintly in fascinated curiosity as a hooded traveler stepped calmly from the starlight.",
+                "\"You're right,\" Luke replied gently, lowering his hood. \"It feels like a Force nexus—and your castle is alive with warmth and memory.\"",
+                "Over two steaming mugs of tea, the Jedi Master and the Hogwarts scholar traded stories of ancient texts, quiet hope, and distant galaxies."
+            ]),
+        None, None).await?;
+
+    let ch11_2_id = Uuid::new_v4();
+    upload_chapter(&pool, &storage, w11_id, ch11_2_id, 2, "Two Traditions of Light", 1900,
+        &generate_chapter_html("By dawn, the astronomy tower glowed with golden sunlight as runes and holocron equations aligned in harmony.",
+            &[
+                "\"Every world has its own name for the Force,\" Luke said softly, watching owls sweep peacefully over the lake.",
+                "\"And every scholar hopes someone out there is listening,\" Hermione laughed warmly as the rift sealed cleanly into morning air."
+            ]),
+        None, None).await?;
+
+    // Work 12: Rain Over Arkham (DC Universe - Teen, Complete, Dark Noir Detective)
+    let w12_id = Uuid::parse_str("c1111111-0000-0000-0000-000000000012")?;
+    seed_work(&pool, w12_id, "Rain Over Arkham", "rain-over-arkham",
+        "Cold rain lashes Gotham's narrows as Bruce Wayne follows a trail of encrypted ledgers and vanished witnesses toward a conspiracy buried beneath Arkham's old foundations.",
+        Some("Atmospheric detective noir focused on deduction, tension, and Gotham's shadows."),
+        ContentRating::Teen, 3400, 2, 104, CompletionStatus::Complete).await?;
+    link_author(&pool, w12_id, author_shadow, true).await?;
+    link_fandom(&pool, w12_id, dc_fandom).await?;
+    link_global_tags(&pool, w12_id, &["gen", "angst", "no-warnings-apply"]).await?;
+    link_scoped_tags(
+        &pool,
+        w12_id,
+        &[
+            "a5555555-0000-0000-0000-000000000001",
+            "a5555555-0000-0000-0000-000000000002",
+        ],
+    )
+    .await?;
+
+    let ch12_1_id = Uuid::new_v4();
+    upload_chapter(&pool, &storage, w12_id, ch12_1_id, 1, "Cold Ledger", 1700,
+        &generate_chapter_html("Rain hammered the gargoyles above the narrows while shadows stretched across the soaked alleyways of Gotham.",
+            &[
+                "Bruce crouched beside the shattered lock, his pulse steady despite the warning whisper of footsteps above. Every clue pointed to an ambush.",
+                "\"You found the ledger before the syndicate did,\" Clark said quietly over the encrypted comm, voice tight with urgent suspicion.",
+                "\"They left a trap,\" Bruce replied grimly, tracing the dark ink through the gloom. \"Which means they are terrified of what is inside.\""
+            ]),
+        None, None).await?;
+
+    let ch12_2_id = Uuid::new_v4();
+    upload_chapter(&pool, &storage, w12_id, ch12_2_id, 2, "Foundations in Shadow", 1700,
+        &generate_chapter_html("Beneath Arkham's flooded tunnels, emergency lamps cast sharp silhouettes against the stone walls.",
+            &[
+                "Suddenly the iron grate snapped shut behind them! Smoke curled through the cold corridor as footsteps rushed closer in the darkness.",
+                "Batman moved like a shadow, disarming the hidden trigger before the syndicate operatives could strike, exposing the conspiracy to Gotham's dawn."
+            ]),
+        None, None).await?;
+
     // 6. Seed Likes & Reading Progress for Test Users
     println!("❤️  Seeding Likes & Reading History for Test Readers...");
     let reader1_id = Uuid::parse_str("10000000-0000-0000-0000-000000000004")?;
@@ -1013,6 +1110,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
          ON CONFLICT (user_id, work_id) DO NOTHING"
     ).bind(reader1_id).bind(w8_id).bind(ch8_2_id).execute(&pool).await?;
 
+    // Stale paused reading (21 days ago) for reader1 so "Pick Up Where You Left Off" showcases cleanly
+    sqlx::query(
+        "INSERT INTO user_work_progress (user_id, work_id, last_read_chapter_id, last_read_chapter_sequence, chapter_progress_percent, work_progress_percent, reading_state, last_read_at)
+         VALUES ($1, $2, $3, 1, 45.0, 45.0, \x27reading\x27::user_reading_state, NOW() - INTERVAL \x2721 days\x27)
+         ON CONFLICT (user_id, work_id) DO NOTHING"
+    ).bind(reader1_id).bind(w10_id).bind(ch10_1_id).execute(&pool).await?;
+
+    // Additional completed/liked reading pairs across test readers so Shadow PMI has real edges
+    sqlx::query(
+        "INSERT INTO work_likes (user_id, work_id) VALUES ($1, $2), ($1, $3), ($4, $2), ($4, $3), ($5, $2), ($5, $3) ON CONFLICT DO NOTHING"
+    )
+    .bind(reader1_id)
+    .bind(w7_id)
+    .bind(w12_id)
+    .bind(neb_reader)
+    .bind(caf_reader)
+    .execute(&pool)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO work_likes (user_id, work_id) VALUES ($1, $2), ($3, $2), ($4, $2) ON CONFLICT DO NOTHING"
+    )
+    .bind(reader1_id)
+    .bind(w11_id)
+    .bind(reader2_id)
+    .bind(neb_reader)
+    .execute(&pool)
+    .await?;
+
     // Reading Progress for reader2 (Under 18)
     sqlx::query(
         "INSERT INTO user_work_progress (user_id, work_id, last_read_chapter_id, last_read_chapter_sequence, chapter_progress_percent, work_progress_percent, reading_state, last_read_at)
@@ -1078,6 +1204,153 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "   Derived Global Ratio R: {:.4}, Confidence Constant C: {:.1} (Aligned {} works)",
         global_ratio, confidence_c, aligned_count
     );
+
+    // 8. Seed Work Taste Profiles (Author Moods, Pure-Rust Stylometry, Optional Local Embeddings) & Anonymous Vibe Tallies
+    println!("🎭 Seeding Taste Profiles, Stylometry & Anonymous Vibe Tallies...");
+    let taste_specs: Vec<(Uuid, &[&str], &str, &str)> = vec![
+        (
+            w1_id,
+            &["reflective", "adventurous", "cozy"],
+            "medium",
+            "character",
+        ),
+        (w2_id, &["tense", "mysterious", "dark"], "medium", "plot"),
+        (
+            w3_id,
+            &["mysterious", "adventurous", "cozy"],
+            "medium",
+            "plot",
+        ),
+        (w4_id, &["mysterious", "reflective"], "slow", "character"),
+        (w5_id, &["adventurous", "action", "tense"], "fast", "plot"),
+        (
+            w6_id,
+            &["reflective", "emotional", "adventurous"],
+            "slow",
+            "character",
+        ),
+        (w7_id, &["dark", "tense", "mysterious"], "slow", "character"),
+        (
+            w8_id,
+            &["romantic", "emotional", "action"],
+            "medium",
+            "character",
+        ),
+        (
+            w9_id,
+            &["adventurous", "reflective", "emotional"],
+            "medium",
+            "balanced",
+        ),
+        (
+            w10_id,
+            &["reflective", "adventurous", "mysterious"],
+            "medium",
+            "balanced",
+        ),
+        (
+            w11_id,
+            &["cozy", "adventurous", "mysterious"],
+            "medium",
+            "balanced",
+        ),
+        (
+            w12_id,
+            &["dark", "tense", "mysterious"],
+            "slow",
+            "character",
+        ),
+    ];
+
+    for (wid, moods, pacing, focus) in taste_specs {
+        let ch_paths: Vec<String> = sqlx::query_scalar(
+            "SELECT s3_blob_path FROM chapters WHERE work_id = $1 AND published_at IS NOT NULL ORDER BY sequence_number ASC",
+        )
+        .bind(wid)
+        .fetch_all(&pool)
+        .await?;
+
+        let mut htmls = Vec::new();
+        for p in &ch_paths {
+            if let Ok(h) = storage.fetch_chapter_html(p).await {
+                htmls.push(h);
+            }
+        }
+        let prof = shared::stylometry::analyze_prose(&htmls);
+        let mood_vec: Vec<String> = moods.iter().map(|s| (*s).to_string()).collect();
+
+        sqlx::query(
+            r#"
+            INSERT INTO work_taste_profiles (
+                work_id, dialogue_ratio, avg_sentence_length, lexical_diversity,
+                pov_style, pacing_index, emotional_valence, tension_score,
+                analyzed_word_count, author_moods, author_pacing, author_focus, updated_at
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW())
+            ON CONFLICT (work_id) DO UPDATE SET
+                dialogue_ratio = EXCLUDED.dialogue_ratio,
+                avg_sentence_length = EXCLUDED.avg_sentence_length,
+                lexical_diversity = EXCLUDED.lexical_diversity,
+                pov_style = EXCLUDED.pov_style,
+                pacing_index = EXCLUDED.pacing_index,
+                emotional_valence = EXCLUDED.emotional_valence,
+                tension_score = EXCLUDED.tension_score,
+                analyzed_word_count = EXCLUDED.analyzed_word_count,
+                author_moods = EXCLUDED.author_moods,
+                author_pacing = EXCLUDED.author_pacing,
+                author_focus = EXCLUDED.author_focus,
+                updated_at = NOW()
+            "#,
+        )
+        .bind(wid)
+        .bind(prof.dialogue_ratio)
+        .bind(prof.avg_sentence_length)
+        .bind(prof.lexical_diversity)
+        .bind(&prof.pov_style)
+        .bind(prof.pacing_index)
+        .bind(prof.emotional_valence)
+        .bind(prof.tension_score)
+        .bind(prof.analyzed_word_count)
+        .bind(&mood_vec)
+        .bind(pacing)
+        .bind(focus)
+        .execute(&pool)
+        .await?;
+
+        // Seed initial aggregated anonymous tallies (no user_id stored!)
+        for (idx, m) in mood_vec.iter().enumerate() {
+            let count = (6 - idx as i32 * 2).max(2);
+            sqlx::query(
+                r#"
+                INSERT INTO work_vibe_tallies (work_id, dimension, vibe_key, vote_count)
+                VALUES ($1, 'mood', $2, $3)
+                ON CONFLICT (work_id, dimension, vibe_key) DO UPDATE SET vote_count = EXCLUDED.vote_count
+                "#,
+            )
+            .bind(wid)
+            .bind(m)
+            .bind(count)
+            .execute(&pool)
+            .await?;
+        }
+    }
+
+    // Best-effort enqueue background taste/embedding + shadow PMI jobs if Redis is reachable
+    if let Ok(redis_pool) = deadpool_redis::Config::from_url(&config.redis_url)
+        .create_pool(Some(deadpool_redis::Runtime::Tokio1))
+    {
+        let dispatcher = shared::JobDispatcher::new(redis_pool);
+        for wid in [
+            w1_id, w2_id, w3_id, w4_id, w5_id, w6_id, w7_id, w8_id, w9_id, w10_id, w11_id, w12_id,
+        ] {
+            let _ = dispatcher
+                .dispatch(shared::BackgroundJob::AnalyzeWorkTaste { work_id: wid })
+                .await;
+        }
+        let _ = dispatcher
+            .dispatch(shared::BackgroundJob::ComputeRecommendationPmi)
+            .await;
+    }
 
     println!("✅ FF2K Comprehensive Seeder Completed Successfully!");
     println!("\n🔑 Quick QA Accounts (All passwords: Password123!):");

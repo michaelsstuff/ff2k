@@ -59,6 +59,7 @@ pub struct ProfileTemplate {
     pub profile: ProfileViewItem,
     pub liked_works: Vec<WorkViewItem>,
     pub reading_history: Vec<ReadingHistoryItem>,
+    pub stale_reminders: Vec<shared::models::recommendation::StaleReadingReminder>,
     pub user_reports: Vec<UserReportViewItem>,
     pub success_message: String,
     pub error_message: String,
@@ -252,6 +253,15 @@ pub async fn profile_page(
         .await
         .unwrap_or_default();
 
+    let stale_reminders = crate::services::recommendation_service::get_stale_reading_reminders(
+        &state,
+        user_db.id,
+        user_db.is_age_verified && user_db.adult_content_enabled,
+        6,
+    )
+    .await
+    .unwrap_or_default();
+
     let raw_reports = report_service::list_user_reports(&state, user_db.id)
         .await
         .unwrap_or_default();
@@ -288,6 +298,7 @@ pub async fn profile_page(
         },
         liked_works: liked_items,
         reading_history: reading_items,
+        stale_reminders,
         user_reports,
         success_message,
         error_message,
@@ -386,6 +397,15 @@ pub async fn profile_submit(
         .await
         .unwrap_or_default();
 
+    let stale_reminders = crate::services::recommendation_service::get_stale_reading_reminders(
+        &state,
+        user_db.id,
+        user_db.is_age_verified && user_db.adult_content_enabled,
+        6,
+    )
+    .await
+    .unwrap_or_default();
+
     let raw_reports = report_service::list_user_reports(&state, user_db.id)
         .await
         .unwrap_or_default();
@@ -414,6 +434,7 @@ pub async fn profile_submit(
         },
         liked_works: liked_items,
         reading_history: reading_items,
+        stale_reminders,
         user_reports,
         success_message: success_msg,
         error_message: error_msg,

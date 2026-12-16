@@ -276,6 +276,34 @@
             </div>
         </div>
 
+        {% if !stale_reminders.is_empty() %}
+        <div class="card-subtle" style="padding: 1rem 1.15rem; margin-bottom: 1.25rem;">
+            <div style="font-weight: 600; font-size: 0.94rem; margin-bottom: 0.25rem;">
+                📖 Still reading? Pick up where you left off
+            </div>
+            <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.7rem;">
+                These stories have been paused for over 2 weeks. Resume anytime or dismiss the reminder.
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 0.65rem;">
+                {% for rem in stale_reminders %}
+                <div id="profile-stale-{{ rem.work_id }}" style="display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.75rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--bg-color); font-size: 0.82rem;">
+                    <a href="/works/{{ rem.slug }}/chapters/{{ rem.last_chapter_number }}" style="font-weight: 600; color: var(--text-color); text-decoration: none;">
+                        {{ rem.title }}
+                    </a>
+                    <span style="color: var(--text-muted);">Ch. {{ rem.last_chapter_number }}/{{ rem.total_chapters }} ({{ rem.days_since_read }}d ago)</span>
+                    <button type="button"
+                            hx-post="/recommendations/{{ rem.work_id }}/dismiss"
+                            hx-target="#profile-stale-{{ rem.work_id }}"
+                            hx-swap="outerHTML"
+                            style="background: none; border: none; color: var(--text-muted); font-size: 0.75rem; cursor: pointer; text-decoration: underline; padding: 0;">
+                        Dismiss
+                    </button>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
         {% if reading_history.is_empty() %}
         <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0; text-align: center; padding: 2rem 0;">No active reading progress tracked yet. As you read stories on FF2K, they will automatically appear here with progress bars and remaining time.</p>
         {% else %}

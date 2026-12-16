@@ -628,6 +628,17 @@ pub struct WorkDetailTemplate {
     pub is_generating: bool,
     pub export_message: Option<String>,
     pub turnstile_site_key: Option<String>,
+    pub work_slug: String,
+    pub vibe_summary: shared::models::recommendation::WorkVibeSummary,
+    pub mood_choices: Vec<crate::routes::web::recommendations_web::MoodChoice>,
+    pub pacing_choices: Vec<crate::routes::web::recommendations_web::SimpleChoice>,
+    pub focus_choices: Vec<crate::routes::web::recommendations_web::SimpleChoice>,
+    pub vibe_feedback_message: Option<String>,
+    pub vibe_feedback_is_error: bool,
+    pub rec_mode: String,
+    #[allow(dead_code)]
+    pub rec_pmi_active: bool,
+    pub rec_items: Vec<shared::models::recommendation::RecommendationItem>,
 }
 
 #[derive(Template)]
@@ -1306,11 +1317,40 @@ pub async fn get_work_web(
         _ => None,
     };
 
+    let viewer_user_id = session_auth.user.as_ref().map(|u| u.id);
+    let vibe_summary = crate::services::recommendation_service::get_work_vibe_summary(
+        &state,
+        work.id,
+        viewer_user_id,
+    )
+    .await
+    .unwrap_or_default();
+
+    let recs = crate::services::recommendation_service::get_similar_works(
+        &state,
+        work.id,
+        shared::models::recommendation::RecommendationMode::SameFandom,
+        viewer_user_id,
+        age_ctx.is_adult_verified,
+        6,
+        false,
+    )
+    .await
+    .unwrap_or(
+        shared::models::recommendation::WorkRecommendationsResponse {
+            source_work_id: work.id,
+            mode: shared::models::recommendation::RecommendationMode::SameFandom,
+            pmi_active: false,
+            items: Vec::new(),
+        },
+    );
+
     let template = WorkDetailTemplate {
         current_username,
         current_user_role,
         current_theme: session_auth.theme().to_string(),
         is_logged_in,
+        work_slug: meta.slug.clone(),
         work: meta,
         rating_str: work.rating.display_name().to_string(),
         rating_class: work.rating.css_class().to_string(),
@@ -1322,6 +1362,15 @@ pub async fn get_work_web(
         is_generating,
         export_message,
         turnstile_site_key: state.config().turnstile_site_key.clone(),
+        vibe_summary,
+        mood_choices: crate::routes::web::recommendations_web::build_mood_choices(),
+        pacing_choices: crate::routes::web::recommendations_web::build_pacing_choices(),
+        focus_choices: crate::routes::web::recommendations_web::build_focus_choices(),
+        vibe_feedback_message: None,
+        vibe_feedback_is_error: false,
+        rec_mode: recs.mode.as_str().to_string(),
+        rec_pmi_active: recs.pmi_active,
+        rec_items: recs.items,
     };
 
     let work_rating = template.work.rating;

@@ -33,6 +33,14 @@ pub struct GlobalTagOption {
     pub selected: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct MoodOption {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub icon: &'static str,
+    pub selected: bool,
+}
+
 #[derive(Template)]
 #[template(path = "author/works_form.html")]
 pub struct WorkFormTemplate {
@@ -53,6 +61,9 @@ pub struct WorkFormTemplate {
     pub global_tags: Vec<GlobalTagOption>,
     pub character_tags: String,
     pub relation_tags: String,
+    pub mood_options: Vec<MoodOption>,
+    pub author_pacing: String,
+    pub author_focus: String,
     pub error_message: Option<String>,
 }
 
@@ -120,6 +131,10 @@ pub struct WorkFormPayload {
     pub global_tag_ids: Vec<Uuid>,
     pub character_tags: Option<String>,
     pub relation_tags: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_one_or_many")]
+    pub author_moods: Vec<String>,
+    pub author_pacing: Option<String>,
+    pub author_focus: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -129,6 +144,18 @@ pub struct ChapterFormPayload {
     pub authors_note_before: Option<String>,
     pub authors_note_after: Option<String>,
     pub action: Option<String>, // "draft" or "publish"
+}
+
+fn build_mood_options(selected: &[String]) -> Vec<MoodOption> {
+    shared::models::recommendation::CURATED_MOODS
+        .iter()
+        .map(|(k, l, i)| MoodOption {
+            key: k,
+            label: l,
+            icon: i,
+            selected: selected.iter().any(|s| s == k),
+        })
+        .collect()
 }
 
 // Helpers
@@ -224,6 +251,9 @@ pub async fn new_work_page(State(state): State<AppState>, session_auth: SessionA
         global_tags,
         character_tags: String::new(),
         relation_tags: String::new(),
+        mood_options: build_mood_options(&[]),
+        author_pacing: String::new(),
+        author_focus: String::new(),
         error_message: None,
     };
 
@@ -274,6 +304,14 @@ pub async fn new_work_submit(
 
     match work_service::create_work(&state, user, req).await {
         Ok(work) => {
+            let _ = crate::services::recommendation_service::update_author_taste_profile(
+                &state,
+                work.id,
+                form.author_moods,
+                form.author_pacing,
+                form.author_focus,
+            )
+            .await;
             Redirect::to(&format!("/author/works/{}/chapters/new", work.id)).into_response()
         }
         Err(e) => {
@@ -299,6 +337,9 @@ pub async fn new_work_submit(
                 global_tags,
                 character_tags: form.character_tags.unwrap_or_default(),
                 relation_tags: form.relation_tags.unwrap_or_default(),
+                mood_options: build_mood_options(&form.author_moods),
+                author_pacing: form.author_pacing.unwrap_or_default(),
+                author_focus: form.author_focus.unwrap_or_default(),
                 error_message: Some(e.to_string()),
             };
             template.into_response()
@@ -338,6 +379,10 @@ pub async fn edit_work_page(
 
     let fandoms = load_fandom_options(&state, &selected_fandom_ids).await;
     let global_tags = load_global_tag_options(&state, &selected_global_tag_ids).await;
+    let vibe =
+        crate::services::recommendation_service::get_work_vibe_summary(&state, work.id, None)
+            .await
+            .unwrap_or_default();
 
     let current_user_role = user.role.as_str().to_string();
     let template = WorkFormTemplate {
@@ -366,6 +411,9 @@ pub async fn edit_work_page(
         global_tags,
         character_tags: meta.characters.join(", "),
         relation_tags: meta.relationships.join(", "),
+        mood_options: build_mood_options(&vibe.author_moods),
+        author_pacing: vibe.author_pacing.unwrap_or_default(),
+        author_focus: vibe.author_focus.unwrap_or_default(),
         error_message: None,
     };
 
@@ -417,7 +465,17 @@ pub async fn edit_work_submit(
     };
 
     match work_service::update_work(&state, user, work_id, req).await {
-        Ok(_) => Redirect::to("/author/dashboard").into_response(),
+        Ok(_) => {
+            let _ = crate::services::recommendation_service::update_author_taste_profile(
+                &state,
+                work_id,
+                form.author_moods,
+                form.author_pacing,
+                form.author_focus,
+            )
+            .await;
+            Redirect::to("/author/dashboard").into_response()
+        }
         Err(e) => {
             let fandoms = load_fandom_options(&state, &form.fandom_ids).await;
             let global_tags = load_global_tag_options(&state, &form.global_tag_ids).await;
@@ -441,6 +499,9 @@ pub async fn edit_work_submit(
                 global_tags,
                 character_tags: form.character_tags.unwrap_or_default(),
                 relation_tags: form.relation_tags.unwrap_or_default(),
+                mood_options: build_mood_options(&form.author_moods),
+                author_pacing: form.author_pacing.unwrap_or_default(),
+                author_focus: form.author_focus.unwrap_or_default(),
                 error_message: Some(e.to_string()),
             };
             template.into_response()

@@ -66,6 +66,7 @@ async fn main() -> anyhow::Result<()> {
     let mut views_flush_interval = tokio::time::interval(Duration::from_secs(30));
     let mut likes_flush_interval = tokio::time::interval(Duration::from_secs(30));
     let mut constants_calc_interval = tokio::time::interval(Duration::from_secs(12 * 3600));
+    let mut pmi_calc_interval = tokio::time::interval(Duration::from_secs(6 * 3600));
 
     loop {
         tokio::select! {
@@ -99,6 +100,15 @@ async fn main() -> anyhow::Result<()> {
                     }
                 } else {
                     tracing::debug!("Bayesian scoring calculation skipped; locked by another worker");
+                }
+            }
+            _ = pmi_calc_interval.tick() => {
+                if try_acquire_lock(&redis_pool, "ff2k:lock:compute_recommendation_pmi", 1800).await {
+                    if let Err(e) = handlers::recommendations::handle_compute_recommendation_pmi(&db).await {
+                        tracing::error!("Periodic recommendation PMI calculation failed: {:?}", e);
+                    }
+                } else {
+                    tracing::debug!("Recommendation PMI calculation skipped; locked by another worker");
                 }
             }
             res = poll_and_execute_job(&db, &redis_pool, &storage, &config) => {
@@ -290,6 +300,13 @@ async fn poll_and_execute_job(
         }
         BackgroundJob::CalculateBayesianScores => {
             handlers::scoring::handle_calculate_bayesian_scores(db, redis_pool).await?;
+        }
+        BackgroundJob::AnalyzeWorkTaste { work_id } => {
+            handlers::recommendations::handle_analyze_work_taste(db, storage, config, work_id)
+                .await?;
+        }
+        BackgroundJob::ComputeRecommendationPmi => {
+            handlers::recommendations::handle_compute_recommendation_pmi(db).await?;
         }
     }
 

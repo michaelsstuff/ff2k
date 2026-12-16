@@ -30,6 +30,12 @@ pub struct AppConfig {
     pub turnstile_secret_key: Option<String>,
     #[serde(default)]
     pub turnstile_verify_url: String,
+    #[serde(default)]
+    pub embedding_service_url: Option<String>,
+    #[serde(default)]
+    pub embedding_model: String,
+    #[serde(default)]
+    pub embedding_timeout_ms: u64,
 }
 
 impl AppConfig {
@@ -101,6 +107,19 @@ impl AppConfig {
                 })
                 .trim_end_matches('/')
                 .to_string(),
+            embedding_service_url: env::var("EMBEDDING_SERVICE_URL")
+                .ok()
+                .map(|s| s.trim().trim_end_matches('/').to_string())
+                .filter(|s| !s.is_empty()),
+            embedding_model: env::var("EMBEDDING_MODEL")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "intfloat/multilingual-e5-small".to_string()),
+            embedding_timeout_ms: env::var("EMBEDDING_TIMEOUT_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(15000),
         })
     }
 }

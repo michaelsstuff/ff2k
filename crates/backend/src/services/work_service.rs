@@ -536,6 +536,10 @@ pub async fn create_chapter(
                 chapter_sequence: next_seq,
             })
             .await;
+        let _ = state
+            .dispatcher()
+            .dispatch(BackgroundJob::AnalyzeWorkTaste { work_id })
+            .await;
     }
 
     let _ = state.storage().delete_work_exports(work_id).await;
@@ -719,6 +723,11 @@ pub async fn update_chapter(
             })
             .await;
     }
+
+    let _ = state
+        .dispatcher()
+        .dispatch(BackgroundJob::AnalyzeWorkTaste { work_id })
+        .await;
 
     let _ = state.storage().delete_work_exports(work_id).await;
     let _ = sqlx::query(

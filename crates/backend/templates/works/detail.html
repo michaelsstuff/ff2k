@@ -292,6 +292,8 @@
         </div>
     </div>
 
+    {% include "works/_vibe_vote_box.html" %}
+
     {% if is_logged_in %}
     <div id="moderation-report-section"
          style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);"
@@ -553,6 +555,10 @@
         </div>
     </div>
     {% endif %}
+</div>
+
+<div class="reading-container">
+{% include "works/_recommendations_section.html" %}
 </div>
 {% endblock %}
 

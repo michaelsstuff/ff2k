@@ -190,7 +190,7 @@ jobs:
     runs-on: ubuntu-26.04
     services:
       postgres:
-        image: postgres:15
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: ff2k_user
           POSTGRES_PASSWORD: ff2k_password
@@ -270,7 +270,7 @@ jobs:
     runs-on: ubuntu-26.04
     services:
       postgres:
-        image: postgres:15
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: ff2k_user
           POSTGRES_PASSWORD: ff2k_password

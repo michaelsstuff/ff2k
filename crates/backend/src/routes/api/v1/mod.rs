@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod health;
 pub mod reading_progress;
+pub mod recommendations;
 pub mod reports;
 pub mod tags;
 pub mod tokens;
@@ -83,4 +84,26 @@ pub fn router() -> Router<AppState> {
         // User reporting endpoints
         .route("/reports", post(reports::submit_user_report))
         .route("/reports/me", get(reports::list_my_reports))
+        // Recommendation & Anonymous Vibe Voting endpoints
+        .route(
+            "/works/:work_id/recommendations",
+            get(recommendations::get_work_recommendations),
+        )
+        .route("/works/:work_id/vibe", get(recommendations::get_work_vibe))
+        .route(
+            "/works/:work_id/vibe-vote",
+            post(recommendations::submit_vibe_vote),
+        )
+        .route(
+            "/recommendations/:work_id/dismiss",
+            post(recommendations::dismiss_recommendation),
+        )
+        .route(
+            "/recommendations/for-you",
+            get(recommendations::get_for_you_recommendations),
+        )
+        .route(
+            "/recommendations/status",
+            get(recommendations::get_recommendation_status),
+        )
 }

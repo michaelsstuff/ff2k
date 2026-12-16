@@ -4,6 +4,7 @@ pub mod fandoms_web;
 pub mod home;
 pub mod legal;
 pub mod profile_web;
+pub mod recommendations_web;
 pub mod seo;
 pub mod well_known;
 pub mod works_web;
@@ -95,6 +96,22 @@ pub fn router() -> Router<AppState> {
         )
         .route("/works/:slug/like", post(works_web::post_work_like_web))
         .route("/works/:slug/view", post(works_web::post_work_view_web))
+        .route(
+            "/works/:slug/recommendations",
+            get(recommendations_web::work_recommendations_partial),
+        )
+        .route(
+            "/works/:slug/vibe-vote",
+            post(recommendations_web::post_vibe_vote_web),
+        )
+        .route(
+            "/recommendations/:work_id/dismiss",
+            post(recommendations_web::post_dismiss_recommendation_web),
+        )
+        .route(
+            "/about/recommendations",
+            get(recommendations_web::about_recommendations_handler),
+        )
         .route(
             "/works/:slug/chapters/:seq",
             get(works_web::read_chapter_web),
