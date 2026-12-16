@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Git Pre-Push Hook: Integration Tests & Fresh-Binary Playwright E2E Gate
+# ==============================================================================
+# Catches CI-only failures (Rust integration tests, fresh DB seed, Playwright
+# E2E across all specs against newly compiled binaries) BEFORE pushing to GitHub.
+#
+# Escape hatches:
+#   SKIP_PUSH_TESTS=1 git push    # Emergency bypass (e.g. WIP draft push)
+#   FULL_E2E=1 git push           # Run all 3 Playwright browsers (Chromium/Firefox/WebKit)
+# ==============================================================================
+
+set -euo pipefail
+
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+if [ "${SKIP_PUSH_TESTS:-0}" = "1" ]; then
+    echo -e "${YELLOW}⚠️  SKIP_PUSH_TESTS=1 set; skipping pre-push integration & E2E tests.${NC}"
+    exit 0
+fi
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+# Read pushed refs from stdin to detect docs-only / CI-ignored pushes
+EMPTY_TREE="4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+ZERO_SHA="0000000000000000000000000000000000000000"
+CHANGED_FILES=""
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    if [ "$local_sha" = "$ZERO_SHA" ]; then
+        # Branch deletion
+        continue
+    fi
+    if [ "$remote_sha" = "$ZERO_SHA" ]; then
+        # New branch: compare against origin/develop if available, else all commits since root
+        if git rev-parse --verify origin/develop >/dev/null 2>&1; then
+            BASE_SHA="$(git merge-base "$local_sha" origin/develop 2>/dev/null || echo "$EMPTY_TREE")"
+        else
+            BASE_SHA="$EMPTY_TREE"
+        fi
+    else
+        BASE_SHA="$remote_sha"
+    fi
+    FILES="$(git diff --name-only "$BASE_SHA" "$local_sha" || true)"
+    if [ -n "$FILES" ]; then
+        CHANGED_FILES+="${FILES}"$'\n'
+    fi
+done
+
+# Mirror `.github/workflows/ci.yml` paths-ignore so docs-only pushes don't run E2E
+NEEDS_CI=0
+while IFS= read -r file; do
+    [ -z "$file" ] && continue
+    case "$file" in
+        *.md|docs/*|.githooks/*|.gitignore|LICENSE*|.vscode/*|cliff.toml|release-plz.toml)
+            ;;
+        *)
+            NEEDS_CI=1
+            break
+            ;;
+    esac
+done <<< "$CHANGED_FILES"
+
+if [ "$NEEDS_CI" -eq 0 ] && [ -n "$CHANGED_FILES" ]; then
+    echo -e "${BLUE}ℹ️  Only docs/ignored files changed; skipping pre-push integration & E2E tests.${NC}"
+    exit 0
+fi
+
+echo -e "${BOLD}🚀 Running pre-push CI parity check (./scripts/ci-local.sh --push-mode)...${NC}"
+exec "$REPO_ROOT/scripts/ci-local.sh" --push-mode

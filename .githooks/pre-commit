@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Git Pre-Commit Hook: Rust Formatting & Quality Check
+# Git Pre-Commit Hook: Fast Local Quality Gate (aligned with CI lint + security)
+# ==============================================================================
+# Heavy checks (Rust integration tests + fresh-binary Playwright E2E) run in
+# `.githooks/pre-push` via `./scripts/ci-local.sh --push-mode`.
 # ==============================================================================
 
 set -e
@@ -18,7 +21,6 @@ BOLD='\033[1m'
 NC='\033[0m' # No Color
 
 echo -e "${BOLD}Running pre-commit formatting check: cargo fmt --all -- --check...${NC}"
-
 if ! cargo fmt --all -- --check; then
     echo -e "\n${RED}${BOLD}❌ Rust formatting check failed!${NC}"
     echo -e "${YELLOW}To fix automatically, please run:${NC}"
@@ -28,7 +30,6 @@ if ! cargo fmt --all -- --check; then
 fi
 
 echo -e "${BOLD}Running pre-commit linter: cargo clippy --locked --workspace --all-targets -- -D warnings...${NC}"
-
 if ! cargo clippy --locked --workspace --all-targets -- -D warnings; then
     echo -e "\n${RED}${BOLD}❌ Clippy lint checks (or Cargo.lock validation) failed!${NC}"
     echo -e "${YELLOW}If you see a '--locked' error, run 'cargo check' to update Cargo.lock and stage it.${NC}"
@@ -56,9 +57,22 @@ if ! cargo test --locked -p backend test_openapi_spec_generation; then
     exit 1
 fi
 
-echo -e "${BOLD}Running Security Audit: cargo audit...${NC}"
-if ! cargo audit; then
-    echo -e "\n${YELLOW}${BOLD}⚠️ Security audit found vulnerabilities! Continuing anyway...${NC}\n"
+if [ "${SKIP_AUDIT:-0}" = "1" ]; then
+    echo -e "${YELLOW}⚠️  SKIP_AUDIT=1 set; skipping cargo audit / cargo deny advisories (CI will still enforce them).${NC}"
+else
+    echo -e "${BOLD}Running Security Audit: cargo audit...${NC}"
+    if ! cargo audit; then
+        echo -e "\n${RED}${BOLD}❌ Security audit failed (CI also fails on this)!${NC}"
+        echo -e "${YELLOW}Resolve or ignore the advisory in deny.toml / Cargo.lock, or re-run with SKIP_AUDIT=1 if offline.${NC}\n"
+        exit 1
+    fi
+
+    echo -e "${BOLD}Running Advisory Audit: cargo deny check advisories...${NC}"
+    if ! cargo deny check advisories; then
+        echo -e "\n${RED}${BOLD}❌ Advisory audit failed (CI also fails on this)!${NC}"
+        echo -e "${YELLOW}Resolve or document the advisory in deny.toml, or re-run with SKIP_AUDIT=1 if offline.${NC}\n"
+        exit 1
+    fi
 fi
 
 echo -e "${BOLD}Running Dependency Tree & License Audit: cargo deny check bans licenses sources...${NC}"
@@ -68,13 +82,8 @@ if ! cargo deny check bans licenses sources; then
     exit 1
 fi
 
-echo -e "${BOLD}Running Advisory Audit: cargo deny check advisories...${NC}"
-if ! cargo deny check advisories; then
-    echo -e "\n${YELLOW}${BOLD}⚠️ Advisory audit found vulnerabilities! Continuing anyway...${NC}\n"
-fi
-
-echo -e "${BOLD}Running Fast Unit Tests: cargo test --locked --lib --bins...${NC}"
-if ! cargo test --locked --lib --bins; then
+echo -e "${BOLD}Running Fast Unit Tests: cargo test --locked --workspace --lib --bins...${NC}"
+if ! cargo test --locked --workspace --lib --bins; then
     echo -e "\n${RED}${BOLD}❌ Fast unit tests failed!${NC}"
     echo -e "${YELLOW}Please fix the failing tests before committing.${NC}\n"
     exit 1

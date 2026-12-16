@@ -3,7 +3,12 @@
   "version": "1.0.0",
   "description": "**FF2K** is a high-performance, SSR-first fanfiction platform and open developer API engine built in **Rust**. It combines compile-time server-rendered HTML templates with dynamic edge caching, strict compliance gating, and background processing.",
   "main": "index.js",
-  "scripts": {},
+  "scripts": {
+    "test:e2e": "playwright test --project=chromium --reporter=list",
+    "test:e2e:all": "playwright test --reporter=list",
+    "ci:local": "./scripts/ci-local.sh",
+    "ci:local:all": "./scripts/ci-local.sh --all-browsers"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/michaelsstuff/ff2k.git"
