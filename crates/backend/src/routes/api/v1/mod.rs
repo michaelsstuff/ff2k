@@ -57,6 +57,7 @@ pub fn router() -> Router<AppState> {
             put(reading_progress::update_chapter_progress_session),
         )
         .route("/tags/taxonomy", get(tags::list_taxonomy))
+        .route("/tags/search", get(tags::search_tags))
         .route(
             "/tags/fandoms/:fandom_id/scoped",
             get(tags::list_fandom_scoped_tags),

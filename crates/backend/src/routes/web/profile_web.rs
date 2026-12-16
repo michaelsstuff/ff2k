@@ -511,12 +511,12 @@ pub async fn public_likes_page(
     let target_user =
         match crate::services::user_service::get_user_by_username(&state, &username).await {
             Ok(u) => u,
-            Err(_) => return Redirect::to("/works").into_response(),
+            Err(_) => return Redirect::to("/").into_response(),
         };
 
     let is_owner = session_auth.user.as_ref().map(|u| u.id) == Some(target_user.id);
     if !target_user.likes_list_public && !is_owner {
-        return Redirect::to("/works").into_response();
+        return Redirect::to("/").into_response();
     }
 
     let liked_raw = likes_service::fetch_user_liked_works(&state, target_user.id)
@@ -552,12 +552,12 @@ pub async fn public_reading_list_page(
     let target_user =
         match crate::services::user_service::get_user_by_username(&state, &username).await {
             Ok(u) => u,
-            Err(_) => return Redirect::to("/works").into_response(),
+            Err(_) => return Redirect::to("/").into_response(),
         };
 
     let is_owner = session_auth.user.as_ref().map(|u| u.id) == Some(target_user.id);
     if !target_user.reading_list_public && !is_owner {
-        return Redirect::to("/works").into_response();
+        return Redirect::to("/").into_response();
     }
 
     let reading_items =

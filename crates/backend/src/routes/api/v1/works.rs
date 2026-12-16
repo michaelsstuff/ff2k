@@ -156,22 +156,22 @@ pub async fn list_works(
     let offset = query.offset.unwrap_or(0);
     let filter = work_service::ListWorksFilter {
         fandom_id: query.fandom_id,
-        fandom_slug: None,
         query: query.q,
         sort: query.sort,
         is_adult_verified: age_ctx.is_adult_verified,
         limit,
         offset,
+        ..Default::default()
     };
 
-    let total = work_service::count_published_works(&state, &filter).await?;
-    let works = work_service::list_published_works_full(&state, filter).await?;
+    let search_res = crate::services::search_service::search_works(&state, &filter).await?;
+    let works = work_service::fetch_works_full_metadata_batch(&state, search_res.works).await?;
     let response = works.into_iter().map(WorkResponse::from).collect();
     Ok(Json(WorkListResponse {
         data: response,
         limit,
         offset,
-        total,
+        total: search_res.total,
     }))
 }
 

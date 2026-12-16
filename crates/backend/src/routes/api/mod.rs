@@ -15,8 +15,8 @@ use crate::{
         },
         reports::{__path_list_my_reports, __path_submit_user_report},
         tags::{
-            __path_list_fandom_scoped_tags, __path_list_taxonomy, ScopedTagListResponse,
-            TagTaxonomyResponse,
+            __path_list_fandom_scoped_tags, __path_list_taxonomy, __path_search_tags,
+            ScopedTagListResponse, TagSearchResponse, TagTaxonomyResponse,
         },
         tokens::{
             __path_create_personal_access_token, __path_list_personal_access_tokens,
@@ -106,6 +106,7 @@ impl Modify for SecurityAddon {
         clear_reading_history,
         get_public_reading_list,
         list_taxonomy,
+        search_tags,
         list_fandom_scoped_tags,
         get_current_user,
         update_user_preferences,
@@ -156,6 +157,8 @@ impl Modify for SecurityAddon {
         WorkTag,
         ScopedTag,
         ScopedTagListResponse,
+        TagSearchResponse,
+        crate::services::tag_service::TagSearchItem,
         TagTaxonomyResponse,
         PatListResponse,
         UserRole,

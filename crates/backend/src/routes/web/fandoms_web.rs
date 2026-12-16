@@ -98,23 +98,19 @@ pub async fn get_fandom_web(
         &state,
         crate::services::work_service::ListWorksFilter {
             fandom_id: Some(fandom.id),
-            fandom_slug: None,
-            query: None,
-            sort: None,
             is_adult_verified: age_ctx.is_adult_verified,
             limit: 50,
             offset: 0,
+            ..Default::default()
         },
     )
     .await
     .unwrap_or_default();
 
-    let mut work_items = Vec::with_capacity(works.len());
-    for w in works {
-        if let Ok(meta) = crate::services::work_service::fetch_work_full_metadata(&state, w).await {
-            work_items.push(WorkViewItem::from(meta));
-        }
-    }
+    let hydrated = crate::services::work_service::fetch_works_full_metadata_batch(&state, works)
+        .await
+        .unwrap_or_default();
+    let work_items: Vec<WorkViewItem> = hydrated.into_iter().map(WorkViewItem::from).collect();
 
     // Query character tags in this fandom
     let characters =

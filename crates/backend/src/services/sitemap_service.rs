@@ -147,7 +147,7 @@ pub async fn get_pages_sitemap(state: &AppState, base_url: &str) -> AppResult<St
 
     let pages: [(&str, &str, &str); 5] = [
         ("", "daily", "1.0"),
-        ("/works", "daily", "0.9"),
+        ("/search", "daily", "0.9"),
         ("/fandoms", "daily", "0.8"),
         ("/legal/privacy", "monthly", "0.3"),
         ("/legal/tos", "monthly", "0.3"),

@@ -11,11 +11,19 @@ test.describe('FF2K Navigation & Static Pages', () => {
     const brand = page.locator('header a', { hasText: 'FF2K' });
     await expect(brand).toBeVisible();
 
-    const worksLink = page.locator('header .nav-links a[href="/works"]');
-    await expect(worksLink).toBeVisible();
+    const searchLink = page.locator('header .nav-links a[href="/search"]');
+    await expect(searchLink).toBeVisible();
+    await expect(searchLink).toHaveText('Search');
 
     const fandomsLink = page.locator('header .nav-links a[href="/fandoms"]');
     await expect(fandomsLink).toBeVisible();
+
+    // Verify home discovery sort tabs (without search box on home)
+    await expect(page.locator('input[name="q"]')).toHaveCount(0);
+    await expect(page.locator('.home-feed-bar a', { hasText: 'Date Updated' })).toBeVisible();
+    await expect(page.locator('.home-feed-bar a', { hasText: 'Highest Rated' })).toBeVisible();
+    await expect(page.locator('.home-feed-bar a', { hasText: 'Most Popular' })).toBeVisible();
+    await expect(page.locator('.home-feed-bar a', { hasText: 'Most Read' })).toBeVisible();
 
     // Verify guest action buttons
     await expect(page.locator('header .nav-links a[href="/login"]')).toBeVisible();
