@@ -50,12 +50,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     fi
 done
 
-# Mirror `.github/workflows/ci.yml` paths-ignore so docs-only pushes don't run E2E
+# Mirror `.github/workflows/ci.yml` paths-ignore so docs/tooling-only pushes don't run E2E
 NEEDS_CI=0
 while IFS= read -r file; do
     [ -z "$file" ] && continue
     case "$file" in
-        *.md|docs/*|.githooks/*|.gitignore|LICENSE*|.vscode/*|cliff.toml|release-plz.toml)
+        *.md|docs/*|.githooks/*|.agents/*|scripts/*|.gitignore|.env.example|LICENSE*|.vscode/*|cliff.toml|release-plz.toml|.github/workflows/commit-lint.yml|.github/workflows/release-plz.yml|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE*)
             ;;
         *)
             NEEDS_CI=1
