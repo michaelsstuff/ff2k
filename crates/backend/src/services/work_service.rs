@@ -947,337 +947,16 @@ impl Default for ListWorksFilter {
     }
 }
 
-fn rating_db_str(r: ContentRating) -> &'static str {
-    match r {
-        ContentRating::General => "general",
-        ContentRating::Teen => "teen",
-        ContentRating::Mature => "mature",
-        ContentRating::Explicit => "explicit",
-    }
-}
-
-fn status_db_str(s: shared::models::CompletionStatus) -> &'static str {
-    match s {
-        shared::models::CompletionStatus::InProgress => "in_progress",
-        shared::models::CompletionStatus::Complete => "complete",
-        shared::models::CompletionStatus::Abandoned => "abandoned",
-    }
-}
-
-fn append_work_filter_clauses(
-    builder: &mut sqlx::QueryBuilder<'_, sqlx::Postgres>,
-    filter: &ListWorksFilter,
-) {
-    builder.push(" WHERE w.status = 'published' ");
-
-    if !filter.is_adult_verified {
-        builder.push(" AND w.rating != 'explicit' ");
-    }
-
-    if let Some(fandom_id) = filter.fandom_id {
-        builder
-            .push(" AND EXISTS (SELECT 1 FROM work_fandoms wf WHERE wf.work_id = w.id AND wf.fandom_id = ")
-            .push_bind(fandom_id)
-            .push(") ");
-    }
-
-    // Merge legacy single fandom_slug with include_fandoms
-    let mut inc_fandoms: Vec<String> = filter
-        .include_fandoms
-        .iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if let Some(slug) = filter
-        .fandom_slug
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        if !inc_fandoms.iter().any(|s| s.eq_ignore_ascii_case(slug)) {
-            inc_fandoms.push(slug.to_string());
-        }
-    }
-
-    if !inc_fandoms.is_empty() {
-        match filter.fandom_mode {
-            TagMatchMode::Any => {
-                builder
-                    .push(" AND EXISTS (SELECT 1 FROM work_fandoms wf JOIN fandoms f ON f.id = wf.fandom_id WHERE wf.work_id = w.id AND f.slug = ANY(")
-                    .push_bind(inc_fandoms)
-                    .push(")) ");
-            }
-            TagMatchMode::All => {
-                for slug in inc_fandoms {
-                    builder
-                        .push(" AND EXISTS (SELECT 1 FROM work_fandoms wf JOIN fandoms f ON f.id = wf.fandom_id WHERE wf.work_id = w.id AND f.slug = ")
-                        .push_bind(slug)
-                        .push(") ");
-                }
-            }
-        }
-    }
-
-    let exc_fandoms: Vec<String> = filter
-        .exclude_fandoms
-        .iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if !exc_fandoms.is_empty() {
-        builder
-            .push(" AND NOT EXISTS (SELECT 1 FROM work_fandoms wf JOIN fandoms f ON f.id = wf.fandom_id WHERE wf.work_id = w.id AND f.slug = ANY(")
-            .push_bind(exc_fandoms)
-            .push(")) ");
-    }
-
-    // Global tags (Warnings, Categories, Flavors/Tropes)
-    let inc_global: Vec<String> = filter
-        .include_global_tags
-        .iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if !inc_global.is_empty() {
-        match filter.global_tag_mode {
-            TagMatchMode::Any => {
-                builder
-                    .push(" AND EXISTS (SELECT 1 FROM work_global_tags wgt JOIN global_tags gt ON gt.id = wgt.tag_id WHERE wgt.work_id = w.id AND gt.slug = ANY(")
-                    .push_bind(inc_global)
-                    .push(")) ");
-            }
-            TagMatchMode::All => {
-                for slug in inc_global {
-                    builder
-                        .push(" AND EXISTS (SELECT 1 FROM work_global_tags wgt JOIN global_tags gt ON gt.id = wgt.tag_id WHERE wgt.work_id = w.id AND gt.slug = ")
-                        .push_bind(slug)
-                        .push(") ");
-                }
-            }
-        }
-    }
-
-    let exc_global: Vec<String> = filter
-        .exclude_global_tags
-        .iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if !exc_global.is_empty() {
-        builder
-            .push(" AND NOT EXISTS (SELECT 1 FROM work_global_tags wgt JOIN global_tags gt ON gt.id = wgt.tag_id WHERE wgt.work_id = w.id AND gt.slug = ANY(")
-            .push_bind(exc_global)
-            .push(")) ");
-    }
-
-    // Scoped tags (Relationships & Characters) with transparent canonical alias resolution
-    let inc_scoped: Vec<String> = filter
-        .include_scoped_tags
-        .iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if !inc_scoped.is_empty() {
-        match filter.scoped_tag_mode {
-            TagMatchMode::Any => {
-                let lower_names: Vec<String> =
-                    inc_scoped.iter().map(|s| s.to_lowercase()).collect();
-                let norm_names: Vec<String> = inc_scoped
-                    .iter()
-                    .map(|s| tag_service::normalize_tag_string(s))
-                    .collect();
-                builder
-                    .push(" AND EXISTS (SELECT 1 FROM work_scoped_tags wst JOIN scoped_tags st ON st.id = wst.tag_id WHERE wst.work_id = w.id AND (LOWER(st.canonical_name) = ANY(")
-                    .push_bind(lower_names)
-                    .push(") OR EXISTS (SELECT 1 FROM tag_aliases ta WHERE ta.scoped_tag_id = st.id AND ta.normalized_alias = ANY(")
-                    .push_bind(norm_names)
-                    .push(")))) ");
-            }
-            TagMatchMode::All => {
-                for raw in inc_scoped {
-                    let lower = raw.to_lowercase();
-                    let norm = tag_service::normalize_tag_string(&raw);
-                    builder
-                        .push(" AND EXISTS (SELECT 1 FROM work_scoped_tags wst JOIN scoped_tags st ON st.id = wst.tag_id WHERE wst.work_id = w.id AND (LOWER(st.canonical_name) = ")
-                        .push_bind(lower)
-                        .push(" OR EXISTS (SELECT 1 FROM tag_aliases ta WHERE ta.scoped_tag_id = st.id AND ta.normalized_alias = ")
-                        .push_bind(norm)
-                        .push("))) ");
-                }
-            }
-        }
-    }
-
-    let exc_scoped: Vec<String> = filter
-        .exclude_scoped_tags
-        .iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if !exc_scoped.is_empty() {
-        let lower_names: Vec<String> = exc_scoped.iter().map(|s| s.to_lowercase()).collect();
-        let norm_names: Vec<String> = exc_scoped
-            .iter()
-            .map(|s| tag_service::normalize_tag_string(s))
-            .collect();
-        builder
-            .push(" AND NOT EXISTS (SELECT 1 FROM work_scoped_tags wst JOIN scoped_tags st ON st.id = wst.tag_id WHERE wst.work_id = w.id AND (LOWER(st.canonical_name) = ANY(")
-            .push_bind(lower_names)
-            .push(") OR EXISTS (SELECT 1 FROM tag_aliases ta WHERE ta.scoped_tag_id = st.id AND ta.normalized_alias = ANY(")
-            .push_bind(norm_names)
-            .push(")))) ");
-    }
-
-    // Ratings (Include / Exclude)
-    if !filter.include_ratings.is_empty() {
-        let ratings: Vec<String> = filter
-            .include_ratings
-            .iter()
-            .map(|r| rating_db_str(*r).to_string())
-            .collect();
-        builder
-            .push(" AND w.rating::text = ANY(")
-            .push_bind(ratings)
-            .push(") ");
-    }
-    if !filter.exclude_ratings.is_empty() {
-        let ratings: Vec<String> = filter
-            .exclude_ratings
-            .iter()
-            .map(|r| rating_db_str(*r).to_string())
-            .collect();
-        builder
-            .push(" AND NOT (w.rating::text = ANY(")
-            .push_bind(ratings)
-            .push(")) ");
-    }
-
-    // Completion statuses
-    if !filter.include_statuses.is_empty() {
-        let statuses: Vec<String> = filter
-            .include_statuses
-            .iter()
-            .map(|s| status_db_str(*s).to_string())
-            .collect();
-        builder
-            .push(" AND w.completion_status::text = ANY(")
-            .push_bind(statuses)
-            .push(") ");
-    }
-
-    // Word count bounds
-    if let Some(min_w) = filter.min_words {
-        builder.push(" AND w.word_count >= ").push_bind(min_w);
-    }
-    if let Some(max_w) = filter.max_words {
-        builder.push(" AND w.word_count <= ").push_bind(max_w);
-    }
-
-    // Language
-    if let Some(lang) = filter
-        .language
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        builder
-            .push(" AND LOWER(w.language) = LOWER(")
-            .push_bind(lang.to_string())
-            .push(") ");
-    }
-
-    // Author filter
-    if let Some(author) = filter
-        .author
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let pattern = format!("%{}%", author);
-        builder
-            .push(" AND EXISTS (SELECT 1 FROM work_authors wa JOIN users u ON u.id = wa.user_id WHERE wa.work_id = w.id AND u.username ILIKE ")
-            .push_bind(pattern)
-            .push(") ");
-    }
-
-    // Keyword search (title, summary, or author username)
-    if let Some(q) = filter.query.as_deref() {
-        let q_clean = q.trim();
-        if !q_clean.is_empty() {
-            let pattern = format!("%{}%", q_clean);
-            builder
-                .push(" AND (w.title ILIKE ")
-                .push_bind(pattern.clone())
-                .push(" OR w.summary ILIKE ")
-                .push_bind(pattern.clone())
-                .push(" OR EXISTS (SELECT 1 FROM work_authors wa JOIN users u ON u.id = wa.user_id WHERE wa.work_id = w.id AND u.username ILIKE ")
-                .push_bind(pattern)
-                .push(")) ");
-        }
-    }
-}
-
 pub async fn list_published_works(
     state: &AppState,
     filter: ListWorksFilter,
 ) -> AppResult<Vec<Work>> {
-    let limit = filter.limit.clamp(1, 100);
-    let offset = filter.offset.max(0);
-
-    let mut builder = sqlx::QueryBuilder::<sqlx::Postgres>::new(
-        r#"
-        SELECT w.id, w.title, w.slug, w.summary, w.authors_note, w.rating,
-               w.language, w.word_count, w.chapter_count, w.likes_count, w.views_count, w.bayesian_score, w.status, w.completion_status,
-               w.is_locked, w.cover_image_url, w.minhash_signature, w.created_at, w.updated_at
-        FROM works w
-        "#,
-    );
-
-    append_work_filter_clauses(&mut builder, &filter);
-
-    let sort = filter.sort.unwrap_or_default();
-    match sort {
-        shared::models::WorkSortOrder::DateUpdated => {
-            builder.push(" ORDER BY w.updated_at DESC ");
-        }
-        shared::models::WorkSortOrder::HighestRated => {
-            builder.push(" ORDER BY w.bayesian_score DESC, w.updated_at DESC ");
-        }
-        shared::models::WorkSortOrder::MostPopular => {
-            builder.push(" ORDER BY w.likes_count DESC, w.updated_at DESC ");
-        }
-        shared::models::WorkSortOrder::MostRead => {
-            builder.push(" ORDER BY w.views_count DESC, w.updated_at DESC ");
-        }
-    }
-
-    builder
-        .push(" LIMIT ")
-        .push_bind(limit)
-        .push(" OFFSET ")
-        .push_bind(offset);
-
-    let works: Vec<Work> = builder
-        .build_query_as::<Work>()
-        .fetch_all(state.db())
-        .await
-        .map_err(AppError::DatabaseError)?;
-
-    Ok(works)
+    let result = crate::services::search_service::search_works(state, &filter).await?;
+    Ok(result.works)
 }
 
 pub async fn count_published_works(state: &AppState, filter: &ListWorksFilter) -> AppResult<i64> {
-    let mut builder = sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT COUNT(*) FROM works w");
-
-    append_work_filter_clauses(&mut builder, filter);
-
-    let count: i64 = builder
-        .build_query_scalar()
-        .fetch_one(state.db())
-        .await
-        .map_err(AppError::DatabaseError)?;
-
-    Ok(count)
+    crate::services::search_service::count_works(state, filter).await
 }
 
 pub async fn list_distinct_published_languages(state: &AppState) -> AppResult<Vec<String>> {
@@ -1289,16 +968,185 @@ pub async fn list_distinct_published_languages(state: &AppState) -> AppResult<Ve
     .map_err(AppError::DatabaseError)
 }
 
+/// Hydrates full metadata (fandoms, authors, global tags, scoped tags) for a batch of works
+/// in 4 constant queries instead of 4*N per-work queries, preserving input order.
+pub async fn fetch_works_full_metadata_batch(
+    state: &AppState,
+    works: Vec<Work>,
+) -> AppResult<Vec<WorkFullMetadata>> {
+    if works.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let work_ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
+
+    // 1. Batch Fandoms
+    let fandom_rows = sqlx::query(
+        r#"
+        SELECT wf.work_id, f.name, f.slug
+        FROM work_fandoms wf
+        JOIN fandoms f ON wf.fandom_id = f.id
+        WHERE wf.work_id = ANY($1)
+        ORDER BY f.name ASC
+        "#,
+    )
+    .bind(&work_ids)
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    let mut fandoms_map: std::collections::HashMap<Uuid, Vec<FandomTag>> =
+        std::collections::HashMap::with_capacity(works.len());
+    for r in fandom_rows {
+        let wid: Uuid = r.try_get("work_id").map_err(AppError::DatabaseError)?;
+        fandoms_map.entry(wid).or_default().push(FandomTag {
+            name: r.try_get("name").unwrap_or_default(),
+            slug: r.try_get("slug").unwrap_or_default(),
+        });
+    }
+
+    // 2. Batch Authors
+    let author_rows = sqlx::query(
+        r#"
+        SELECT wa.work_id, u.username
+        FROM work_authors wa
+        JOIN users u ON wa.user_id = u.id
+        WHERE wa.work_id = ANY($1)
+        ORDER BY wa.is_owner DESC, u.username ASC
+        "#,
+    )
+    .bind(&work_ids)
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    let mut authors_map: std::collections::HashMap<Uuid, Vec<String>> =
+        std::collections::HashMap::with_capacity(works.len());
+    for r in author_rows {
+        let wid: Uuid = r.try_get("work_id").map_err(AppError::DatabaseError)?;
+        let username: String = r.try_get("username").unwrap_or_default();
+        authors_map.entry(wid).or_default().push(username);
+    }
+
+    // 3. Batch Global Tags
+    let global_rows = sqlx::query(
+        r#"
+        SELECT wgt.work_id, gt.tag_type, gt.name, gt.slug, gt.description
+        FROM work_global_tags wgt
+        JOIN global_tags gt ON wgt.tag_id = gt.id
+        WHERE wgt.work_id = ANY($1)
+        ORDER BY gt.name ASC
+        "#,
+    )
+    .bind(&work_ids)
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    let mut warnings_map: std::collections::HashMap<Uuid, Vec<WorkTag>> =
+        std::collections::HashMap::with_capacity(works.len());
+    let mut categories_map: std::collections::HashMap<Uuid, Vec<WorkTag>> =
+        std::collections::HashMap::with_capacity(works.len());
+    let mut flavors_map: std::collections::HashMap<Uuid, Vec<WorkTag>> =
+        std::collections::HashMap::with_capacity(works.len());
+
+    for r in global_rows {
+        let wid: Uuid = r.try_get("work_id").map_err(AppError::DatabaseError)?;
+        let tag_type: shared::models::GlobalTagType = r
+            .try_get("tag_type")
+            .unwrap_or(shared::models::GlobalTagType::Category);
+        let tag = WorkTag {
+            name: r.try_get("name").unwrap_or_default(),
+            slug: r.try_get("slug").unwrap_or_default(),
+            description: r.try_get("description").unwrap_or(None),
+        };
+        match tag_type {
+            shared::models::GlobalTagType::Warning => {
+                warnings_map.entry(wid).or_default().push(tag)
+            }
+            shared::models::GlobalTagType::Category => {
+                categories_map.entry(wid).or_default().push(tag)
+            }
+            shared::models::GlobalTagType::Flavor => flavors_map.entry(wid).or_default().push(tag),
+        }
+    }
+
+    // 4. Batch Scoped Tags (Characters & Relationships)
+    let scoped_rows = sqlx::query(
+        r#"
+        SELECT wst.work_id, st.tag_type, st.canonical_name
+        FROM work_scoped_tags wst
+        JOIN scoped_tags st ON wst.tag_id = st.id
+        WHERE wst.work_id = ANY($1)
+        ORDER BY st.canonical_name ASC
+        "#,
+    )
+    .bind(&work_ids)
+    .fetch_all(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?;
+
+    let mut chars_map: std::collections::HashMap<Uuid, Vec<String>> =
+        std::collections::HashMap::with_capacity(works.len());
+    let mut rels_map: std::collections::HashMap<Uuid, Vec<String>> =
+        std::collections::HashMap::with_capacity(works.len());
+
+    for r in scoped_rows {
+        let wid: Uuid = r.try_get("work_id").map_err(AppError::DatabaseError)?;
+        let tag_type: shared::models::ScopedTagType = r
+            .try_get("tag_type")
+            .unwrap_or(shared::models::ScopedTagType::Character);
+        let name: String = r.try_get("canonical_name").unwrap_or_default();
+        match tag_type {
+            shared::models::ScopedTagType::Character => {
+                chars_map.entry(wid).or_default().push(name)
+            }
+            shared::models::ScopedTagType::Relation => rels_map.entry(wid).or_default().push(name),
+        }
+    }
+
+    // Assemble preserving exact input work order
+    let mut results = Vec::with_capacity(works.len());
+    for work in works {
+        let wid = work.id;
+        results.push(WorkFullMetadata {
+            id: wid,
+            title: work.title,
+            slug: work.slug,
+            summary: work.summary,
+            authors_note: work.authors_note,
+            rating: work.rating,
+            language: work.language,
+            word_count: work.word_count,
+            chapter_count: work.chapter_count,
+            likes_count: work.likes_count,
+            views_count: work.views_count,
+            bayesian_score: work.bayesian_score,
+            status: work.status,
+            completion_status: work.completion_status,
+            is_locked: work.is_locked,
+            cover_image_url: work.cover_image_url,
+            fandoms: fandoms_map.remove(&wid).unwrap_or_default(),
+            warnings: warnings_map.remove(&wid).unwrap_or_default(),
+            categories: categories_map.remove(&wid).unwrap_or_default(),
+            relationships: rels_map.remove(&wid).unwrap_or_default(),
+            characters: chars_map.remove(&wid).unwrap_or_default(),
+            flavors: flavors_map.remove(&wid).unwrap_or_default(),
+            authors: authors_map.remove(&wid).unwrap_or_default(),
+            created_at: work.created_at,
+            updated_at: work.updated_at,
+        });
+    }
+
+    Ok(results)
+}
+
 pub async fn list_published_works_full(
     state: &AppState,
     filter: ListWorksFilter,
 ) -> AppResult<Vec<WorkFullMetadata>> {
     let works = list_published_works(state, filter).await?;
-    let mut results = Vec::with_capacity(works.len());
-    for w in works {
-        results.push(fetch_work_full_metadata(state, w).await?);
-    }
-    Ok(results)
+    fetch_works_full_metadata_batch(state, works).await
 }
 
 pub async fn fetch_work_by_id(state: &AppState, work_id: Uuid) -> AppResult<Work> {

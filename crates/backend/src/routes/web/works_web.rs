@@ -3,7 +3,7 @@ use crate::{
     extractors::{AgeGateContext, EdgeGeo, SessionAuth},
     routes::web::home::{format_number_commas, WorkViewItem},
     services::{
-        reading_progress_service, tag_service,
+        reading_progress_service, search_service, tag_service,
         work_service::{self, TagMatchMode, WorkFullMetadata},
     },
     state::AppState,
@@ -164,6 +164,7 @@ impl WorksBrowseState {
         let Some(qs) = raw else {
             return state;
         };
+        let mut sort_explicit = false;
 
         for pair in qs.split('&') {
             if pair.is_empty() {
@@ -180,8 +181,11 @@ impl WorksBrowseState {
             match key.as_str() {
                 "q" => state.q = trimmed.to_string(),
                 "sort" => {
-                    let Ok(parsed) = WorkSortOrder::from_str(trimmed);
-                    state.sort = parsed;
+                    if !trimmed.is_empty() {
+                        let Ok(parsed) = WorkSortOrder::from_str(trimmed);
+                        state.sort = parsed;
+                        sort_explicit = true;
+                    }
                 }
                 "page" => {
                     if let Ok(p) = trimmed.parse::<i64>() {
@@ -264,6 +268,14 @@ impl WorksBrowseState {
             }
         }
 
+        // Auto-select Best Match (relevance) on a fresh keyword search without explicit sort;
+        // fall back to DateUpdated if relevance was requested without a keyword query.
+        if !state.q.is_empty() && !sort_explicit {
+            state.sort = WorkSortOrder::Relevance;
+        } else if state.q.is_empty() && state.sort == WorkSortOrder::Relevance {
+            state.sort = WorkSortOrder::DateUpdated;
+        }
+
         state
     }
 
@@ -276,7 +288,12 @@ impl WorksBrowseState {
         if !self.q.is_empty() {
             push_param("q", &self.q);
         }
-        if self.sort != WorkSortOrder::DateUpdated {
+        let is_default_sort = if self.q.is_empty() {
+            self.sort == WorkSortOrder::DateUpdated
+        } else {
+            self.sort == WorkSortOrder::Relevance
+        };
+        if !is_default_sort {
             push_param("sort", self.sort.as_str());
         }
         for v in &self.inc_fandom {
@@ -464,6 +481,7 @@ pub struct WorksListTemplate {
     pub current_sort: String,
     pub current_q: String,
     pub clear_q_url: String,
+    pub sort_relevance_url: String,
     pub sort_date_updated_url: String,
     pub sort_highest_rated_url: String,
     pub sort_most_popular_url: String,
@@ -617,6 +635,9 @@ fn build_active_filter_chips(
     if !browse.q.is_empty() {
         let mut next = browse.clone();
         next.q.clear();
+        if next.sort == WorkSortOrder::Relevance {
+            next.sort = WorkSortOrder::DateUpdated;
+        }
         next.page = 1;
         chips.push(ActiveFilterChip {
             kind: "meta",
@@ -849,25 +870,30 @@ pub async fn list_works_web(
     let mut browse = WorksBrowseState::from_raw_query(raw_query.as_deref());
     let filter = browse.to_service_filter(age_ctx.is_adult_verified);
 
-    let total_results = work_service::count_published_works(&state, &filter)
+    let mut search_res = search_service::search_works(&state, &filter)
         .await
-        .unwrap_or(0);
+        .unwrap_or(search_service::SearchWorksResult {
+            works: Vec::new(),
+            total: 0,
+        });
+
+    let total_results = search_res.total;
     let total_pages = ((total_results + WORKS_PAGE_SIZE - 1) / WORKS_PAGE_SIZE).max(1);
     if browse.page > total_pages {
         browse.page = total_pages;
+        let clamped_filter = browse.to_service_filter(age_ctx.is_adult_verified);
+        search_res = search_service::search_works(&state, &clamped_filter)
+            .await
+            .unwrap_or(search_service::SearchWorksResult {
+                works: Vec::new(),
+                total: total_results,
+            });
     }
 
-    let paged_filter = browse.to_service_filter(age_ctx.is_adult_verified);
-    let works = work_service::list_published_works(&state, paged_filter)
+    let hydrated = work_service::fetch_works_full_metadata_batch(&state, search_res.works)
         .await
         .unwrap_or_default();
-
-    let mut work_items = Vec::with_capacity(works.len());
-    for w in works {
-        if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
-            work_items.push(WorkViewItem::from(meta));
-        }
-    }
+    let work_items: Vec<WorkViewItem> = hydrated.into_iter().map(WorkViewItem::from).collect();
 
     // Load taxonomy options for sidebar & query builder
     let all_fandoms = tag_service::list_all_fandoms(&state)
@@ -1017,13 +1043,17 @@ pub async fn list_works_web(
 
     let mut clear_q_state = browse.clone();
     clear_q_state.q.clear();
+    if clear_q_state.sort == WorkSortOrder::Relevance {
+        clear_q_state.sort = WorkSortOrder::DateUpdated;
+    }
     clear_q_state.page = 1;
 
-    let reset_all_url = if browse.sort == WorkSortOrder::DateUpdated {
-        "/search".to_string()
-    } else {
-        format!("/search?sort={}", browse.sort.as_str())
-    };
+    let reset_all_url =
+        if browse.sort == WorkSortOrder::DateUpdated || browse.sort == WorkSortOrder::Relevance {
+            "/search".to_string()
+        } else {
+            format!("/search?sort={}", browse.sort.as_str())
+        };
 
     let range_start = if total_results == 0 {
         0
@@ -1062,6 +1092,7 @@ pub async fn list_works_web(
         current_sort: browse.sort.as_str().to_string(),
         current_q: browse.q.clone(),
         clear_q_url: clear_q_state.to_url(),
+        sort_relevance_url: browse.with_sort(WorkSortOrder::Relevance),
         sort_date_updated_url: browse.with_sort(WorkSortOrder::DateUpdated),
         sort_highest_rated_url: browse.with_sort(WorkSortOrder::HighestRated),
         sort_most_popular_url: browse.with_sort(WorkSortOrder::MostPopular),
@@ -1815,5 +1846,19 @@ mod tests {
         assert!(sorted_url.contains("exc_tag=angst"));
         assert!(sorted_url.contains("sort=highest_rated"));
         assert!(!sorted_url.contains("page="));
+    }
+
+    #[test]
+    fn test_fresh_keyword_search_auto_selects_relevance() {
+        let fresh = WorksBrowseState::from_raw_query(Some("q=Dragons"));
+        assert_eq!(fresh.sort, WorkSortOrder::Relevance);
+        assert_eq!(fresh.to_url(), "/search?q=Dragons");
+
+        let explicit = WorksBrowseState::from_raw_query(Some("q=Dragons&sort=date_updated"));
+        assert_eq!(explicit.sort, WorkSortOrder::DateUpdated);
+        assert!(explicit.to_url().contains("sort=date_updated"));
+
+        let no_q_rel = WorksBrowseState::from_raw_query(Some("sort=relevance"));
+        assert_eq!(no_q_rel.sort, WorkSortOrder::DateUpdated);
     }
 }

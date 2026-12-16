@@ -45,7 +45,7 @@
                 {% if !current_q.is_empty() %}
                 <input type="hidden" name="q" value="{{ current_q }}">
                 {% endif %}
-                {% if current_sort != "date_updated" %}
+                {% if (!current_q.is_empty() && current_sort != "relevance") || (current_q.is_empty() && current_sort != "date_updated") %}
                 <input type="hidden" name="sort" value="{{ current_sort }}">
                 {% endif %}
                 {% for f in exc_fandoms %}
@@ -239,10 +239,10 @@
         <section style="min-width: 0;">
             <!-- Search, Query Builder & Sort Card -->
             <div class="card" style="padding: 1.15rem 1.25rem; margin-bottom: 1rem;">
-                <!-- Simple Keyword Search Row -->
+                <!-- Simple Keyword Search Row (omits sort when q was empty so fresh keyword searches auto-select Best Match) -->
                 <form method="GET" action="/search" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
                     <!-- Preserve active filters when submitting keyword search -->
-                    {% if current_sort != "date_updated" %}
+                    {% if !current_q.is_empty() && current_sort != "relevance" %}
                     <input type="hidden" name="sort" value="{{ current_sort }}">
                     {% endif %}
                     {% for f in inc_fandoms %}
@@ -398,7 +398,7 @@
                         {% if !current_q.is_empty() %}
                         <input type="hidden" name="q" value="{{ current_q }}">
                         {% endif %}
-                        {% if current_sort != "date_updated" %}
+                        {% if (!current_q.is_empty() && current_sort != "relevance") || (current_q.is_empty() && current_sort != "date_updated") %}
                         <input type="hidden" name="sort" value="{{ current_sort }}">
                         {% endif %}
                         {% for r in selected_ratings %}
@@ -585,6 +585,14 @@
                 <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; border-top: 1px solid var(--border-color); margin-top: 0.9rem; padding-top: 0.85rem;">
                     <nav aria-label="Sort works" style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
                         <span style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 0.15rem;">Sort:</span>
+                        {% if !current_q.is_empty() %}
+                        <a href="{{ sort_relevance_url }}"
+                           class="sort-pill {% if current_sort == "relevance" || current_sort == "best_match" %}is-active{% endif %}"
+                           {% if current_sort == "relevance" || current_sort == "best_match" %}aria-current="page"{% endif %}
+                           title="Ranked by weighted full-text and title match relevance">
+                            🎯 Best Match
+                        </a>
+                        {% endif %}
                         <a href="{{ sort_date_updated_url }}"
                            class="sort-pill {% if current_sort == "date_updated" || current_sort == "updated" %}is-active{% endif %}"
                            {% if current_sort == "date_updated" || current_sort == "updated" %}aria-current="page"{% endif %}>

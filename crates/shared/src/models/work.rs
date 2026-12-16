@@ -141,6 +141,8 @@ pub enum WorkSortOrder {
     MostPopular,
     #[serde(alias = "most_read", alias = "views", alias = "reads")]
     MostRead,
+    #[serde(alias = "relevance", alias = "best_match")]
+    Relevance,
 }
 
 impl WorkSortOrder {
@@ -150,6 +152,7 @@ impl WorkSortOrder {
             WorkSortOrder::HighestRated => "highest_rated",
             WorkSortOrder::MostPopular => "most_popular",
             WorkSortOrder::MostRead => "most_read",
+            WorkSortOrder::Relevance => "relevance",
         }
     }
 
@@ -159,6 +162,7 @@ impl WorkSortOrder {
             WorkSortOrder::HighestRated => "Highest Rated",
             WorkSortOrder::MostPopular => "Most Popular",
             WorkSortOrder::MostRead => "Most Read",
+            WorkSortOrder::Relevance => "Best Match",
         }
     }
 }
@@ -171,6 +175,7 @@ impl std::str::FromStr for WorkSortOrder {
             "highest_rated" | "bayesian" | "rating" => Ok(WorkSortOrder::HighestRated),
             "most_popular" | "popular" | "likes" => Ok(WorkSortOrder::MostPopular),
             "most_read" | "views" | "reads" => Ok(WorkSortOrder::MostRead),
+            "relevance" | "best_match" => Ok(WorkSortOrder::Relevance),
             _ => Ok(WorkSortOrder::DateUpdated),
         }
     }

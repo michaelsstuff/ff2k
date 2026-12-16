@@ -244,7 +244,8 @@ pub async fn list_fandom_canonical_characters(
     .map_err(AppError::DatabaseError)
 }
 
-/// Searches across fandoms, global tags, and scoped tags (including canonical alias resolution).
+/// Searches across fandoms, global tags, and scoped tags (including canonical alias resolution)
+/// using `pg_trgm` trigram similarity and `ff2k_unaccent` for accent- and typo-tolerant matching.
 /// `kind_filter` can be: None / "all", "fandom", "scoped" (relation + character),
 /// "relation", "character", "global" (warning + category + flavor), "warning", "category", "flavor".
 pub async fn search_tags(
@@ -258,7 +259,9 @@ pub async fn search_tags(
     let trimmed = query.trim();
     let normalized = normalize_tag_string(trimmed);
     let like_pattern = format!("%{}%", trimmed);
+    let prefix_pattern = format!("{}%", trimmed);
     let alias_pattern = format!("%{}%", normalized);
+    let use_trgm = trimmed.chars().count() >= 3;
     let kind = kind_filter.unwrap_or("all").trim().to_lowercase();
 
     let mut results: Vec<TagSearchItem> = Vec::new();
@@ -272,14 +275,28 @@ pub async fn search_tags(
                 .await
                 .map_err(AppError::DatabaseError)?
         } else {
-            sqlx::query(
-                "SELECT name, slug FROM fandoms WHERE name ILIKE $1 OR slug ILIKE $1 ORDER BY name ASC LIMIT $2",
-            )
-            .bind(&like_pattern)
-            .bind(limit)
-            .fetch_all(state.db())
-            .await
-            .map_err(AppError::DatabaseError)?
+            let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(
+                "SELECT name, slug FROM fandoms WHERE (ff2k_unaccent(name::text) ILIKE ff2k_unaccent(",
+            );
+            qb.push_bind(&like_pattern)
+                .push(") OR slug ILIKE ")
+                .push_bind(&like_pattern);
+            if use_trgm {
+                qb.push(" OR similarity(ff2k_unaccent(name::text), ff2k_unaccent(")
+                    .push_bind(trimmed)
+                    .push(")) >= 0.28");
+            }
+            qb.push(") ORDER BY CASE WHEN ff2k_unaccent(name::text) ILIKE ff2k_unaccent(")
+                .push_bind(&prefix_pattern)
+                .push(") THEN 0 ELSE 1 END, similarity(ff2k_unaccent(name::text), ff2k_unaccent(")
+                .push_bind(trimmed)
+                .push(")) DESC, name ASC LIMIT ")
+                .push_bind(limit);
+
+            qb.build()
+                .fetch_all(state.db())
+                .await
+                .map_err(AppError::DatabaseError)?
         };
 
         for r in rows {
@@ -295,7 +312,7 @@ pub async fn search_tags(
         }
     }
 
-    // 2. Scoped tags (relationships & characters) with alias lookup
+    // 2. Scoped tags (relationships & characters) with accent/typo-tolerant alias lookup
     if matches!(kind.as_str(), "all" | "scoped" | "relation" | "character") {
         let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(
             r#"
@@ -304,12 +321,25 @@ pub async fn search_tags(
                 st.canonical_name,
                 f.name AS fandom_name,
                 MIN(CASE
-                    WHEN LOWER(st.canonical_name) NOT LIKE LOWER(
+                    WHEN LOWER(ff2k_unaccent(st.canonical_name::text)) NOT LIKE LOWER(ff2k_unaccent(
             "#,
         );
         qb.push_bind(&like_pattern);
         qb.push(
-            r#") THEN ta.alias_name
+            r#")) AND (ta.alias_name IS NOT NULL AND (
+                        ff2k_unaccent(ta.alias_name::text) ILIKE ff2k_unaccent(
+            "#,
+        );
+        qb.push_bind(&like_pattern);
+        qb.push(") OR ta.normalized_alias LIKE ")
+            .push_bind(&alias_pattern);
+        if use_trgm {
+            qb.push(" OR similarity(ff2k_unaccent(ta.alias_name::text), ff2k_unaccent(")
+                .push_bind(trimmed)
+                .push(")) >= 0.30");
+        }
+        qb.push(
+            r#")) THEN ta.alias_name
                     ELSE NULL
                 END) AS matched_alias
             FROM scoped_tags st
@@ -332,25 +362,42 @@ pub async fn search_tags(
         }
 
         if !trimmed.is_empty() {
-            qb.push(" AND (st.canonical_name ILIKE ")
+            qb.push(" AND (ff2k_unaccent(st.canonical_name::text) ILIKE ff2k_unaccent(")
                 .push_bind(&like_pattern)
-                .push(" OR ta.alias_name ILIKE ")
-                .push_bind(&like_pattern);
+                .push(") OR ff2k_unaccent(ta.alias_name::text) ILIKE ff2k_unaccent(")
+                .push_bind(&like_pattern)
+                .push(")");
             if !normalized.is_empty() {
                 qb.push(" OR ta.normalized_alias LIKE ")
                     .push_bind(&alias_pattern);
             }
+            if use_trgm {
+                qb.push(" OR similarity(ff2k_unaccent(st.canonical_name::text), ff2k_unaccent(")
+                    .push_bind(trimmed)
+                    .push(")) >= 0.28 OR similarity(ff2k_unaccent(ta.alias_name::text), ff2k_unaccent(")
+                    .push_bind(trimmed)
+                    .push(")) >= 0.30");
+            }
             qb.push(") ");
         }
 
-        qb.push(
-            r#"
-            GROUP BY st.id, st.tag_type, st.canonical_name, f.name
-            ORDER BY CASE WHEN st.tag_type = 'relation' THEN 0 ELSE 1 END, st.canonical_name ASC
-            LIMIT 
-            "#,
-        );
-        qb.push_bind(limit);
+        qb.push(" GROUP BY st.id, st.tag_type, st.canonical_name, f.name ");
+        if trimmed.is_empty() {
+            qb.push(
+                " ORDER BY CASE WHEN st.tag_type = 'relation' THEN 0 ELSE 1 END, st.canonical_name ASC ",
+            );
+        } else {
+            qb.push(" ORDER BY CASE WHEN ff2k_unaccent(st.canonical_name::text) ILIKE ff2k_unaccent(")
+                .push_bind(&prefix_pattern)
+                .push(") THEN 0 WHEN ff2k_unaccent(st.canonical_name::text) ILIKE ff2k_unaccent(")
+                .push_bind(&like_pattern)
+                .push(") THEN 1 ELSE 2 END, GREATEST(similarity(ff2k_unaccent(st.canonical_name::text), ff2k_unaccent(")
+                .push_bind(trimmed)
+                .push(")), COALESCE(MAX(similarity(ff2k_unaccent(ta.alias_name::text), ff2k_unaccent(")
+                .push_bind(trimmed)
+                .push("))), 0)) DESC, CASE WHEN st.tag_type = 'relation' THEN 0 ELSE 1 END, st.canonical_name ASC ");
+        }
+        qb.push(" LIMIT ").push_bind(limit);
 
         let rows = qb
             .build()
@@ -391,15 +438,28 @@ pub async fn search_tags(
         }
 
         if !trimmed.is_empty() {
-            qb.push(" AND (name ILIKE ")
+            qb.push(" AND (ff2k_unaccent(name::text) ILIKE ff2k_unaccent(")
                 .push_bind(&like_pattern)
-                .push(" OR slug ILIKE ")
-                .push_bind(&like_pattern)
-                .push(") ");
+                .push(") OR slug ILIKE ")
+                .push_bind(&like_pattern);
+            if use_trgm {
+                qb.push(" OR similarity(ff2k_unaccent(name::text), ff2k_unaccent(")
+                    .push_bind(trimmed)
+                    .push(")) >= 0.28");
+            }
+            qb.push(") ");
         }
 
-        qb.push(" ORDER BY tag_type ASC, name ASC LIMIT ")
-            .push_bind(limit);
+        if trimmed.is_empty() {
+            qb.push(" ORDER BY tag_type ASC, name ASC LIMIT ");
+        } else {
+            qb.push(" ORDER BY CASE WHEN ff2k_unaccent(name::text) ILIKE ff2k_unaccent(")
+                .push_bind(&prefix_pattern)
+                .push(") THEN 0 ELSE 1 END, similarity(ff2k_unaccent(name::text), ff2k_unaccent(")
+                .push_bind(trimmed)
+                .push(")) DESC, tag_type ASC, name ASC LIMIT ");
+        }
+        qb.push_bind(limit);
 
         let rows = qb
             .build()

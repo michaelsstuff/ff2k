@@ -239,12 +239,10 @@ pub async fn index_handler(
     .await
     .unwrap_or_default();
 
-    let mut work_items = Vec::with_capacity(works.len());
-    for w in works {
-        if let Ok(meta) = work_service::fetch_work_full_metadata(&state, w).await {
-            work_items.push(WorkViewItem::from(meta));
-        }
-    }
+    let hydrated = work_service::fetch_works_full_metadata_batch(&state, works)
+        .await
+        .unwrap_or_default();
+    let work_items: Vec<WorkViewItem> = hydrated.into_iter().map(WorkViewItem::from).collect();
 
     IndexTemplate {
         current_username,

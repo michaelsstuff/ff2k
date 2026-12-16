@@ -164,14 +164,14 @@ pub async fn list_works(
         ..Default::default()
     };
 
-    let total = work_service::count_published_works(&state, &filter).await?;
-    let works = work_service::list_published_works_full(&state, filter).await?;
+    let search_res = crate::services::search_service::search_works(&state, &filter).await?;
+    let works = work_service::fetch_works_full_metadata_batch(&state, search_res.works).await?;
     let response = works.into_iter().map(WorkResponse::from).collect();
     Ok(Json(WorkListResponse {
         data: response,
         limit,
         offset,
-        total,
+        total: search_res.total,
     }))
 }
 
