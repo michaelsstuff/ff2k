@@ -97,8 +97,7 @@ To prevent tag explosion and maintain high-speed query indexing:
 - When banned, user rows are purged while the hash is stored in `banned_identity_hashes`. Registration attempts silently check against this hash table.
 
 ### 2.4 Age-Gating & Edge Caching
-- Clean URLs serve age-restricted content through edge-validated HMAC tokens and session verification (`AgeGateContext`).
-- Serves machine-readable `/age-de.xml` for international and German youth media compliance (JMStV / FSM).
+- Clean URLs serve age-restricted content through edge-validated HMAC tokens and session verification (`AgeGateContext`), emitting per-page `<meta name="rating">` and HTTP `Rating` headers (`RTA-5042-1996-1400-1577-RTA` for Explicit, `mature` for Mature).
 
 ### 2.5 Shared Service-Oriented Architecture
 - Both SSR Web (`routes/web/`) and REST API (`routes/api/v1/`) act as lightweight transport layers.
@@ -143,7 +142,7 @@ ff2k/
 │   │   │   ├── bin/seed.rs     # Local development database seeder
 │   │   │   ├── extractors/     # SessionAuth, ApiAuth, EdgeGeo, AgeGateContext
 │   │   │   ├── routes/
-│   │   │   │   ├── web/        # SSR handlers (Home, Works, Fandoms, Studio, Profile, Legal, SEO, .well-known, age-de.xml)
+│   │   │   │   ├── web/        # SSR handlers (Home, Search, Works, Fandoms, Studio, Profile, Legal, SEO, .well-known)
 │   │   │   │   └── api/v1/     # REST API (auth, health, works, progress, reports, tags, tokens, users) & OpenAPI
 │   │   │   └── services/       # Decoupled domain services & business logic
 │   │   │       ├── auth_service.rs             # Registration, login, identity ban checks
@@ -231,7 +230,6 @@ Confidential reports should be sent to:
 | `POST` | `/author/works/:id/chapters/:seq/delete` | Delete chapter | Author / Owner |
 | `GET` | `/legal/privacy` | Privacy Policy (GDPR / Ban List disclosure) | Public |
 | `GET` | `/legal/tos` | Terms of Service (Plagiarism / Tags policy) | Public |
-| `GET` | `/age-de.xml` | Machine-readable age classification XML | Public |
 | `GET` | `/robots.txt`, `/sitemap*.xml` | Crawler directives and Redis-cached XML sitemaps | Public |
 | `GET` | `/.well-known/*` | Discovery & security endpoints (`security.txt`, `pgp-key.txt`, `openid-configuration`, `jwks.json`, `webfinger`, app links) | Public |
 | `GET` | `/docs` / `/api/docs` | Interactive OpenAPI 3.1 Swagger UI | Public |

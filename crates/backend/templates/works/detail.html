@@ -5,8 +5,8 @@
 {% block meta_description %}{{ work.title }} - {{ work.summary }}{% endblock %}
 
 {% block head_extra %}
-    {% if work.rating.is_adult() %}
-    <meta name="rating" content="RTA-5042-1996-1400-1579-RTA">
+    {% if let Some(filter_rating) = work.rating.filter_rating_value() %}
+    <meta name="rating" content="{{ filter_rating }}">
     {% endif %}
     {% if turnstile_site_key.is_some() %}
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>

@@ -1,4 +1,3 @@
-pub mod age_de;
 pub mod auth_web;
 pub mod author_web;
 pub mod fandoms_web;
@@ -104,7 +103,6 @@ pub fn router() -> Router<AppState> {
         .route("/fandoms/:slug", get(fandoms_web::get_fandom_web))
         .route("/legal/privacy", get(legal::privacy_handler))
         .route("/legal/tos", get(legal::tos_handler))
-        .route("/age-de.xml", get(age_de::age_de_xml_handler))
         .route("/robots.txt", get(seo::robots_txt_handler))
         .route("/sitemap.xml", get(seo::sitemap_index_handler))
         .route("/sitemap-pages.xml", get(seo::sitemap_pages_handler))
