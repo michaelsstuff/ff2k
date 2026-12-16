@@ -1,13 +1,21 @@
 use crate::{
-    extractors::{EdgeGeo, SessionAuth},
+    extractors::{AgeGateContext, SessionAuth},
     services::work_service,
     state::AppState,
 };
 use askama::Template;
 use askama_axum::IntoResponse;
-use axum::extract::State;
-use shared::models::{calculate_reading_time_minutes, format_reading_time, FandomTag, WorkTag};
+use axum::extract::{Query, State};
+use serde::Deserialize;
+use shared::models::{
+    calculate_reading_time_minutes, format_reading_time, FandomTag, WorkSortOrder, WorkTag,
+};
 use uuid::Uuid;
+
+#[derive(Debug, Deserialize, Default)]
+pub struct HomeQuery {
+    pub sort: Option<WorkSortOrder>,
+}
 
 #[derive(Debug, Clone)]
 pub struct CardTagChip {
@@ -120,7 +128,7 @@ impl From<work_service::WorkFullMetadata> for WorkViewItem {
         for rel in &meta.relationships {
             secondary_tags.push(CardTagChip {
                 label: rel.clone(),
-                href: format!("/works?inc_scoped={}", urlencoding::encode(rel)),
+                href: format!("/search?inc_scoped={}", urlencoding::encode(rel)),
                 css_class: "badge-relation",
                 description: Some("Relationship".to_string()),
             });
@@ -128,7 +136,7 @@ impl From<work_service::WorkFullMetadata> for WorkViewItem {
         for ch in &meta.characters {
             secondary_tags.push(CardTagChip {
                 label: ch.clone(),
-                href: format!("/works?inc_scoped={}", urlencoding::encode(ch)),
+                href: format!("/search?inc_scoped={}", urlencoding::encode(ch)),
                 css_class: "badge-character",
                 description: Some("Character".to_string()),
             });
@@ -136,7 +144,7 @@ impl From<work_service::WorkFullMetadata> for WorkViewItem {
         for cat in &meta.categories {
             secondary_tags.push(CardTagChip {
                 label: cat.name.clone(),
-                href: format!("/works?inc_tag={}", urlencoding::encode(&cat.slug)),
+                href: format!("/search?inc_tag={}", urlencoding::encode(&cat.slug)),
                 css_class: "badge-category",
                 description: cat.description.clone(),
             });
@@ -144,7 +152,7 @@ impl From<work_service::WorkFullMetadata> for WorkViewItem {
         for flav in &meta.flavors {
             secondary_tags.push(CardTagChip {
                 label: flav.name.clone(),
-                href: format!("/works?inc_tag={}", urlencoding::encode(&flav.slug)),
+                href: format!("/search?inc_tag={}", urlencoding::encode(&flav.slug)),
                 css_class: "badge-flavor",
                 description: flav.description.clone(),
             });
@@ -156,7 +164,7 @@ impl From<work_service::WorkFullMetadata> for WorkViewItem {
             .map(|a| {
                 (
                     a.clone(),
-                    format!("/works?author={}", urlencoding::encode(a)),
+                    format!("/search?author={}", urlencoding::encode(a)),
                 )
             })
             .collect();
@@ -202,23 +210,27 @@ pub struct IndexTemplate {
     pub current_username: String,
     pub current_user_role: String,
     pub current_theme: String,
-    pub country_code: String,
+    pub current_sort: String,
+    pub current_sort_label: String,
     pub works: Vec<WorkViewItem>,
 }
 
 pub async fn index_handler(
     State(state): State<AppState>,
-    geo: EdgeGeo,
+    Query(query): Query<HomeQuery>,
     session_auth: SessionAuth,
+    age_ctx: AgeGateContext,
 ) -> impl IntoResponse {
     let current_username = session_auth.username();
     let current_user_role = session_auth.role_str();
     let current_theme = session_auth.theme().to_string();
+    let sort = query.sort.unwrap_or_default();
 
     let works = work_service::list_published_works(
         &state,
         work_service::ListWorksFilter {
-            is_adult_verified: false,
+            sort: Some(sort),
+            is_adult_verified: age_ctx.is_adult_verified,
             limit: 20,
             offset: 0,
             ..Default::default()
@@ -238,7 +250,8 @@ pub async fn index_handler(
         current_username,
         current_user_role,
         current_theme,
-        country_code: geo.country_code,
+        current_sort: sort.as_str().to_string(),
+        current_sort_label: sort.display_label().to_string(),
         works: work_items,
     }
 }

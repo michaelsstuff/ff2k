@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Search & Browse Works - FF2K{% endblock %}
+{% block title %}Search Stories - FF2K{% endblock %}
 
 {% block meta_description %}Explore and search fanfiction works on FF2K. Filter by fandom, ships, characters, tropes, warnings, rating, completion status, and word count.{% endblock %}
 
@@ -12,7 +12,7 @@
     <!-- Page Header -->
     <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;">
         <div>
-            <h1 style="margin: 0 0 0.25rem 0; font-size: 1.75rem; line-height: 1.2;">Browse Works</h1>
+            <h1 style="margin: 0 0 0.25rem 0; font-size: 1.75rem; line-height: 1.2;">Search Stories</h1>
             <p style="color: var(--text-muted); margin: 0; font-size: 0.94rem;">
                 Discover stories across all fandoms, filter by tags, or build custom include/exclude queries.
             </p>
@@ -33,7 +33,7 @@
              LEFT SIDEBAR: Simple-at-a-glance Filters (Collapsible on Mobile)
              =============================================================== -->
         <aside class="works-sidebar" :class="{ 'is-collapsed-mobile': !mobileFiltersOpen }" aria-label="Filter works">
-            <form method="GET" action="/works" x-data="{
+            <form method="GET" action="/search" x-data="{
                 minWords: '{{ min_words_str }}',
                 maxWords: '{{ max_words_str }}',
                 applyPreset(minVal, maxVal) {
@@ -240,7 +240,7 @@
             <!-- Search, Query Builder & Sort Card -->
             <div class="card" style="padding: 1.15rem 1.25rem; margin-bottom: 1rem;">
                 <!-- Simple Keyword Search Row -->
-                <form method="GET" action="/works" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                <form method="GET" action="/search" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
                     <!-- Preserve active filters when submitting keyword search -->
                     {% if current_sort != "date_updated" %}
                     <input type="hidden" name="sort" value="{{ current_sort }}">
@@ -393,7 +393,7 @@
                     </div>
 
                     <!-- Explicit Query Builder Form -->
-                    <form method="GET" action="/works" @submit.prevent="submitBuilder($el)">
+                    <form method="GET" action="/search" @submit.prevent="submitBuilder($el)">
                         <!-- Preserve simple controls -->
                         {% if !current_q.is_empty() %}
                         <input type="hidden" name="q" value="{{ current_q }}">
@@ -656,98 +656,13 @@
                     {% endif %}
                 </p>
                 {% if has_active_filters %}
-                <a href="/works" class="btn" style="padding: 0.55rem 1.2rem; font-size: 0.9rem;">Reset Filters &amp; View All</a>
+                <a href="/search" class="btn" style="padding: 0.55rem 1.2rem; font-size: 0.9rem;">Reset Filters &amp; View All</a>
                 {% endif %}
             </div>
             {% else %}
             <div class="works-feed">
                 {% for work in works %}
-                <article class="work-card">
-                    <!-- 1. Top Meta Eyebrow Row (prevents title crushing on mobile/desktop) -->
-                    <div class="work-card-eyebrow">
-                        <div class="work-card-eyebrow-left">
-                            <span class="badge {{ work.rating_class }}">{{ work.rating }}</span>
-                            <span class="badge {{ work.completion_status_class }}">{{ work.completion_status_label }}</span>
-                            <span>&bull; {{ work.language|upper }}</span>
-                        </div>
-                        <time style="font-size: 0.8rem; color: var(--text-muted);">Updated {{ work.updated_at_label }}</time>
-                    </div>
-
-                    <!-- 2. Full-Width Title & Clickable Author(s) -->
-                    <div>
-                        <h3 class="work-card-title">
-                            <a href="/works/{{ work.slug }}">{{ work.title }}</a>
-                        </h3>
-                        {% if !work.author_links.is_empty() %}
-                        <div class="work-card-author">
-                            by
-                            {% for (author_name, author_href) in work.author_links %}
-                            <a href="{{ author_href }}">{{ author_name }}</a>{% if !loop.last %}, {% endif %}
-                            {% endfor %}
-                        </div>
-                        {% endif %}
-                    </div>
-
-                    <!-- 3. Bounded Structured Tag Line:
-                            Always shows Fandoms + Warnings; caps Ships/Characters/Categories/Tropes at 8 inline with "+N more" -->
-                    {% if !work.fandoms.is_empty() || !work.warning_chips.is_empty() || !work.secondary_tags.is_empty() %}
-                    <div class="work-card-tags" x-data="{ expanded: false }">
-                        <!-- Always-visible Fandoms -->
-                        {% for fandom in work.fandoms %}
-                        <a href="/works?inc_fandom={{ fandom.slug }}" class="badge badge-fandom" title="Filter by fandom: {{ fandom.name }}">{{ fandom.name }}</a>
-                        {% endfor %}
-
-                        <!-- Always-visible Warnings (neutral styling for 'No Archive Warnings Apply') -->
-                        {% for warning in work.warning_chips %}
-                        <a href="/works?inc_tag={{ warning.slug }}"
-                           class="badge {% if warning.is_neutral %}badge-warning-neutral{% else %}badge-warning{% endif %}"
-                           {% if let Some(d) = warning.description %}title="{{ d }}"{% endif %}>{{ warning.name }}</a>
-                        {% endfor %}
-
-                        <!-- Secondary tags (Ships -> Characters -> Categories -> Tropes), capped at 8 inline -->
-                        {% for tag in work.secondary_tags %}
-                            {% if loop.index0 < 8 %}
-                            <a href="{{ tag.href }}"
-                               class="badge {{ tag.css_class }}"
-                               {% if let Some(d) = tag.description %}title="{{ d }}"{% endif %}>{{ tag.label }}</a>
-                            {% else %}
-                            <a href="{{ tag.href }}"
-                               x-show="expanded"
-                               style="display: none;"
-                               class="badge {{ tag.css_class }}"
-                               {% if let Some(d) = tag.description %}title="{{ d }}"{% endif %}>{{ tag.label }}</a>
-                            {% endif %}
-                        {% endfor %}
-
-                        {% if work.secondary_tags.len() > 8 %}
-                        <button type="button"
-                                @click="expanded = !expanded"
-                                class="work-tags-more-btn"
-                                :aria-expanded="expanded"
-                                x-text="expanded ? 'Show fewer' : '+ {{ work.secondary_tags.len() - 8 }} more tags'">
-                            + {{ work.secondary_tags.len() - 8 }} more tags
-                        </button>
-                        {% endif %}
-                    </div>
-                    {% endif %}
-
-                    <!-- 4. Clamped Summary -->
-                    {% if !work.summary.is_empty() %}
-                    <p class="work-summary">{{ work.summary }}</p>
-                    {% endif %}
-
-                    <!-- 5. Clean Footer Metrics -->
-                    <div class="work-footer">
-                        <span class="work-stat-item"><strong>{{ work.word_count_formatted }}</strong> words</span>
-                        <span class="work-stat-item">
-                            <strong>{{ work.chapter_count }}</strong>
-                            {% if work.chapter_count == 1 %}chapter{% else %}chapters{% endif %}
-                        </span>
-                        <span class="work-stat-item" title="Estimated reading time">⏱ {{ work.reading_time_formatted }}</span>
-                        <span class="work-stat-item" title="Likes" aria-label="{{ work.likes_count_formatted }} likes">❤️ <strong>{{ work.likes_count_formatted }}</strong></span>
-                        <span class="work-stat-item" title="Views" aria-label="{{ work.views_count_formatted }} views">👁️ <strong>{{ work.views_count_formatted }}</strong></span>
-                    </div>
-                </article>
+                {% include "works/_work_card.html" %}
                 {% endfor %}
             </div>
 
@@ -925,7 +840,7 @@ function worksBrowseApp() {
             }
 
             const qs = params.toString();
-            window.location.href = qs ? ('/works?' + qs) : '/works';
+            window.location.href = qs ? ('/search?' + qs) : '/search';
         }
     };
 }

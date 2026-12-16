@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('FF2K Works Discovery & Reading', () => {
-  test('browse works page lists seeded stories and sorting tabs', async ({ page }) => {
-    await page.goto('/works');
+  test('search page lists seeded stories and sorting tabs', async ({ page }) => {
+    await page.goto('/search');
 
-    await expect(page).toHaveTitle(/Search & Browse Works - FF2K/);
+    await expect(page).toHaveTitle(/Search Stories - FF2K/);
 
     // Verify search input
     const searchInput = page.locator('input[name="q"]');
@@ -22,21 +22,21 @@ test.describe('FF2K Works Discovery & Reading', () => {
   });
 
   test('search filter by keyword returns matching works', async ({ page }) => {
-    await page.goto('/works');
+    await page.goto('/search');
 
     const searchInput = page.locator('input[name="q"]');
     await searchInput.fill('Force');
     await page.locator('button[type="submit"]', { hasText: 'Search' }).click();
 
     // URL should contain search parameter
-    await expect(page).toHaveURL(/\/works\?.*q=Force/);
+    await expect(page).toHaveURL(/\/search\?.*q=Force/);
 
     // Results should contain Echoes of the Force
     await expect(page.locator('.work-card h3', { hasText: 'Echoes of the Force' })).toBeVisible();
   });
 
-  test('navigate from works list into story detail and chapter reader', async ({ page }) => {
-    await page.goto('/works');
+  test('navigate from search list into story detail and chapter reader', async ({ page }) => {
+    await page.goto('/search');
 
     // Click on Echoes of the Force
     const storyLink = page.locator('.work-card h3 a', { hasText: 'Echoes of the Force' });

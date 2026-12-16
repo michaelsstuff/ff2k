@@ -1,78 +1,83 @@
 {% extends "base.html" %}
 
-{% block title %}FF2K - High-Performance Fanfiction Platform{% endblock %}
+{% block title %}FF2K - Discover Fanfiction Stories{% endblock %}
 
-{% block meta_description %}Discover and publish fanfiction stories across diverse fandoms with fast edge-cached SSR and modern authoring tools on FF2K.{% endblock %}
+{% block meta_description %}Discover recently updated, highest rated, most popular, and most read fanfiction stories on FF2K.{% endblock %}
 
 {% block content %}
-<div class="card" style="text-align: center; padding: 3rem 1.5rem;">
-    <h1 style="font-size: 2.5rem; margin-bottom: 0.5rem; color: var(--primary);">Explore Stories & Worlds</h1>
-    <p style="font-size: 1.1rem; color: var(--text-muted); max-width: 600px; margin: 0 auto 1.5rem auto;">
-        A high-performance, edge-cached fanfiction platform built on Rust and compile-time templates.
-    </p>
-    <div>
-        <span class="badge">Country Detected: {{ country_code }}</span>
-    </div>
-</div>
-
-<h2 style="margin-top: 2rem; margin-bottom: 1.25rem;">Recent Works</h2>
-
-{% if works.is_empty() %}
-<div class="card">
-    <p style="color: var(--text-muted); text-align: center;">No works published yet. Check back soon or create your first story via the Author Studio!</p>
-</div>
-{% else %}
-<div class="works-grid">
-{% for work in works %}
-<div class="work-card">
-    <div class="work-header">
+<div class="home-container">
+    <!-- Compact Editorial Hero -->
+    <section class="home-hero">
         <div>
-            <h3 style="margin: 0 0 0.25rem 0; font-size: 1.2rem;">
-                <a href="/works/{{ work.slug }}" style="color: var(--text-color); text-decoration: none;">{{ work.title }}</a>
-            </h3>
-            <div style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.5rem;">
-                by 
-                {% for author in work.authors %}
-                <strong style="color: var(--text-color);">{{ author }}</strong>{% if !loop.last %}, {% endif %}
-                {% endfor %}
-            </div>
+            <h1>Discover Stories &amp; Worlds</h1>
+            <p>Read fanfiction across fandoms, track your progress, or dive into full tag search and filtering.</p>
         </div>
-        <div style="display: flex; gap: 0.35rem; align-items: center; flex-shrink: 0;">
-            <span class="badge {{ work.completion_status_class }}">{{ work.completion_status_label }}</span>
-            <span class="badge {{ work.rating_class }}">{{ work.rating }}</span>
+        <div class="home-hero-actions">
+            <a href="/search" class="btn" style="padding: 0.58rem 1.15rem; font-size: 0.92rem;">
+                🔍 Search &amp; Filter
+            </a>
+            <a href="/fandoms" class="btn-secondary" style="padding: 0.58rem 1rem; font-size: 0.92rem;">
+                Browse Fandoms
+            </a>
         </div>
+    </section>
+
+    <!-- Discovery Feed Tabs (No Search Box) -->
+    <div class="home-feed-bar">
+        <nav aria-label="Discover stories by" style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+            <a href="/?sort=date_updated"
+               class="sort-pill {% if current_sort == "date_updated" || current_sort == "updated" %}is-active{% endif %}"
+               {% if current_sort == "date_updated" || current_sort == "updated" %}aria-current="page"{% endif %}>
+                🕒 Date Updated
+            </a>
+            <a href="/?sort=highest_rated"
+               class="sort-pill {% if current_sort == "highest_rated" || current_sort == "bayesian" %}is-active{% endif %}"
+               {% if current_sort == "highest_rated" || current_sort == "bayesian" %}aria-current="page"{% endif %}
+               title="Ranked by community rating balanced with sample size">
+                ⭐ Highest Rated
+            </a>
+            <a href="/?sort=most_popular"
+               class="sort-pill {% if current_sort == "most_popular" || current_sort == "likes" %}is-active{% endif %}"
+               {% if current_sort == "most_popular" || current_sort == "likes" %}aria-current="page"{% endif %}>
+                ❤️ Most Popular
+            </a>
+            <a href="/?sort=most_read"
+               class="sort-pill {% if current_sort == "most_read" || current_sort == "views" %}is-active{% endif %}"
+               {% if current_sort == "most_read" || current_sort == "views" %}aria-current="page"{% endif %}>
+                👁️ Most Read
+            </a>
+        </nav>
+
+        <a href="/search?sort={{ current_sort }}"
+           style="font-size: 0.85rem; font-weight: 600; color: var(--primary-light); text-decoration: none; white-space: nowrap;">
+            Filter &amp; search all &rarr;
+        </a>
     </div>
 
-    <!-- Tags Row -->
-    <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.75rem; font-size: 0.85rem;">
-        {% for fandom in work.fandoms %}
-        <a href="/fandoms/{{ fandom.slug }}" class="badge badge-fandom">{{ fandom.name }}</a>
-        {% endfor %}
-
-        {% for warning in work.warnings %}
-        <span class="badge badge-warning"{% if let Some(d) = warning.description %} title="{{ d }}"{% endif %}>{{ warning.name }}</span>
-        {% endfor %}
-        
-        {% for category in work.categories %}
-        <span class="badge badge-category"{% if let Some(d) = category.description %} title="{{ d }}"{% endif %}>{{ category.name }}</span>
-        {% endfor %}
-
-        {% for flavor in work.flavors %}
-        <span class="badge badge-flavor"{% if let Some(d) = flavor.description %} title="{{ d }}"{% endif %}>{{ flavor.name }}</span>
+    <!-- Single-Column Scannable Story Feed -->
+    {% if works.is_empty() %}
+    <div class="card" style="text-align: center; padding: 3.5rem 1.5rem;">
+        <div style="font-size: 2.25rem; margin-bottom: 0.6rem;">📚</div>
+        <h2 style="margin: 0 0 0.5rem 0; font-size: 1.25rem;">No stories published yet</h2>
+        <p style="color: var(--text-muted); margin: 0;">Check back soon or publish your first story via the Author Studio.</p>
+    </div>
+    {% else %}
+    <div class="works-feed">
+        {% for work in works %}
+        {% include "works/_work_card.html" %}
         {% endfor %}
     </div>
 
-    <div class="work-summary">{{ work.summary }}</div>
-
-    <div class="work-footer">
-        <span><strong>{{ work.word_count }}</strong> words</span>
-        <span><strong>{{ work.chapter_count }}</strong> chapter(s)</span>
-        <span>Status: <strong>{{ work.completion_status_label }}</strong></span>
-        <span>Language: {{ work.language }}</span>
+    <!-- Bridge CTA to Full Search -->
+    <div class="home-cta-footer">
+        <div>
+            <div style="font-weight: 600; font-size: 0.96rem;">Looking for specific fandoms, ships, tropes, or exclusions?</div>
+            <div style="font-size: 0.85rem; color: var(--text-muted);">Use the full Search page with sidebar filters and the Include/Exclude Query Builder.</div>
+        </div>
+        <a href="/search?sort={{ current_sort }}" class="btn" style="padding: 0.55rem 1.15rem; font-size: 0.9rem;">
+            🔍 Open Full Search ({{ current_sort_label }}) &rarr;
+        </a>
     </div>
+    {% endif %}
 </div>
-{% endfor %}
-</div>
-{% endif %}
 {% endblock %}
-

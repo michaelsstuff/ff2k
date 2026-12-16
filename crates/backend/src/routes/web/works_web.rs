@@ -332,9 +332,9 @@ impl WorksBrowseState {
         }
 
         if params.is_empty() {
-            "/works".to_string()
+            "/search".to_string()
         } else {
-            format!("/works?{}", params.join("&"))
+            format!("/search?{}", params.join("&"))
         }
     }
 
@@ -1020,9 +1020,9 @@ pub async fn list_works_web(
     clear_q_state.page = 1;
 
     let reset_all_url = if browse.sort == WorkSortOrder::DateUpdated {
-        "/works".to_string()
+        "/search".to_string()
     } else {
-        format!("/works?sort={}", browse.sort.as_str())
+        format!("/search?sort={}", browse.sort.as_str())
     };
 
     let range_start = if total_results == 0 {
@@ -1809,6 +1809,7 @@ mod tests {
             "q=Force&inc_fandom=star-wars&exc_tag=angst&page=3",
         ));
         let sorted_url = state.with_sort(WorkSortOrder::HighestRated);
+        assert!(sorted_url.starts_with("/search?"));
         assert!(sorted_url.contains("q=Force"));
         assert!(sorted_url.contains("inc_fandom=star-wars"));
         assert!(sorted_url.contains("exc_tag=angst"));

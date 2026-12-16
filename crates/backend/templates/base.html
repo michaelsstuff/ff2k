@@ -974,6 +974,74 @@
             color: var(--btn-text-primary);
             font-weight: 600;
         }
+
+        /* Home Discovery Page */
+        .home-container {
+            max-width: 960px;
+            margin: 0 auto;
+        }
+        .home-hero {
+            background: var(--profile-hero-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1.75rem 2rem;
+            margin-bottom: 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1.25rem;
+            flex-wrap: wrap;
+        }
+        .home-hero h1 {
+            margin: 0 0 0.35rem 0;
+            font-size: 1.85rem;
+            line-height: 1.2;
+            color: var(--text-color);
+        }
+        .home-hero p {
+            margin: 0;
+            color: var(--text-muted);
+            font-size: 0.96rem;
+            max-width: 56ch;
+        }
+        .home-hero-actions {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            flex-wrap: wrap;
+        }
+        .home-feed-bar {
+            background-color: var(--surface-color);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 0.9rem 1.15rem;
+            margin-bottom: 1.15rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+        .home-cta-footer {
+            margin-top: 1.5rem;
+            padding: 1.25rem 1.5rem;
+            background-color: var(--surface-color);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+        @media (max-width: 640px) {
+            .home-hero {
+                padding: 1.25rem 1.15rem;
+            }
+            .home-hero h1 {
+                font-size: 1.45rem;
+            }
+        }
         .badge.explicit, .badge.badge-explicit, .badge-explicit {
             background-color: var(--badge-explicit-bg);
             color: var(--badge-explicit-text);
@@ -1136,7 +1204,7 @@
             <a href="/" style="font-size: 1.25rem; color: var(--primary-light);">FF2K</a>
         </div>
         <div class="nav-links">
-            <a href="/works">Works</a>
+            <a href="/search">Search</a>
             <a href="/fandoms">Fandoms</a>
             <div x-data="themeSwitcher({ isAuthenticated: {{ !current_username.is_empty() }} })" class="theme-toggle-wrapper">
                 <button @click="toggle()" type="button" class="theme-toggle-btn" :title="'Current theme: ' + theme + '. Click to toggle.'" aria-label="Toggle theme">

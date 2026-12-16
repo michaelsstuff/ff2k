@@ -143,7 +143,7 @@
                 </div>
                 {% if reading_history.is_empty() %}
                 <p style="color: var(--text-muted); font-size: 0.9rem; margin: 0;">No active reading progress tracked. Jump into a story to start tracking!</p>
-                <a href="/works" class="btn" style="display: inline-block; margin-top: 0.75rem; padding: 0.35rem 0.75rem; font-size: 0.85rem;">Browse Stories</a>
+                <a href="/search" class="btn" style="display: inline-block; margin-top: 0.75rem; padding: 0.35rem 0.75rem; font-size: 0.85rem;">Browse Stories</a>
                 {% else %}
                 {% let recent = reading_history.first().unwrap() %}
                 <div class="card-subtle" style="padding: 0.85rem;">
@@ -209,7 +209,7 @@
                 <div style="font-size: 2.5rem; margin-bottom: 0.75rem;">🤍</div>
                 <h4 style="margin: 0 0 0.5rem 0; color: var(--text-color);">No favorites added yet</h4>
                 <p style="margin: 0 0 1.25rem 0; font-size: 0.9rem;">Browse our collection of fanfiction and click "❤️ Like" on stories you love.</p>
-                <a href="/works" class="btn">Explore Works</a>
+                <a href="/search" class="btn">Explore Works</a>
             </div>
             {% else %}
             <div class="works-grid">

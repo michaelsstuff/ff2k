@@ -93,7 +93,7 @@ fn resolve_redirect_url(next: Option<&str>) -> &str {
             }
         }
     }
-    "/works"
+    "/"
 }
 
 pub async fn login_submit(
@@ -125,7 +125,7 @@ pub async fn login_submit(
                 headers.append(header::SET_COOKIE, val);
             }
             let location_val = HeaderValue::try_from(redirect_url)
-                .unwrap_or_else(|_| HeaderValue::from_static("/works"));
+                .unwrap_or_else(|_| HeaderValue::from_static("/"));
             headers.insert(header::LOCATION, location_val);
 
             (axum::http::StatusCode::SEE_OTHER, headers).into_response()
@@ -220,7 +220,7 @@ pub async fn register_submit(
                 headers.append(header::SET_COOKIE, val);
             }
             let location_val = HeaderValue::try_from(redirect_url)
-                .unwrap_or_else(|_| HeaderValue::from_static("/works"));
+                .unwrap_or_else(|_| HeaderValue::from_static("/"));
             headers.insert(header::LOCATION, location_val);
 
             (axum::http::StatusCode::SEE_OTHER, headers).into_response()
@@ -271,15 +271,15 @@ mod tests {
             resolve_redirect_url(Some("/works/starlight-horizon?chapter=2")),
             "/works/starlight-horizon?chapter=2"
         );
-        assert_eq!(resolve_redirect_url(Some("/works")), "/works");
-        assert_eq!(resolve_redirect_url(Some("https://evil.com")), "/works");
-        assert_eq!(resolve_redirect_url(Some("//evil.com")), "/works");
-        assert_eq!(resolve_redirect_url(Some("///evil.com")), "/works");
-        assert_eq!(resolve_redirect_url(Some("/\\evil.com")), "/works");
-        assert_eq!(resolve_redirect_url(Some("/path\\sub")), "/works");
-        assert_eq!(resolve_redirect_url(Some("foo/bar")), "/works");
-        assert_eq!(resolve_redirect_url(Some("")), "/works");
-        assert_eq!(resolve_redirect_url(Some("javascript:alert(1)")), "/works");
-        assert_eq!(resolve_redirect_url(None), "/works");
+        assert_eq!(resolve_redirect_url(Some("/search")), "/search");
+        assert_eq!(resolve_redirect_url(Some("https://evil.com")), "/");
+        assert_eq!(resolve_redirect_url(Some("//evil.com")), "/");
+        assert_eq!(resolve_redirect_url(Some("///evil.com")), "/");
+        assert_eq!(resolve_redirect_url(Some("/\\evil.com")), "/");
+        assert_eq!(resolve_redirect_url(Some("/path\\sub")), "/");
+        assert_eq!(resolve_redirect_url(Some("foo/bar")), "/");
+        assert_eq!(resolve_redirect_url(Some("")), "/");
+        assert_eq!(resolve_redirect_url(Some("javascript:alert(1)")), "/");
+        assert_eq!(resolve_redirect_url(None), "/");
     }
 }
