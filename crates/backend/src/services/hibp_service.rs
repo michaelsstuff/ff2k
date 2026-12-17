@@ -189,31 +189,17 @@ mod tests {
 
         let config = AppConfig {
             database_url: "postgres://postgres:postgres@localhost:5432/dummy".to_string(),
-            redis_url: "redis://127.0.0.1:6379".to_string(),
             server_host: "127.0.0.1".to_string(),
-            server_port: 3000,
-            base_url: "http://localhost:3000".to_string(),
             pepper_secret: "pepper".to_string(),
             session_secret: "session".to_string(),
             edge_hmac_secret: "edge".to_string(),
-            s3_endpoint: None,
-            s3_external_endpoint: None,
             s3_bucket: "dummy".to_string(),
-            s3_region: "us-east-1".to_string(),
             s3_access_key: "dummy".to_string(),
             s3_secret_key: "dummy".to_string(),
             hibp_enabled: true,
             hibp_api_base_url: format!("http://{}", addr),
             hibp_timeout_ms: 1000,
-            helpdesk_api_url: None,
-            helpdesk_api_token: None,
-            turnstile_site_key: None,
-            turnstile_secret_key: None,
-            turnstile_verify_url: "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-                .to_string(),
-            embedding_service_url: None,
-            embedding_model: "intfloat/multilingual-e5-small".to_string(),
-            embedding_timeout_ms: 15000,
+            ..AppConfig::default()
         };
 
         let db = sqlx::postgres::PgPoolOptions::new()

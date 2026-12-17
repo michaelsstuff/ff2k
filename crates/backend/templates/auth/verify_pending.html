@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}Check Your Inbox - FF2K{% endblock %}
+
+{% block meta_description %}Verify your email address to activate your FF2K account.{% endblock %}
+
+{% block content %}
+<div style="max-width: 520px; margin: 2rem auto;">
+    <div class="card">
+        <h2 style="margin-top: 0; margin-bottom: 0.75rem; text-align: center; color: var(--primary);">Verify Your Email</h2>
+
+        {% if !success_message.is_empty() %}
+        <div class="alert alert-success" style="margin-bottom: 1.25rem;">
+            {{ success_message }}
+        </div>
+        {% endif %}
+
+        {% if !error_message.is_empty() %}
+        <div class="alert alert-danger" style="margin-bottom: 1.25rem;">
+            {{ error_message }}
+        </div>
+        {% endif %}
+
+        <p style="color: var(--text-color); line-height: 1.6; text-align: center;">
+            We've sent a verification link{% if !email_hint.is_empty() %} to <strong>{{ email_hint }}</strong>{% endif %}.
+            Please open your inbox and follow the link to activate your account.
+        </p>
+        <p style="color: var(--text-muted); font-size: 0.9rem; text-align: center;">
+            The link expires in 24 hours. Be sure to check your spam or junk folder if you don't see it within a couple of minutes.
+        </p>
+
+        <hr style="border: none; border-top: 1px solid var(--border-color); margin: 1.5rem 0;">
+
+        <form action="/verify-email/resend" method="POST">
+            <div class="form-group">
+                <label for="resend_email">Didn't receive the email?</label>
+                <input type="email" id="resend_email" name="email" class="form-control" required placeholder="you@example.com" value="{{ email_hint }}">
+            </div>
+            <button type="submit" class="btn" style="width: 100%;">Resend Verification Email</button>
+        </form>
+
+        <p style="text-align: center; margin-top: 1.5rem; color: var(--text-muted); font-size: 0.9rem;">
+            Already verified? <a href="/login" style="color: var(--primary); text-decoration: underline;">Sign In</a>
+        </p>
+    </div>
+</div>
+{% endblock %}

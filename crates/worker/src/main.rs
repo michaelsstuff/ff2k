@@ -79,6 +79,9 @@ async fn main() -> anyhow::Result<()> {
                     if let Err(e) = handlers::abandonment::handle_check_abandoned_works(&db).await {
                         tracing::error!("Periodic stale works abandonment check failed: {:?}", e);
                     }
+                    if let Err(e) = handlers::email::handle_prune_expired_auth_tokens(&db).await {
+                        tracing::error!("Periodic auth token cleanup failed: {:?}", e);
+                    }
                 } else {
                     tracing::debug!("Stale works abandonment check skipped; locked by another worker");
                 }
@@ -218,7 +221,18 @@ async fn poll_and_execute_job(
         }
     };
 
-    tracing::info!("Processing job: {:?}", job);
+    match &job {
+        BackgroundJob::SendTransactionalEmail {
+            kind, retry_count, ..
+        } => {
+            tracing::info!(
+                email_type = kind.label(),
+                retry_count = retry_count,
+                "Processing transactional email job"
+            );
+        }
+        other => tracing::info!("Processing job: {:?}", other),
+    }
 
     match job {
         BackgroundJob::FingerprintWork {
@@ -307,6 +321,20 @@ async fn poll_and_execute_job(
         }
         BackgroundJob::ComputeRecommendationPmi => {
             handlers::recommendations::handle_compute_recommendation_pmi(db).await?;
+        }
+        BackgroundJob::SendTransactionalEmail {
+            to_email,
+            kind,
+            retry_count,
+        } => {
+            handlers::email::handle_send_transactional_email(
+                redis_pool,
+                config,
+                to_email,
+                kind,
+                retry_count,
+            )
+            .await?;
         }
     }
 

@@ -52,6 +52,68 @@ pub struct AuthResponse {
     pub theme_preference: String,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RegisterPendingResponse {
+    pub user_id: Uuid,
+    pub username: String,
+    pub email: String,
+    pub verification_required: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct VerifyEmailRequest {
+    #[validate(length(min = 16, max = 256, message = "Invalid verification token"))]
+    pub token: String,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ResendVerificationRequest {
+    #[validate(email(message = "Invalid email format"))]
+    pub email: String,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ForgotPasswordRequest {
+    #[validate(email(message = "Invalid email format"))]
+    pub email: String,
+}
+
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+pub struct ResetPasswordRequest {
+    #[validate(length(min = 16, max = 256, message = "Invalid reset token"))]
+    pub token: String,
+
+    #[validate(length(
+        min = 8,
+        max = 128,
+        message = "Password must be between 8 and 128 characters"
+    ))]
+    pub new_password: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Validate, ToSchema)]
+pub struct OAuthCompleteRequest {
+    #[validate(length(
+        min = 3,
+        max = 30,
+        message = "Username must be between 3 and 30 characters"
+    ))]
+    pub username: String,
+
+    pub date_of_birth: NaiveDate,
+
+    pub country_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct LinkedIdentitySummary {
+    pub provider: String,
+    pub provider_email: Option<String>,
+    pub connected: bool,
+    pub connected_at: Option<String>,
+}
+
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 pub struct CreatePatRequest {
     #[validate(length(

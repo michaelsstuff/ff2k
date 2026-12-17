@@ -3,8 +3,9 @@ pub mod v1;
 use crate::{
     routes::api::v1::{
         auth::{
-            __path_hard_delete_account, __path_login, __path_logout, __path_orphan_account,
-            __path_register,
+            __path_forgot_password, __path_hard_delete_account, __path_login, __path_logout,
+            __path_orphan_account, __path_register, __path_resend_verification,
+            __path_reset_password, __path_verify_email,
         },
         health::{__path_health_check, HealthResponse},
         reading_progress::{
@@ -50,12 +51,14 @@ use shared::models::recommendation::{
 };
 use shared::models::{
     AuthResponse, ChapterDetailsResponse, CompletionStatus, ContentRating, CreateChapterRequest,
-    CreatePatRequest, CreateUserReportRequest, CreateWorkRequest, Fandom, FandomTag, GlobalTag,
-    GlobalTagType, LoginRequest, PatCreatedResponse, PatListItem, ReadingHistoryItem,
-    ReadingTimeEstimate, RegisterRequest, ReportCategory, ReportTarget, ScopedTag, ScopedTagType,
+    CreatePatRequest, CreateUserReportRequest, CreateWorkRequest, Fandom, FandomTag,
+    ForgotPasswordRequest, GlobalTag, GlobalTagType, LinkedIdentitySummary, LoginRequest,
+    OAuthCompleteRequest, PatCreatedResponse, PatListItem, ReadingHistoryItem, ReadingTimeEstimate,
+    RegisterPendingResponse, RegisterRequest, ReportCategory, ReportTarget,
+    ResendVerificationRequest, ResetPasswordRequest, ScopedTag, ScopedTagType,
     UpdatePreferencesRequest, UpdateReadingProgressRequest, UserReadingState,
     UserReportListResponse, UserReportResponse, UserReportStatus, UserRole, UserStatus,
-    WorkProgressResponse, WorkSortOrder, WorkStatus, WorkTag,
+    VerifyEmailRequest, WorkProgressResponse, WorkSortOrder, WorkStatus, WorkTag,
 };
 
 use utoipa::{
@@ -91,6 +94,10 @@ impl Modify for SecurityAddon {
     paths(
         health_check,
         register,
+        verify_email,
+        resend_verification,
+        forgot_password,
+        reset_password,
         login,
         logout,
         orphan_account,
@@ -135,6 +142,13 @@ impl Modify for SecurityAddon {
         shared::models::ApiErrorDetail,
         HealthResponse,
         RegisterRequest,
+        RegisterPendingResponse,
+        VerifyEmailRequest,
+        ResendVerificationRequest,
+        ForgotPasswordRequest,
+        ResetPasswordRequest,
+        OAuthCompleteRequest,
+        LinkedIdentitySummary,
         LoginRequest,
         AuthResponse,
         CreatePatRequest,
@@ -239,6 +253,10 @@ mod tests {
         let expected_endpoints = [
             "/api/v1/health",
             "/api/v1/auth/register",
+            "/api/v1/auth/verify-email",
+            "/api/v1/auth/resend-verification",
+            "/api/v1/auth/forgot-password",
+            "/api/v1/auth/reset-password",
             "/api/v1/auth/login",
             "/api/v1/auth/logout",
             "/api/v1/auth/orphan",

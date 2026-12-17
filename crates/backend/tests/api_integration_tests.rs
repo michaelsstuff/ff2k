@@ -1409,7 +1409,7 @@ async fn test_redis_buffered_likes_and_views_unified_lifecycle() {
         r#"
         INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code)
         VALUES ($1, $2, $3, 'reader'::user_role, '1995-05-05', true, 'US')
-        RETURNING id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
+        RETURNING id, username, email, email_verified_at, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
         "#,
     )
     .bind(user_id)
@@ -1632,7 +1632,7 @@ async fn test_user_reporting_submission_snapshot_and_duplicate_prevention() {
         r#"
         INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code)
         VALUES ($1, $2, $3, 'reader'::user_role, '1995-05-05', true, 'US')
-        RETURNING id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
+        RETURNING id, username, email, email_verified_at, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
         "#,
     )
     .bind(reporter_id)

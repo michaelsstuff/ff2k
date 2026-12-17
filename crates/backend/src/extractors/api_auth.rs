@@ -85,7 +85,7 @@ impl FromRequestParts<AppState> for ApiAuth {
         let row = sqlx::query(
             r#"
             SELECT pat.id, pat.user_id, pat.scopes, pat.expires_at,
-                   u.id as u_id, u.username, u.email, u.role,
+                   u.id as u_id, u.username, u.email, u.email_verified_at, u.role,
                    u.date_of_birth, u.is_age_verified, u.adult_content_enabled,
                    u.country_code, u.status, u.bio, u.avatar_url, u.likes_list_public,
                    u.reading_history_enabled, u.reading_list_public, u.reading_speed_wpm,
@@ -140,6 +140,7 @@ impl FromRequestParts<AppState> for ApiAuth {
                 .try_get("username")
                 .map_err(|e| AppError::InternalServerError(e.to_string()))?,
             email: row.try_get("email").ok(),
+            email_verified_at: row.try_get("email_verified_at").ok(),
             role: row
                 .try_get("role")
                 .map_err(|e| AppError::InternalServerError(e.to_string()))?,
@@ -195,6 +196,7 @@ mod tests {
             id: Uuid::new_v4(),
             username: "author1".to_string(),
             email: None,
+            email_verified_at: None,
             role: shared::models::UserRole::Author,
             date_of_birth: chrono::NaiveDate::from_ymd_opt(1995, 5, 20).unwrap(),
             is_age_verified: true,

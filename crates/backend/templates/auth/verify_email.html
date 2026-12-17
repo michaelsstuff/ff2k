@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Confirm Email Address - FF2K{% endblock %}
+
+{% block meta_description %}Confirm your FF2K email address to complete verification.{% endblock %}
+
+{% block content %}
+<div style="max-width: 500px; margin: 2rem auto;">
+    <div class="card">
+        <h2 style="margin-top: 0; margin-bottom: 1rem; text-align: center; color: var(--primary);">Confirm Email Address</h2>
+
+        {% if !error_message.is_empty() %}
+        <div class="alert alert-danger" style="margin-bottom: 1.25rem;">
+            {{ error_message }}
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.9rem; text-align: center;">
+            You can request a fresh verification link below:
+        </p>
+        <form action="/verify-email/resend" method="POST" style="margin-top: 1rem;">
+            <div class="form-group">
+                <label for="email">Email Address</label>
+                <input type="email" id="email" name="email" class="form-control" required placeholder="you@example.com">
+            </div>
+            <button type="submit" class="btn" style="width: 100%;">Resend Verification Email</button>
+        </form>
+        {% else %}
+        <p style="color: var(--text-color); line-height: 1.6; text-align: center;">
+            {% if is_email_change %}
+            Click the button below to confirm changing your FF2K email address for <strong>{{ username }}</strong> to <strong>{{ target_email }}</strong>.
+            {% else %}
+            Click the button below to verify <strong>{{ target_email }}</strong> and activate your account <strong>{{ username }}</strong>.
+            {% endif %}
+        </p>
+
+        <form action="/verify-email" method="POST" style="margin-top: 1.5rem;">
+            <input type="hidden" name="token" value="{{ token }}">
+            <button type="submit" class="btn" style="width: 100%;">Confirm Email Address</button>
+        </form>
+        {% endif %}
+
+        <p style="text-align: center; margin-top: 1.5rem; color: var(--text-muted); font-size: 0.9rem;">
+            <a href="/login" style="color: var(--primary); text-decoration: underline;">Back to Sign In</a>
+        </p>
+    </div>
+</div>
+{% endblock %}

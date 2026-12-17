@@ -102,11 +102,30 @@ pub enum AuthProvider {
     Google,
 }
 
+impl AuthProvider {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            AuthProvider::Email => "email",
+            AuthProvider::Apple => "apple",
+            AuthProvider::Google => "google",
+        }
+    }
+
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            AuthProvider::Email => "Email & Password",
+            AuthProvider::Apple => "Apple",
+            AuthProvider::Google => "Google",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct User {
     pub id: Uuid,
     pub username: String,
     pub email: Option<String>,
+    pub email_verified_at: Option<DateTime<Utc>>,
     pub role: UserRole,
     pub date_of_birth: NaiveDate,
     pub is_age_verified: bool,
@@ -132,6 +151,10 @@ impl User {
     pub fn is_admin(&self) -> bool {
         self.role.is_admin()
     }
+
+    pub fn is_email_verified(&self) -> bool {
+        self.email_verified_at.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -140,6 +163,7 @@ pub struct UserIdentity {
     pub user_id: Uuid,
     pub provider: AuthProvider,
     pub provider_sub_id: Option<String>,
+    pub provider_email: Option<String>,
     pub password_hash: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

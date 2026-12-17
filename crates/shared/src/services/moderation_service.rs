@@ -20,7 +20,7 @@ pub struct ModerationStats {
 pub async fn find_user_by_email(pool: &PgPool, email: &str) -> Result<Option<User>, sqlx::Error> {
     sqlx::query_as::<_, User>(
         r#"
-        SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
+        SELECT id, username, email, email_verified_at, role, date_of_birth, is_age_verified, adult_content_enabled,
                country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled,
                reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
         FROM users
@@ -35,7 +35,7 @@ pub async fn find_user_by_email(pool: &PgPool, email: &str) -> Result<Option<Use
 pub async fn find_user_by_id(pool: &PgPool, user_id: Uuid) -> Result<Option<User>, sqlx::Error> {
     sqlx::query_as::<_, User>(
         r#"
-        SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
+        SELECT id, username, email, email_verified_at, role, date_of_birth, is_age_verified, adult_content_enabled,
                country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled,
                reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
         FROM users
@@ -86,12 +86,12 @@ pub async fn jit_provision_admin(pool: &PgPool, email: &str) -> Result<User, sql
     let user = sqlx::query_as::<_, User>(
         r#"
         INSERT INTO users (
-            username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
+            username, email, email_verified_at, role, date_of_birth, is_age_verified, adult_content_enabled,
             country_code, status, bio
         )
-        VALUES ($1, $2, 'admin', '1990-01-01', TRUE, TRUE, 'US', 'active', 'Platform Administrator (JIT Provisioned)')
-        ON CONFLICT (email) DO UPDATE SET role = 'admin', updated_at = NOW()
-        RETURNING id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
+        VALUES ($1, $2, NOW(), 'admin', '1990-01-01', TRUE, TRUE, 'US', 'active', 'Platform Administrator (JIT Provisioned)')
+        ON CONFLICT (email) DO UPDATE SET role = 'admin', email_verified_at = COALESCE(users.email_verified_at, NOW()), updated_at = NOW()
+        RETURNING id, username, email, email_verified_at, role, date_of_birth, is_age_verified, adult_content_enabled,
                   country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled,
                   reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
         "#,
@@ -959,7 +959,7 @@ pub async fn list_users_for_admin(
 
         sqlx::query_as::<_, User>(
             r#"
-            SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
+            SELECT id, username, email, email_verified_at, role, date_of_birth, is_age_verified, adult_content_enabled,
                    country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled,
                    reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
             FROM users
@@ -977,7 +977,7 @@ pub async fn list_users_for_admin(
     } else {
         sqlx::query_as::<_, User>(
             r#"
-            SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled,
+            SELECT id, username, email, email_verified_at, role, date_of_birth, is_age_verified, adult_content_enabled,
                    country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled,
                    reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at
             FROM users

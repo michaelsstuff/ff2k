@@ -49,6 +49,8 @@ aws-config = "1.5"
 aws-smithy-types = "=1.6.3"
 reqwest = { version = "0.12", features = ["json"] }
 jsonwebtoken = { version = "10.3", features = ["aws_lc_rs"] }
+base64 = "0.22"
+lettre = { version = "0.11", default-features = false, features = ["tokio1", "tokio1-native-tls", "smtp-transport", "builder", "hostname"] }
 hex = "0.4"
 zip = { version = "9.0", default-features = false, features = ["deflate"] }
 typst-as-lib = { version = "0.16", features = ["typst-kit-fonts", "typst-kit-embed-fonts"] }

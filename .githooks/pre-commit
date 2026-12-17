@@ -117,15 +117,17 @@ fi
 if [ "${SKIP_AUDIT:-0}" = "1" ]; then
     echo -e "${YELLOW}⚠️  SKIP_AUDIT=1 set; skipping cargo audit / cargo deny advisories (CI will still enforce them).${NC}"
 else
+    # Clear Git hook env vars (especially GIT_INDEX_FILE / GIT_DIR / GIT_WORK_TREE) so
+    # cargo-audit / cargo-deny updating ~/.cargo/advisory-db cannot overwrite this repo's .git/index.
     echo -e "${BOLD}Running Security Audit: cargo audit...${NC}"
-    if ! cargo audit; then
+    if ! env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES cargo audit; then
         echo -e "\n${RED}${BOLD}❌ Security audit failed (CI also fails on this)!${NC}"
         echo -e "${YELLOW}Resolve or ignore the advisory in deny.toml / Cargo.lock, or re-run with SKIP_AUDIT=1 if offline.${NC}\n"
         exit 1
     fi
 
     echo -e "${BOLD}Running Advisory Audit: cargo deny check advisories...${NC}"
-    if ! cargo deny check advisories; then
+    if ! env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES cargo deny check advisories; then
         echo -e "\n${RED}${BOLD}❌ Advisory audit failed (CI also fails on this)!${NC}"
         echo -e "${YELLOW}Resolve or document the advisory in deny.toml, or re-run with SKIP_AUDIT=1 if offline.${NC}\n"
         exit 1
@@ -133,7 +135,7 @@ else
 fi
 
 echo -e "${BOLD}Running Dependency Tree & License Audit: cargo deny check bans licenses sources...${NC}"
-if ! cargo deny check bans licenses sources; then
+if ! env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES cargo deny check bans licenses sources; then
     echo -e "\n${RED}${BOLD}❌ Dependency license/bans audit failed!${NC}"
     echo -e "${YELLOW}Please address the license or tree issues. If cargo-deny is not installed, run 'cargo binstall cargo-deny'.${NC}\n"
     exit 1

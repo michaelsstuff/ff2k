@@ -169,7 +169,7 @@ impl FromRequestParts<AppState> for SessionAuth {
 
         // Query user from PostgreSQL
         let user: Option<User> = sqlx::query_as::<_, User>(
-            "SELECT id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at FROM users WHERE id = $1"
+            "SELECT id, username, email, email_verified_at, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, avatar_url, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, theme_preference, created_at, updated_at FROM users WHERE id = $1"
         )
         .bind(user_id)
         .fetch_optional(state.db())
@@ -220,6 +220,7 @@ mod tests {
             id: Uuid::new_v4(),
             username: "testuser".to_string(),
             email: Some("test@example.com".to_string()),
+            email_verified_at: Some(Utc::now()),
             role,
             date_of_birth: NaiveDate::from_ymd_opt(1995, 1, 1).unwrap(),
             is_age_verified: true,

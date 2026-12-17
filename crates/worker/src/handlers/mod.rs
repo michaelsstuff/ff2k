@@ -1,4 +1,5 @@
 pub mod abandonment;
+pub mod email;
 pub mod export;
 pub mod helpdesk;
 pub mod likes;

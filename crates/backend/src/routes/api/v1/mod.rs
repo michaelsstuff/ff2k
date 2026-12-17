@@ -19,6 +19,10 @@ pub fn router() -> Router<AppState> {
         .route("/health", get(health::health_check))
         // Auth endpoints
         .route("/auth/register", post(auth::register))
+        .route("/auth/verify-email", post(auth::verify_email))
+        .route("/auth/resend-verification", post(auth::resend_verification))
+        .route("/auth/forgot-password", post(auth::forgot_password))
+        .route("/auth/reset-password", post(auth::reset_password))
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/orphan", post(auth::orphan_account))

@@ -34,11 +34,24 @@ test.describe('FF2K Authentication & User Session', () => {
     await expect(page).toHaveTitle(/Profile - FF2K/);
     await expect(page.locator('h1, h2', { hasText: 'reader1' })).toBeVisible();
 
+    // Settings tab displays email verification badge and Connected Accounts panel
+    await page.goto('/profile?tab=settings');
+    await expect(page.getByText('Connected Accounts')).toBeVisible();
+
     // Log out
     await page.goto('/logout');
     await expect(page).toHaveURL('/');
 
     // Guest login link should be visible again
     await expect(page.locator('header .nav-links a[href="/login"]')).toBeVisible();
+  });
+
+  test('forgot password flow renders cleanly', async ({ page }) => {
+    await page.goto('/login');
+    await page.click('a[href="/forgot-password"]');
+    await expect(page).toHaveURL(/\/forgot-password/);
+    await page.fill('#email', 'reader1@example.com');
+    await page.click('button[type="submit"]');
+    await expect(page.locator('.alert-success')).toBeVisible();
   });
 });

@@ -34,6 +34,9 @@ pub enum AppError {
     #[error("Age verification required to view this content")]
     AgeVerificationRequired,
 
+    #[error("Email verification required")]
+    EmailVerificationRequired,
+
     #[error("Registration rejected")]
     BannedRegistration,
 
@@ -56,6 +59,7 @@ impl AppError {
             AppError::Unauthorized(_) => StatusCode::UNAUTHORIZED,
             AppError::Forbidden(_)
             | AppError::AgeVerificationRequired
+            | AppError::EmailVerificationRequired
             | AppError::BannedRegistration => StatusCode::FORBIDDEN,
             AppError::RateLimitExceeded => StatusCode::TOO_MANY_REQUESTS,
             AppError::DatabaseError(_)
@@ -73,6 +77,7 @@ impl AppError {
             AppError::Unauthorized(_) => "UNAUTHORIZED",
             AppError::Forbidden(_) => "FORBIDDEN",
             AppError::AgeVerificationRequired => "AGE_VERIFICATION_REQUIRED",
+            AppError::EmailVerificationRequired => "EMAIL_VERIFICATION_REQUIRED",
             AppError::BannedRegistration => "REGISTRATION_REJECTED",
             AppError::RateLimitExceeded => "RATE_LIMIT_EXCEEDED",
             AppError::DatabaseError(_) => "DATABASE_ERROR",
@@ -91,6 +96,9 @@ impl AppError {
             | AppError::Forbidden(msg) => msg.clone(),
             AppError::AgeVerificationRequired => {
                 "Age verification is required to view explicit or adult content.".to_string()
+            }
+            AppError::EmailVerificationRequired => {
+                "Please verify your email address before signing in.".to_string()
             }
             AppError::BannedRegistration => "Unable to complete registration.".to_string(),
             AppError::RateLimitExceeded => {

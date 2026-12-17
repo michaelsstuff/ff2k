@@ -1,19 +1,23 @@
 use crate::{
     extractors::SessionAuth,
-    routes::web::home::WorkViewItem,
-    services::{likes_service, reading_progress_service, report_service, work_service},
+    routes::web::{home::WorkViewItem, seo::resolve_base_url},
+    services::{
+        likes_service, reading_progress_service, report_service, user_service, work_service,
+    },
     state::AppState,
 };
 use askama::Template;
 use askama_axum::IntoResponse;
 use axum::{
     extract::{Path, Query, State},
+    http::HeaderMap,
     response::{Redirect, Response},
     Form,
 };
 use serde::Deserialize;
 use shared::models::{
-    CreateUserReportRequest, ReadingHistoryItem, ReportCategory, ReportTarget, UserRole,
+    AuthProvider, CreateUserReportRequest, LinkedIdentitySummary, ReadingHistoryItem,
+    ReportCategory, ReportTarget, UserRole,
 };
 use uuid::Uuid;
 
@@ -21,6 +25,10 @@ use uuid::Uuid;
 pub struct ProfileQuery {
     pub report_submitted: Option<String>,
     pub report_error: Option<String>,
+    pub linked: Option<String>,
+    pub unlinked: Option<String>,
+    pub email_changed: Option<String>,
+    pub identity_error: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -61,6 +69,11 @@ pub struct ProfileTemplate {
     pub reading_history: Vec<ReadingHistoryItem>,
     pub stale_reminders: Vec<shared::models::recommendation::StaleReadingReminder>,
     pub user_reports: Vec<UserReportViewItem>,
+    pub linked_identities: Vec<LinkedIdentitySummary>,
+    pub has_password: bool,
+    pub can_unlink_identity: bool,
+    pub google_oauth_enabled: bool,
+    pub apple_oauth_enabled: bool,
     pub success_message: String,
     pub error_message: String,
 }
@@ -70,6 +83,7 @@ pub struct ProfileViewItem {
     pub id: Uuid,
     pub username: String,
     pub email: String,
+    pub email_verified: bool,
     pub role: String,
     pub country_code: String,
     pub is_age_verified: bool,
@@ -269,11 +283,29 @@ pub async fn profile_page(
 
     let success_message = if query.report_submitted.is_some() {
         "Your report has been submitted and forwarded to the moderation helpdesk.".to_string()
+    } else if let Some(provider) = query.linked.as_deref() {
+        format!("Connected your {} account successfully.", provider)
+    } else if let Some(provider) = query.unlinked.as_deref() {
+        format!("Disconnected your {} account.", provider)
+    } else if query.email_changed.is_some() {
+        "Your new email address has been verified and updated.".to_string()
     } else {
         String::new()
     };
 
-    let error_message = query.report_error.unwrap_or_default();
+    let error_message = query
+        .report_error
+        .or(query.identity_error)
+        .unwrap_or_default();
+
+    let (has_password, linked_identities) =
+        user_service::get_linked_identity_summaries(&state, user_db.id)
+            .await
+            .unwrap_or((true, Vec::new()));
+    let connected_oauth_count = linked_identities.iter().filter(|i| i.connected).count();
+    let total_methods = connected_oauth_count + usize::from(has_password);
+    let can_unlink_identity = total_methods > 1;
+    let email_verified = user_db.is_email_verified();
 
     let template = ProfileTemplate {
         current_username: user_db.username.clone(),
@@ -283,6 +315,7 @@ pub async fn profile_page(
             id: user_db.id,
             username: user_db.username,
             email: user_db.email.unwrap_or_default(),
+            email_verified,
             role: role_str.to_string(),
             country_code: user_db.country_code,
             is_age_verified: user_db.is_age_verified,
@@ -300,6 +333,11 @@ pub async fn profile_page(
         reading_history: reading_items,
         stale_reminders,
         user_reports,
+        linked_identities,
+        has_password,
+        can_unlink_identity,
+        google_oauth_enabled: state.config().google_oauth_enabled(),
+        apple_oauth_enabled: state.config().apple_oauth_enabled(),
         success_message,
         error_message,
     };
@@ -310,6 +348,7 @@ pub async fn profile_page(
 pub async fn profile_submit(
     State(state): State<AppState>,
     session_auth: SessionAuth,
+    req_headers: HeaderMap,
     Form(form): Form<UpdateProfileForm>,
 ) -> Response {
     let user = match session_auth.require_user_web() {
@@ -319,6 +358,7 @@ pub async fn profile_submit(
 
     let mut error_msg = String::new();
     let mut success_msg = String::new();
+    let base_url = resolve_base_url(&req_headers, &state.config().base_url);
 
     let new_email = form.email.trim().to_string();
     let new_adult_enabled = form.adult_content_enabled.as_deref() == Some("true")
@@ -342,10 +382,10 @@ pub async fn profile_submit(
 
     let new_password = form.password.filter(|p| !p.is_empty());
 
-    let user_db = match crate::services::user_service::update_user_profile(
+    let user_db = match user_service::update_user_profile(
         &state,
         user.id,
-        crate::services::user_service::UpdateUserParams {
+        user_service::UpdateUserParams {
             email: Some(new_email),
             bio: Some(new_bio),
             avatar_url: None,
@@ -356,17 +396,25 @@ pub async fn profile_submit(
             reading_speed_wpm: Some(new_reading_speed),
             theme_preference: new_theme,
             new_password,
+            base_url: Some(base_url),
         },
     )
     .await
     {
-        Ok(updated_user) => {
-            success_msg = "Profile updated successfully!".to_string();
-            updated_user
+        Ok(outcome) => {
+            success_msg = if let Some(pending_email) = outcome.email_change_pending {
+                format!(
+                    "Profile updated! Check {} to confirm your new email address before it takes effect.",
+                    pending_email
+                )
+            } else {
+                "Profile updated successfully!".to_string()
+            };
+            outcome.user
         }
         Err(e) => {
             error_msg = e.user_message();
-            crate::services::user_service::get_user_by_id(&state, user.id)
+            user_service::get_user_by_id(&state, user.id)
                 .await
                 .unwrap_or(user.clone())
         }
@@ -411,6 +459,15 @@ pub async fn profile_submit(
         .unwrap_or_default();
     let user_reports = fetch_report_view_items(raw_reports);
 
+    let (has_password, linked_identities) =
+        user_service::get_linked_identity_summaries(&state, user_db.id)
+            .await
+            .unwrap_or((true, Vec::new()));
+    let connected_oauth_count = linked_identities.iter().filter(|i| i.connected).count();
+    let total_methods = connected_oauth_count + usize::from(has_password);
+    let can_unlink_identity = total_methods > 1;
+    let email_verified = user_db.is_email_verified();
+
     let template = ProfileTemplate {
         current_username: user_db.username.clone(),
         current_user_role: role_str.to_string(),
@@ -419,6 +476,7 @@ pub async fn profile_submit(
             id: user_db.id,
             username: user_db.username,
             email: user_db.email.unwrap_or_default(),
+            email_verified,
             role: role_str.to_string(),
             country_code: user_db.country_code,
             is_age_verified: user_db.is_age_verified,
@@ -436,6 +494,11 @@ pub async fn profile_submit(
         reading_history: reading_items,
         stale_reminders,
         user_reports,
+        linked_identities,
+        has_password,
+        can_unlink_identity,
+        google_oauth_enabled: state.config().google_oauth_enabled(),
+        apple_oauth_enabled: state.config().apple_oauth_enabled(),
         success_message: success_msg,
         error_message: error_msg,
     };
@@ -450,6 +513,39 @@ pub async fn profile_submit(
     }
 
     (headers, template).into_response()
+}
+
+pub async fn unlink_identity_web(
+    State(state): State<AppState>,
+    session_auth: SessionAuth,
+    Path(provider_str): Path<String>,
+) -> Response {
+    let user = match session_auth.require_user_web() {
+        Ok(u) => u,
+        Err(redirect) => return redirect.into_response(),
+    };
+
+    let provider = match provider_str.to_lowercase().as_str() {
+        "google" => AuthProvider::Google,
+        "apple" => AuthProvider::Apple,
+        _ => {
+            return Redirect::to("/profile?tab=settings&identity_error=Unsupported+provider")
+                .into_response();
+        }
+    };
+
+    match user_service::unlink_oauth_identity(&state, user.id, provider).await {
+        Ok(()) => Redirect::to(&format!(
+            "/profile?tab=settings&unlinked={}",
+            provider.as_str()
+        ))
+        .into_response(),
+        Err(e) => Redirect::to(&format!(
+            "/profile?tab=settings&identity_error={}",
+            urlencoding::encode(&e.user_message())
+        ))
+        .into_response(),
+    }
 }
 
 pub async fn become_author(State(state): State<AppState>, session_auth: SessionAuth) -> Response {

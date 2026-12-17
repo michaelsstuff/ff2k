@@ -238,31 +238,16 @@ mod tests {
     async fn test_generate_presigned_download_url() {
         let config = AppConfig {
             database_url: "postgres://localhost/ff2k".to_string(),
-            redis_url: "redis://127.0.0.1".to_string(),
             server_host: "127.0.0.1".to_string(),
-            server_port: 3000,
-            base_url: "http://localhost:3000".to_string(),
             pepper_secret: "secret".to_string(),
             session_secret: "secret".to_string(),
             edge_hmac_secret: "secret".to_string(),
             s3_endpoint: Some("http://minio:9000".to_string()),
             s3_external_endpoint: Some("http://localhost:9000".to_string()),
             s3_bucket: "ff2k-private".to_string(),
-            s3_region: "us-east-1".to_string(),
-            s3_access_key: "minioadmin".to_string(),
-            s3_secret_key: "minioadmin".to_string(),
             hibp_enabled: false,
-            hibp_api_base_url: "https://api.pwnedpasswords.com".to_string(),
             hibp_timeout_ms: 1000,
-            helpdesk_api_url: None,
-            helpdesk_api_token: None,
-            turnstile_site_key: None,
-            turnstile_secret_key: None,
-            turnstile_verify_url: "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-                .to_string(),
-            embedding_service_url: None,
-            embedding_model: "intfloat/multilingual-e5-small".to_string(),
-            embedding_timeout_ms: 15000,
+            ..AppConfig::default()
         };
 
         let storage = BlobStorageClient::new(&config).await;

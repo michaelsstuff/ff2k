@@ -153,8 +153,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (uid, uname, email, role, dob, age_ver, adult_en, ccode, bio, likes_pub) in users {
         let user_id = Uuid::parse_str(uid)?;
         sqlx::query(
-            "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5::DATE, $6, $7, $8, \x27active\x27, $9, $10, TRUE, TRUE, 220, NOW() - INTERVAL \x2745 days\x27, NOW())
+            "INSERT INTO users (id, username, email, email_verified_at, role, date_of_birth, is_age_verified, adult_content_enabled, country_code, status, bio, likes_list_public, reading_history_enabled, reading_list_public, reading_speed_wpm, created_at, updated_at)
+             VALUES ($1, $2, $3, NOW(), $4, $5::DATE, $6, $7, $8, \x27active\x27, $9, $10, TRUE, TRUE, 220, NOW() - INTERVAL \x2745 days\x27, NOW())
              ON CONFLICT DO NOTHING"
         )
         .bind(user_id)
@@ -171,12 +171,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
 
         sqlx::query(
-            "INSERT INTO user_identities (id, user_id, provider, password_hash, created_at, updated_at)
-             VALUES ($1, $2, \x27email\x27, $3, NOW(), NOW())
+            "INSERT INTO user_identities (id, user_id, provider, provider_sub_id, provider_email, password_hash, created_at, updated_at)
+             VALUES ($1, $2, \x27email\x27, $3, $3, $4, NOW(), NOW())
              ON CONFLICT DO NOTHING"
         )
         .bind(Uuid::new_v4())
         .bind(user_id)
+        .bind(email)
         .bind(&default_pwd_hash)
         .execute(&pool)
         .await?;

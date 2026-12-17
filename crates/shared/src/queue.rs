@@ -1,4 +1,4 @@
-use crate::AppError;
+use crate::{mailer::TransactionalEmailKind, AppError};
 use deadpool_redis::{redis::AsyncCommands, Pool as RedisPool};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -49,6 +49,12 @@ pub enum BackgroundJob {
         work_id: Uuid,
     },
     ComputeRecommendationPmi,
+    SendTransactionalEmail {
+        to_email: String,
+        kind: TransactionalEmailKind,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        retry_count: u32,
+    },
 }
 
 #[derive(Clone)]
@@ -123,6 +129,14 @@ mod tests {
             BackgroundJob::CalculateBayesianScores,
             BackgroundJob::AnalyzeWorkTaste { work_id },
             BackgroundJob::ComputeRecommendationPmi,
+            BackgroundJob::SendTransactionalEmail {
+                to_email: "reader@example.com".to_string(),
+                kind: TransactionalEmailKind::VerifyEmail {
+                    username: "reader".to_string(),
+                    verify_url: "https://test.ff2k.net/verify-email?token=abc".to_string(),
+                },
+                retry_count: 0,
+            },
         ];
 
         for job in jobs {

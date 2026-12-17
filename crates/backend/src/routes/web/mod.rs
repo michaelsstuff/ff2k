@@ -27,10 +27,42 @@ pub fn router() -> Router<AppState> {
             "/register",
             get(auth_web::register_page).post(auth_web::register_submit),
         )
+        .route("/verify-email/pending", get(auth_web::verify_pending_page))
+        .route(
+            "/verify-email",
+            get(auth_web::verify_email_page).post(auth_web::verify_email_submit),
+        )
+        .route(
+            "/verify-email/resend",
+            post(auth_web::resend_verification_submit),
+        )
+        .route(
+            "/forgot-password",
+            get(auth_web::forgot_password_page).post(auth_web::forgot_password_submit),
+        )
+        .route(
+            "/reset-password",
+            get(auth_web::reset_password_page).post(auth_web::reset_password_submit),
+        )
+        .route("/auth/google", get(auth_web::oauth_google_start))
+        .route(
+            "/auth/google/callback",
+            get(auth_web::oauth_google_callback),
+        )
+        .route("/auth/apple", get(auth_web::oauth_apple_start))
+        .route("/auth/apple/callback", post(auth_web::oauth_apple_callback))
+        .route(
+            "/auth/oauth/complete",
+            get(auth_web::oauth_complete_page).post(auth_web::oauth_complete_submit),
+        )
         .route("/logout", get(auth_web::logout_page))
         .route(
             "/profile",
             get(profile_web::profile_page).post(profile_web::profile_submit),
+        )
+        .route(
+            "/profile/identities/:provider/unlink",
+            post(profile_web::unlink_identity_web),
         )
         .route("/author/become-author", post(profile_web::become_author))
         .route("/author/dashboard", get(profile_web::author_dashboard))
@@ -143,6 +175,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/.well-known/apple-app-site-association",
             get(well_known::apple_app_site_handler),
+        )
+        .route(
+            "/.well-known/apple-developer-domain-association.txt",
+            get(well_known::apple_domain_association_handler),
         )
         .route(
             "/.well-known/assetlinks.json",

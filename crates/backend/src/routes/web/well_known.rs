@@ -57,6 +57,26 @@ pub async fn apple_app_site_handler() -> Result<Response, AppError> {
         .into_response())
 }
 
+pub async fn apple_domain_association_handler(
+    State(state): State<AppState>,
+) -> Result<Response, AppError> {
+    let content = state
+        .config()
+        .apple_domain_association_txt
+        .clone()
+        .ok_or_else(|| {
+            AppError::NotFound("Apple domain association file is not configured".to_string())
+        })?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        content,
+    )
+        .into_response())
+}
+
 pub async fn assetlinks_handler() -> Result<Response, AppError> {
     let body = well_known_service::get_assetlinks()?;
     Ok((

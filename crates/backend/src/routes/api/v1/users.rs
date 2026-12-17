@@ -102,7 +102,7 @@ pub async fn update_user_preferences(
 ) -> AppResult<Json<UserProfileResponse>> {
     auth.require_scope("write:user")?;
 
-    let updated_user = crate::services::user_service::update_user_profile(
+    let outcome = crate::services::user_service::update_user_profile(
         &state,
         auth.user.id,
         crate::services::user_service::UpdateUserParams {
@@ -116,11 +116,12 @@ pub async fn update_user_preferences(
             reading_speed_wpm: req.reading_speed_wpm,
             theme_preference: req.theme_preference,
             new_password: None,
+            base_url: None,
         },
     )
     .await?;
 
-    Ok(Json(UserProfileResponse::from(updated_user)))
+    Ok(Json(UserProfileResponse::from(outcome.user)))
 }
 
 #[utoipa::path(

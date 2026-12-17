@@ -1,3 +1,4 @@
+use crate::services::oauth_service::OidcJwksCache;
 use deadpool_redis::Pool as RedisPool;
 use shared::{AppConfig, BlobStorageClient, JobDispatcher};
 use sqlx::PgPool;
@@ -15,6 +16,7 @@ pub struct AppStateInner {
     pub storage: BlobStorageClient,
     pub dispatcher: JobDispatcher,
     pub http_client: reqwest::Client,
+    pub oidc_jwks: OidcJwksCache,
 }
 
 impl AppState {
@@ -30,6 +32,7 @@ impl AppState {
             .user_agent("FF2K-Security-Check/0.1")
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
+        let oidc_jwks = OidcJwksCache::new();
 
         Self {
             inner: Arc::new(AppStateInner {
@@ -39,6 +42,7 @@ impl AppState {
                 storage,
                 dispatcher,
                 http_client,
+                oidc_jwks,
             }),
         }
     }
@@ -65,5 +69,9 @@ impl AppState {
 
     pub fn http_client(&self) -> &reqwest::Client {
         &self.inner.http_client
+    }
+
+    pub fn oidc_jwks(&self) -> &OidcJwksCache {
+        &self.inner.oidc_jwks
     }
 }
