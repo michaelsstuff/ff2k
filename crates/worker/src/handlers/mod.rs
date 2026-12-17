@@ -1,6 +1,7 @@
 pub mod abandonment;
 pub mod email;
 pub mod export;
+pub mod flush_recovery;
 pub mod helpdesk;
 pub mod likes;
 pub mod notifications;

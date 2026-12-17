@@ -4,9 +4,15 @@ use sqlx::postgres::PgPoolOptions;
 use std::time::Duration;
 use uuid::Uuid;
 use worker::handlers::{
-    likes::{handle_flush_likes, REDIS_PENDING_AUTH_LIKES_KEY, REDIS_PENDING_LIKES_KEY},
-    views::{handle_flush_views, REDIS_PENDING_VIEWS_KEY},
+    flush_recovery::{FLUSH_KEY_TTL_SECS, ORPHAN_MAX_TTL_SECS},
+    likes::{
+        handle_flush_likes, REDIS_FLUSHING_LIKES_HASH_PREFIX, REDIS_FLUSHING_LIKES_SET_PREFIX,
+        REDIS_PENDING_AUTH_LIKES_KEY, REDIS_PENDING_LIKES_KEY,
+    },
+    views::{handle_flush_views, REDIS_FLUSHING_VIEWS_PREFIX, REDIS_PENDING_VIEWS_KEY},
 };
+
+static FLUSH_TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn get_test_pool(config: &AppConfig) -> Option<sqlx::PgPool> {
     let db = match PgPoolOptions::new()
@@ -30,6 +36,7 @@ async fn get_test_pool(config: &AppConfig) -> Option<sqlx::PgPool> {
 
 #[tokio::test]
 async fn test_postgres_batch_flush_and_bayesian_score_unnest() {
+    let _guard = FLUSH_TEST_MUTEX.lock().await;
     let config = match AppConfig::load_from_env() {
         Ok(c) => c,
         Err(_) => return,
@@ -193,6 +200,7 @@ async fn test_postgres_batch_flush_and_bayesian_score_unnest() {
 
 #[tokio::test]
 async fn test_postgres_batch_flush_likes_and_work_likes_unnest() {
+    let _guard = FLUSH_TEST_MUTEX.lock().await;
     let config = match AppConfig::load_from_env() {
         Ok(c) => c,
         Err(_) => return,
@@ -524,4 +532,304 @@ async fn test_worker_helpdesk_plagiarism_analysis_and_reporter_abuse_summary() {
         .bind(reporter_id)
         .execute(&pool)
         .await;
+}
+
+#[tokio::test]
+async fn test_likes_flush_recovers_orphans_handles_deleted_fk_and_zero_denominator() {
+    let _guard = FLUSH_TEST_MUTEX.lock().await;
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let pool = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+    let redis_cfg = RedisConfig::from_url(&config.redis_url);
+    let redis_pool = match redis_cfg.create_pool(Some(Runtime::Tokio1)) {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+    let mut conn = match redis_pool.get().await {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    // Seed confidence_c = 0.0 to exercise divide-by-zero protection with views_count = 0
+    sqlx::query(
+        r#"
+        INSERT INTO site_scoring_constants (id, confidence_c, global_ratio_r)
+        VALUES (1, 0.0, 0.25)
+        ON CONFLICT (id) DO UPDATE SET confidence_c = 0.0, global_ratio_r = 0.25
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("Failed to seed zero-confidence scoring constants");
+
+    let work_id = Uuid::new_v4();
+    let user_id = Uuid::new_v4();
+    let deleted_work_id = Uuid::new_v4();
+    let deleted_user_id = Uuid::new_v4();
+    let slug = format!("orphan-like-work-{}", &work_id.simple().to_string()[..8]);
+    let username = format!("orphan_liker_{}", &user_id.simple().to_string()[..8]);
+    let email = format!(
+        "orphan_liker_{}@example.com",
+        &user_id.simple().to_string()[..8]
+    );
+
+    sqlx::query(
+        "INSERT INTO users (id, username, email, role, date_of_birth, is_age_verified, country_code) VALUES ($1, $2, $3, 'reader'::user_role, '1990-01-01', true, 'US')",
+    )
+    .bind(user_id)
+    .bind(&username)
+    .bind(&email)
+    .execute(&pool)
+    .await
+    .expect("Failed to seed user");
+
+    sqlx::query(
+        r#"
+        INSERT INTO works (id, title, slug, summary, rating, language, likes_count, views_count, bayesian_score, status)
+        VALUES ($1, 'Orphan Likes Test', $2, 'Testing orphan recovery and zero denom', 'general'::content_rating, 'en', 0, 0, 0.5, 'published'::work_status)
+        "#,
+    )
+    .bind(work_id)
+    .bind(&slug)
+    .execute(&pool)
+    .await
+    .expect("Failed to seed work");
+
+    // 1. Seed an orphaned flushing hash & set (TTL <= ORPHAN_MAX_TTL_SECS)
+    let orphan_hash_key = format!("{}{}", REDIS_FLUSHING_LIKES_HASH_PREFIX, Uuid::new_v4());
+    let orphan_set_key = format!("{}{}", REDIS_FLUSHING_LIKES_SET_PREFIX, Uuid::new_v4());
+    let _: () = deadpool_redis::redis::cmd("HSET")
+        .arg(&orphan_hash_key)
+        .arg(work_id.to_string())
+        .arg(4)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let _: () = conn
+        .expire(&orphan_hash_key, ORPHAN_MAX_TTL_SECS - 10)
+        .await
+        .unwrap();
+
+    let valid_pair = format!("{}:{}", work_id, user_id);
+    let stale_fk_pair = format!("{}:{}", deleted_work_id, deleted_user_id);
+    let _: () = deadpool_redis::redis::cmd("SADD")
+        .arg(&orphan_set_key)
+        .arg(&valid_pair)
+        .arg(&stale_fk_pair)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let _: () = conn
+        .expire(&orphan_set_key, ORPHAN_MAX_TTL_SECS - 10)
+        .await
+        .unwrap();
+
+    // 2. Seed an active in-flight flushing hash (TTL near FLUSH_KEY_TTL_SECS) that must NOT be stolen
+    let active_hash_key = format!("{}{}", REDIS_FLUSHING_LIKES_HASH_PREFIX, Uuid::new_v4());
+    let _: () = deadpool_redis::redis::cmd("HSET")
+        .arg(&active_hash_key)
+        .arg(work_id.to_string())
+        .arg(100)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let _: () = conn
+        .expire(&active_hash_key, FLUSH_KEY_TTL_SECS)
+        .await
+        .unwrap();
+
+    // 3. Flush should recover the orphan keys, skip the active key, survive the deleted FK pair,
+    //    and compute bayesian_score = 0.0 without dividing by zero.
+    let updated = handle_flush_likes(&pool, &redis_pool)
+        .await
+        .expect("handle_flush_likes should succeed");
+    assert_eq!(updated, 1);
+
+    let (db_likes, db_bayes): (i32, f64) =
+        sqlx::query_as("SELECT likes_count, bayesian_score FROM works WHERE id = $1")
+            .bind(work_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        db_likes, 4,
+        "Only orphaned delta (4) should be flushed, not active key (100)"
+    );
+    assert!(
+        (db_bayes - 0.0).abs() < 1e-6,
+        "Zero denominator should yield 0.0 bayesian_score, got {}",
+        db_bayes
+    );
+
+    let has_valid_like: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM work_likes WHERE work_id = $1 AND user_id = $2)",
+    )
+    .bind(work_id)
+    .bind(user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        has_valid_like,
+        "Valid (work_id, user_id) pair must still be inserted"
+    );
+
+    let orphan_hash_exists: bool = conn.exists(&orphan_hash_key).await.unwrap();
+    let orphan_set_exists: bool = conn.exists(&orphan_set_key).await.unwrap();
+    let active_hash_exists: bool = conn.exists(&active_hash_key).await.unwrap();
+    assert!(!orphan_hash_exists, "Recovered orphan hash must be deleted");
+    assert!(!orphan_set_exists, "Recovered orphan set must be deleted");
+    assert!(
+        active_hash_exists,
+        "Fresh in-flight flushing key must not be stolen"
+    );
+
+    // Cleanup
+    let _: () = conn.del(&active_hash_key).await.unwrap_or(());
+    let _ = sqlx::query(
+        "UPDATE site_scoring_constants SET confidence_c = 50.0, global_ratio_r = 0.0 WHERE id = 1",
+    )
+    .execute(&pool)
+    .await;
+    let _ = sqlx::query("DELETE FROM works WHERE id = $1")
+        .bind(work_id)
+        .execute(&pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(user_id)
+        .execute(&pool)
+        .await;
+}
+
+#[tokio::test]
+async fn test_likes_and_views_flush_remerge_pending_keys_on_db_error() {
+    let _guard = FLUSH_TEST_MUTEX.lock().await;
+    let config = match AppConfig::load_from_env() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let pool = match get_test_pool(&config).await {
+        Some(p) => p,
+        None => return,
+    };
+    let redis_cfg = RedisConfig::from_url(&config.redis_url);
+    let redis_pool = match redis_cfg.create_pool(Some(Runtime::Tokio1)) {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+    let mut conn = match redis_pool.get().await {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    // Close the pool so all Postgres queries fail deterministically
+    pool.close().await;
+
+    let work_id = Uuid::new_v4();
+    let user_id = Uuid::new_v4();
+    let auth_pair = format!("{}:{}", work_id, user_id);
+
+    // Seed pending likes + auth set + pending views
+    let _: () = deadpool_redis::redis::cmd("HSET")
+        .arg(REDIS_PENDING_LIKES_KEY)
+        .arg(work_id.to_string())
+        .arg(7)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let _: () = deadpool_redis::redis::cmd("SADD")
+        .arg(REDIS_PENDING_AUTH_LIKES_KEY)
+        .arg(&auth_pair)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let _: () = deadpool_redis::redis::cmd("HSET")
+        .arg(REDIS_PENDING_VIEWS_KEY)
+        .arg(work_id.to_string())
+        .arg(11)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+
+    // Both flushes must return Err and re-merge all pending data back into Redis
+    assert!(
+        handle_flush_likes(&pool, &redis_pool).await.is_err(),
+        "handle_flush_likes must propagate DB error"
+    );
+    assert!(
+        handle_flush_views(&pool, &redis_pool).await.is_err(),
+        "handle_flush_views must propagate DB error"
+    );
+
+    let preserved_likes: Option<i32> = conn
+        .hget(REDIS_PENDING_LIKES_KEY, work_id.to_string())
+        .await
+        .unwrap();
+    let preserved_auth: bool = conn
+        .sismember(REDIS_PENDING_AUTH_LIKES_KEY, &auth_pair)
+        .await
+        .unwrap();
+    let preserved_views: Option<i32> = conn
+        .hget(REDIS_PENDING_VIEWS_KEY, work_id.to_string())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        preserved_likes,
+        Some(7),
+        "Pending likes count must be re-merged on DB error"
+    );
+    assert!(
+        preserved_auth,
+        "Pending auth like pair must be re-merged on DB error"
+    );
+    assert_eq!(
+        preserved_views,
+        Some(11),
+        "Pending views count must be re-merged on DB error"
+    );
+
+    // Also verify orphaned views flushing key recovery
+    let orphan_views_key = format!("{}{}", REDIS_FLUSHING_VIEWS_PREFIX, Uuid::new_v4());
+    let _: () = deadpool_redis::redis::cmd("HSET")
+        .arg(&orphan_views_key)
+        .arg(work_id.to_string())
+        .arg(5)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let _: () = conn
+        .expire(&orphan_views_key, ORPHAN_MAX_TTL_SECS - 10)
+        .await
+        .unwrap();
+
+    assert!(handle_flush_views(&pool, &redis_pool).await.is_err());
+    let merged_views: Option<i32> = conn
+        .hget(REDIS_PENDING_VIEWS_KEY, work_id.to_string())
+        .await
+        .unwrap();
+    assert_eq!(
+        merged_views,
+        Some(16),
+        "Orphaned views delta (5) should merge with existing pending views (11) = 16"
+    );
+
+    // Cleanup test Redis entries
+    let _: () = conn
+        .hdel(REDIS_PENDING_LIKES_KEY, work_id.to_string())
+        .await
+        .unwrap_or(());
+    let _: () = conn
+        .srem(REDIS_PENDING_AUTH_LIKES_KEY, &auth_pair)
+        .await
+        .unwrap_or(());
+    let _: () = conn
+        .hdel(REDIS_PENDING_VIEWS_KEY, work_id.to_string())
+        .await
+        .unwrap_or(());
 }
