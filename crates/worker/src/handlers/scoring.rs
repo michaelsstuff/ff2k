@@ -1,5 +1,21 @@
 use sqlx::{PgPool, Row};
 
+pub const DEFAULT_CONFIDENCE_C: f64 = 50.0;
+pub const DEFAULT_GLOBAL_RATIO_R: f64 = 0.0;
+
+/// Fetches the current site Bayesian scoring constants `(confidence_c, global_ratio_r)`.
+/// Propagates database errors instead of silently falling back to defaults;
+/// falls back to `(50.0, 0.0)` only when the singleton row does not exist yet.
+pub async fn fetch_site_scoring_constants(db: &PgPool) -> Result<(f64, f64), sqlx::Error> {
+    let row: Option<(f64, f64)> = sqlx::query_as(
+        "SELECT confidence_c, global_ratio_r FROM site_scoring_constants WHERE id = 1",
+    )
+    .fetch_optional(db)
+    .await?;
+
+    Ok(row.unwrap_or((DEFAULT_CONFIDENCE_C, DEFAULT_GLOBAL_RATIO_R)))
+}
+
 /// Derives dynamic site constants (Global Ratio R and Confidence Constant C)
 /// and re-aligns bayesian_score across all published works in PostgreSQL.
 /// Run periodically (every 12–24h) to avoid MVCC churn while ensuring inactive stories re-align.
@@ -71,9 +87,10 @@ pub async fn handle_calculate_bayesian_scores(
     let rows_affected = sqlx::query(
         r#"
         UPDATE works
-        SET bayesian_score = (
+        SET bayesian_score = COALESCE(
             (likes_count::FLOAT8 + ($1::FLOAT8 * $2::FLOAT8)) /
-            (views_count::FLOAT8 + $1::FLOAT8)
+            NULLIF(GREATEST(views_count::FLOAT8 + $1::FLOAT8, 0.0), 0.0),
+            0.0
         )
         WHERE status = 'published'
         "#,

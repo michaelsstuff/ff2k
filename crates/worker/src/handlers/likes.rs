@@ -1,16 +1,28 @@
-use deadpool_redis::redis::AsyncCommands;
+use super::{
+    flush_recovery::{
+        recover_orphaned_hashes, recover_orphaned_sets, remerge_hash, remerge_set,
+        FLUSH_KEY_TTL_SECS, ORPHAN_MAX_TTL_SECS,
+    },
+    scoring,
+};
+use deadpool_redis::redis::{AsyncCommands, Script};
 use sqlx::PgPool;
 use std::collections::HashMap;
 use uuid::Uuid;
 
 pub const REDIS_PENDING_LIKES_KEY: &str = "ff2k:likes:pending";
 pub const REDIS_PENDING_AUTH_LIKES_KEY: &str = "ff2k:likes:auth_pending";
+pub const REDIS_FLUSHING_LIKES_HASH_PREFIX: &str = "ff2k:likes:flushing_hash:";
+pub const REDIS_FLUSHING_LIKES_SET_PREFIX: &str = "ff2k:likes:flushing_set:";
 
 /// Batch flushes pending story likes accumulated in Redis into PostgreSQL:
-/// 1. Inserts authenticated likes into `work_likes` table via bulk UNNEST with ON CONFLICT DO NOTHING.
-/// 2. Updates `works` table `likes_count` and incrementally recalculates `bayesian_score` in a single UNNEST query.
+/// 1. Recovers any orphaned flushing keys left behind by crashed workers.
+/// 2. Atomically renames pending Redis keys to unique flushing keys via Lua (`EVALSHA`).
+/// 3. Inserts authenticated likes into `work_likes` via bulk `UNNEST` with FK filtering and `ON CONFLICT DO NOTHING`.
+/// 4. Updates `works.likes_count` and recalculates `bayesian_score` with SQL-enforced row lock ordering.
 ///
-/// Guaranteed deadlock-free across concurrent workers via deterministic UUID sorting.
+/// Redis flushing keys are only deleted after Postgres writes succeed; on failure they are
+/// atomically re-merged back into the pending keys for retry on the next tick.
 pub async fn handle_flush_likes(
     db: &PgPool,
     redis_pool: &deadpool_redis::Pool,
@@ -23,50 +35,83 @@ pub async fn handle_flush_likes(
         }
     };
 
-    // 1. Check if either pending key exists before snapshot
-    let has_likes: bool = conn.exists(REDIS_PENDING_LIKES_KEY).await.unwrap_or(false);
-    let has_auth: bool = conn
-        .exists(REDIS_PENDING_AUTH_LIKES_KEY)
-        .await
-        .unwrap_or(false);
-
-    if !has_likes && !has_auth {
-        return Ok(0);
+    // 1. Recover any orphaned flushing keys left behind by crashed workers
+    let hash_pattern = format!("{}*", REDIS_FLUSHING_LIKES_HASH_PREFIX);
+    match recover_orphaned_hashes(
+        &mut conn,
+        &hash_pattern,
+        REDIS_PENDING_LIKES_KEY,
+        ORPHAN_MAX_TTL_SECS,
+    )
+    .await
+    {
+        Ok(recovered) if recovered > 0 => {
+            tracing::warn!(
+                "Recovered {} orphaned likes hash flushing key(s) back to pending",
+                recovered
+            );
+        }
+        Err(e) => {
+            tracing::warn!("Failed scanning orphaned likes hash flushing keys: {:?}", e);
+        }
+        Ok(_) => {}
     }
 
-    // 2. Atomically rename existing keys to unique flushing keys
-    let flush_hash_key = format!("ff2k:likes:flushing_hash:{}", Uuid::new_v4());
-    let flush_set_key = format!("ff2k:likes:flushing_set:{}", Uuid::new_v4());
+    let set_pattern = format!("{}*", REDIS_FLUSHING_LIKES_SET_PREFIX);
+    match recover_orphaned_sets(
+        &mut conn,
+        &set_pattern,
+        REDIS_PENDING_AUTH_LIKES_KEY,
+        ORPHAN_MAX_TTL_SECS,
+    )
+    .await
+    {
+        Ok(recovered) if recovered > 0 => {
+            tracing::warn!(
+                "Recovered {} orphaned likes auth set flushing key(s) back to pending",
+                recovered
+            );
+        }
+        Err(e) => {
+            tracing::warn!("Failed scanning orphaned likes set flushing keys: {:?}", e);
+        }
+        Ok(_) => {}
+    }
 
-    let script = r#"
+    // 2. Atomically rename existing pending keys to unique flushing keys in a single round-trip
+    let flush_hash_key = format!("{}{}", REDIS_FLUSHING_LIKES_HASH_PREFIX, Uuid::new_v4());
+    let flush_set_key = format!("{}{}", REDIS_FLUSHING_LIKES_SET_PREFIX, Uuid::new_v4());
+
+    let rename_script = Script::new(
+        r#"
         local hash_key = KEYS[1]
         local set_key = KEYS[2]
         local flush_hash = ARGV[1]
         local flush_set = ARGV[2]
+        local ttl = tonumber(ARGV[3])
         local res = 0
         if redis.call('EXISTS', hash_key) == 1 then
             redis.call('RENAME', hash_key, flush_hash)
-            redis.call('EXPIRE', flush_hash, 3600)
+            redis.call('EXPIRE', flush_hash, ttl)
             res = res + 1
         end
         if redis.call('EXISTS', set_key) == 1 then
             redis.call('RENAME', set_key, flush_set)
-            redis.call('EXPIRE', flush_set, 3600)
+            redis.call('EXPIRE', flush_set, ttl)
             res = res + 2
         end
         return res
-    "#;
+        "#,
+    );
 
-    let rename_flags: i32 = deadpool_redis::redis::cmd("EVAL")
-        .arg(script)
-        .arg(2)
-        .arg(REDIS_PENDING_LIKES_KEY)
-        .arg(REDIS_PENDING_AUTH_LIKES_KEY)
+    let rename_flags: i32 = rename_script
+        .key(REDIS_PENDING_LIKES_KEY)
+        .key(REDIS_PENDING_AUTH_LIKES_KEY)
         .arg(&flush_hash_key)
         .arg(&flush_set_key)
-        .query_async(&mut conn)
-        .await
-        .unwrap_or(0);
+        .arg(FLUSH_KEY_TTL_SECS)
+        .invoke_async(&mut conn)
+        .await?;
 
     let hash_renamed = (rename_flags & 1) != 0;
     let set_renamed = (rename_flags & 2) != 0;
@@ -77,8 +122,23 @@ pub async fn handle_flush_likes(
 
     // 3. Process authenticated user mappings if set was renamed
     if set_renamed {
-        let auth_strings: Vec<String> = conn.smembers(&flush_set_key).await.unwrap_or_default();
-        let _: () = conn.del(&flush_set_key).await.unwrap_or(());
+        let auth_strings: Vec<String> = match conn.smembers(&flush_set_key).await {
+            Ok(members) => members,
+            Err(e) => {
+                tracing::error!(
+                    "Failed to SMEMBERS from flushing key '{}': {:?}",
+                    flush_set_key,
+                    e
+                );
+                let _ =
+                    remerge_set(&mut conn, &flush_set_key, REDIS_PENDING_AUTH_LIKES_KEY, -1).await;
+                if hash_renamed {
+                    let _ =
+                        remerge_hash(&mut conn, &flush_hash_key, REDIS_PENDING_LIKES_KEY, -1).await;
+                }
+                return Err(e.into());
+            }
+        };
 
         let mut auth_pairs: Vec<(Uuid, Uuid)> = Vec::with_capacity(auth_strings.len());
         for entry in auth_strings {
@@ -103,9 +163,16 @@ pub async fn handle_flush_likes(
 
             if let Err(e) = sqlx::query(
                 r#"
+                WITH pairs AS (
+                    SELECT b.work_id, b.user_id
+                    FROM unnest($1::uuid[], $2::uuid[]) AS b(work_id, user_id)
+                    INNER JOIN works w ON w.id = b.work_id
+                    INNER JOIN users u ON u.id = b.user_id
+                    ORDER BY b.work_id, b.user_id
+                )
                 INSERT INTO work_likes (work_id, user_id)
-                SELECT b.work_id, b.user_id
-                FROM unnest($1::uuid[], $2::uuid[]) AS b(work_id, user_id)
+                SELECT work_id, user_id
+                FROM pairs
                 ON CONFLICT (work_id, user_id) DO NOTHING
                 "#,
             )
@@ -115,10 +182,39 @@ pub async fn handle_flush_likes(
             .await
             {
                 tracing::error!(
-                    "Failed to batch insert work_likes in handle_flush_likes: {:?}",
+                    "Failed to batch insert work_likes in handle_flush_likes; re-merging pending keys: {:?}",
                     e
                 );
+                if let Err(re) =
+                    remerge_set(&mut conn, &flush_set_key, REDIS_PENDING_AUTH_LIKES_KEY, -1).await
+                {
+                    tracing::error!(
+                        "Failed to re-merge flushing set '{}' back to pending: {:?}",
+                        flush_set_key,
+                        re
+                    );
+                }
+                if hash_renamed {
+                    if let Err(re) =
+                        remerge_hash(&mut conn, &flush_hash_key, REDIS_PENDING_LIKES_KEY, -1).await
+                    {
+                        tracing::error!(
+                            "Failed to re-merge flushing hash '{}' back to pending: {:?}",
+                            flush_hash_key,
+                            re
+                        );
+                    }
+                }
+                return Err(e.into());
             }
+        }
+
+        if let Err(e) = conn.del::<_, ()>(&flush_set_key).await {
+            tracing::warn!(
+                "Failed to delete flushed auth likes key '{}': {:?}",
+                flush_set_key,
+                e
+            );
         }
     }
 
@@ -131,22 +227,16 @@ pub async fn handle_flush_likes(
         Ok(m) => m,
         Err(e) => {
             tracing::error!(
-                "Failed to HGETALL from flushing key '{}': {:?}",
+                "Failed to HGETALL from flushing key '{}'; attempting re-merge: {:?}",
                 flush_hash_key,
                 e
             );
-            let _: () = conn.del(&flush_hash_key).await.unwrap_or(());
+            let _ = remerge_hash(&mut conn, &flush_hash_key, REDIS_PENDING_LIKES_KEY, -1).await;
             return Err(e.into());
         }
     };
 
-    let _: () = conn.del(&flush_hash_key).await.unwrap_or(());
-
-    if pending_map.is_empty() {
-        return Ok(0);
-    }
-
-    // Sort entries to eliminate deadlocks
+    // Sort entries for deterministic lock order
     let mut entries: Vec<(Uuid, i32)> = Vec::with_capacity(pending_map.len());
     for (id_str, count) in pending_map {
         if let Ok(work_id) = Uuid::parse_str(&id_str) {
@@ -157,6 +247,7 @@ pub async fn handle_flush_likes(
     }
 
     if entries.is_empty() {
+        let _: () = conn.del(&flush_hash_key).await.unwrap_or(());
         return Ok(0);
     }
 
@@ -169,24 +260,45 @@ pub async fn handle_flush_likes(
         delta_likes.push(count);
     }
 
-    let (confidence_c, global_ratio_r): (f64, f64) = sqlx::query_as(
-        "SELECT confidence_c, global_ratio_r FROM site_scoring_constants WHERE id = 1",
-    )
-    .fetch_optional(db)
-    .await
-    .unwrap_or(None)
-    .unwrap_or((50.0, 0.0));
+    let (confidence_c, global_ratio_r) = match scoring::fetch_site_scoring_constants(db).await {
+        Ok(constants) => constants,
+        Err(e) => {
+            tracing::error!(
+                "Failed to fetch site_scoring_constants in handle_flush_likes; re-merging batch: {:?}",
+                e
+            );
+            if let Err(re) =
+                remerge_hash(&mut conn, &flush_hash_key, REDIS_PENDING_LIKES_KEY, -1).await
+            {
+                tracing::error!(
+                    "Failed to re-merge flushing hash '{}' back to pending: {:?}",
+                    flush_hash_key,
+                    re
+                );
+            }
+            return Err(e.into());
+        }
+    };
 
-    let rows_affected = sqlx::query(
+    let rows_affected = match sqlx::query(
         r#"
+        WITH locked_works AS MATERIALIZED (
+            SELECT id
+            FROM works
+            WHERE id = ANY($1::uuid[])
+            ORDER BY id
+            FOR UPDATE
+        )
         UPDATE works w
         SET likes_count = w.likes_count + b.delta_likes,
-            bayesian_score = (
+            bayesian_score = COALESCE(
                 ((w.likes_count + b.delta_likes)::float8 + ($3::float8 * $4::float8)) /
-                (w.views_count::float8 + $3::float8)
+                NULLIF(GREATEST(w.views_count::float8 + $3::float8, 0.0), 0.0),
+                0.0
             )
         FROM unnest($1::uuid[], $2::int[]) AS b(work_id, delta_likes)
-        WHERE w.id = b.work_id
+        INNER JOIN locked_works lw ON lw.id = b.work_id
+        WHERE w.id = lw.id
         "#,
     )
     .bind(&work_ids)
@@ -194,8 +306,35 @@ pub async fn handle_flush_likes(
     .bind(confidence_c)
     .bind(global_ratio_r)
     .execute(db)
-    .await?
-    .rows_affected();
+    .await
+    {
+        Ok(res) => res.rows_affected(),
+        Err(e) => {
+            tracing::error!(
+                "Failed to batch update works likes in handle_flush_likes; re-merging batch: {:?}",
+                e
+            );
+            if let Err(re) =
+                remerge_hash(&mut conn, &flush_hash_key, REDIS_PENDING_LIKES_KEY, -1).await
+            {
+                tracing::error!(
+                    "Failed to re-merge flushing hash '{}' back to pending: {:?}",
+                    flush_hash_key,
+                    re
+                );
+            }
+            return Err(e.into());
+        }
+    };
+
+    // 5. Delete temporary flushing key only after Postgres commit succeeds
+    if let Err(e) = conn.del::<_, ()>(&flush_hash_key).await {
+        tracing::warn!(
+            "Failed to delete flushed likes key '{}': {:?}",
+            flush_hash_key,
+            e
+        );
+    }
 
     tracing::info!(
         "Batch flushed likes for {} works (total rows updated: {})",
