@@ -50,7 +50,8 @@ test.describe('FF2K Authentication & User Session', () => {
     await page.goto('/login');
     await page.click('a[href="/forgot-password"]');
     await expect(page).toHaveURL(/\/forgot-password/);
-    await page.fill('#email', 'reader1@example.com');
+    const uniqueEmail = `reset-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
+    await page.fill('#email', uniqueEmail);
     await page.click('button[type="submit"]');
     await expect(page.locator('.alert-success')).toBeVisible();
   });
