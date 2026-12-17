@@ -662,7 +662,8 @@ async fn test_likes_flush_recovers_orphans_handles_deleted_fk_and_zero_denominat
     );
     assert!(
         (db_bayes - 0.0).abs() < 1e-6,
-        "Zero denominator should yield 0.0 bayesian_score"
+        "Zero denominator should yield 0.0 bayesian_score, got {}",
+        db_bayes
     );
 
     let has_valid_like: bool = sqlx::query_scalar(

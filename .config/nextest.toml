@@ -1,0 +1,18 @@
+# Serialize integration tests that share global Redis flush keys
+# (ff2k:likes:*, ff2k:views:*) or mutate the singleton site_scoring_constants row /
+# full-table works.bayesian_score across separate nextest processes.
+[test-groups]
+shared-flush-state = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = '''
+  (package(worker) and test(flush))
+  or (package(backend) and (
+      test(test_redis_state_and_ttl_deduplication)
+      or test(test_redis_bulk_write_behind_flusher)
+      or test(test_privacy_preserving_view_tracking_and_batch_flush)
+      or test(test_dynamic_bayesian_scoring_and_dormant_alignment)
+      or test(test_redis_buffered_likes_and_views_unified_lifecycle)
+    ))
+'''
+test-group = "shared-flush-state"
