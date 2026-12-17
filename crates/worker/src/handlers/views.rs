@@ -1,22 +1,44 @@
 use super::{
     flush_recovery::{
-        recover_orphaned_hashes, remerge_hash, FLUSH_KEY_TTL_SECS, ORPHAN_MAX_TTL_SECS,
+        delete_flushing_key_with_retry, recover_orphaned_hashes, remerge_hash,
+        FLUSH_DB_STATEMENT_TIMEOUT_MS, FLUSH_KEY_TTL_SECS, FLUSH_LEASE_CUTOFF_SECS,
+        ORPHAN_MAX_TTL_SECS,
     },
     scoring,
 };
 use deadpool_redis::redis::{AsyncCommands, Script};
 use sqlx::PgPool;
 use std::collections::HashMap;
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 pub const REDIS_PENDING_VIEWS_KEY: &str = "ff2k:views:pending";
 pub const REDIS_FLUSHING_VIEWS_PREFIX: &str = "ff2k:views:flushing:";
 
+static RENAME_VIEWS_SCRIPT: LazyLock<Script> = LazyLock::new(|| {
+    Script::new(
+        r#"
+        local pending = KEYS[1]
+        local flushing = ARGV[1]
+        local ttl = tonumber(ARGV[2])
+        if redis.call('EXISTS', pending) == 1 then
+            redis.call('RENAME', pending, flushing)
+            redis.call('EXPIRE', flushing, ttl)
+            return 1
+        end
+        return 0
+        "#,
+    )
+});
+
 /// Batch flushes pending story views accumulated in Redis into PostgreSQL
 /// and incrementally recalculates `bayesian_score` for the modified works in a single UNNEST query.
 ///
-/// Recovers orphaned flushing keys from crashed workers, deletes flushing keys only after
-/// Postgres commits, and re-merges batches back into pending on DB errors.
+/// Delivery semantics: intentionally **at-least-once**. Recovers orphaned flushing keys from crashed
+/// workers, bounds Postgres writes via a pre-write lease cutoff plus transaction-local
+/// `statement_timeout` strictly below the 120s orphan grace period, deletes flushing keys (with
+/// retries) only after Postgres commits, and re-merges batches back into pending on DB errors.
 pub async fn handle_flush_views(
     db: &PgPool,
     redis_pool: &deadpool_redis::Pool,
@@ -53,21 +75,10 @@ pub async fn handle_flush_views(
 
     // 2. Atomically move pending views to a unique flushing key with 1h TTL in a single Lua script
     let flushing_key = format!("{}{}", REDIS_FLUSHING_VIEWS_PREFIX, Uuid::new_v4());
-    let rename_script = Script::new(
-        r#"
-        local pending = KEYS[1]
-        local flushing = ARGV[1]
-        local ttl = tonumber(ARGV[2])
-        if redis.call('EXISTS', pending) == 1 then
-            redis.call('RENAME', pending, flushing)
-            redis.call('EXPIRE', flushing, ttl)
-            return 1
-        end
-        return 0
-        "#,
-    );
+    let flush_started = Instant::now();
+    let statement_timeout = format!("{}ms", FLUSH_DB_STATEMENT_TIMEOUT_MS);
 
-    let renamed: i32 = rename_script
+    let renamed: i32 = RENAME_VIEWS_SCRIPT
         .key(REDIS_PENDING_VIEWS_KEY)
         .arg(&flushing_key)
         .arg(FLUSH_KEY_TTL_SECS)
@@ -136,36 +147,65 @@ pub async fn handle_flush_views(
         }
     };
 
+    if flush_started.elapsed() >= Duration::from_secs(FLUSH_LEASE_CUTOFF_SECS) {
+        tracing::warn!(
+            elapsed_secs = flush_started.elapsed().as_secs(),
+            "Views flush lease cutoff exceeded before works update; re-merging batch"
+        );
+        if let Err(re) = remerge_hash(&mut conn, &flushing_key, REDIS_PENDING_VIEWS_KEY, -1).await {
+            tracing::error!(
+                "Failed to re-merge flushing views key '{}' back to pending: {:?}",
+                flushing_key,
+                re
+            );
+        }
+        return Err(anyhow::anyhow!(
+            "views flush lease window exceeded before works update"
+        ));
+    }
+
     // 5. Batch update works views_count and bayesian_score with SQL-enforced lock ordering
-    let rows_affected = match sqlx::query(
-        r#"
-        WITH locked_works AS MATERIALIZED (
-            SELECT id
-            FROM works
-            WHERE id = ANY($1::uuid[])
-            ORDER BY id
-            FOR UPDATE
-        )
-        UPDATE works w
-        SET views_count = w.views_count + b.delta_views,
-            bayesian_score = COALESCE(
-                (w.likes_count::float8 + ($3::float8 * $4::float8)) /
-                NULLIF(GREATEST((w.views_count + b.delta_views)::float8 + $3::float8, 0.0), 0.0),
-                0.0
+    let update_res: Result<u64, sqlx::Error> = async {
+        let mut tx = db.begin().await?;
+        sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+            .bind(&statement_timeout)
+            .execute(&mut *tx)
+            .await?;
+        let rows = sqlx::query(
+            r#"
+            WITH locked_works AS MATERIALIZED (
+                SELECT id
+                FROM works
+                WHERE id = ANY($1::uuid[])
+                ORDER BY id
+                FOR UPDATE
             )
-        FROM unnest($1::uuid[], $2::int[]) AS b(work_id, delta_views)
-        INNER JOIN locked_works lw ON lw.id = b.work_id
-        WHERE w.id = lw.id
-        "#,
-    )
-    .bind(&work_ids)
-    .bind(&delta_views)
-    .bind(confidence_c)
-    .bind(global_ratio_r)
-    .execute(db)
-    .await
-    {
-        Ok(res) => res.rows_affected(),
+            UPDATE works w
+            SET views_count = w.views_count + b.delta_views,
+                bayesian_score = COALESCE(
+                    (w.likes_count::float8 + ($3::float8 * $4::float8)) /
+                    NULLIF(GREATEST((w.views_count + b.delta_views)::float8 + $3::float8, 0.0), 0.0),
+                    0.0
+                )
+            FROM unnest($1::uuid[], $2::int[]) AS b(work_id, delta_views)
+            INNER JOIN locked_works lw ON lw.id = b.work_id
+            WHERE w.id = lw.id
+            "#,
+        )
+        .bind(&work_ids)
+        .bind(&delta_views)
+        .bind(confidence_c)
+        .bind(global_ratio_r)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok(rows)
+    }
+    .await;
+
+    let rows_affected = match update_res {
+        Ok(rows) => rows,
         Err(e) => {
             tracing::error!(
                 "Failed to batch update works views in handle_flush_views; re-merging batch: {:?}",
@@ -185,13 +225,7 @@ pub async fn handle_flush_views(
     };
 
     // 6. Delete temporary flushing key only after Postgres commit succeeds
-    if let Err(e) = conn.del::<_, ()>(&flushing_key).await {
-        tracing::warn!(
-            "Failed to delete flushed views key '{}': {:?}",
-            flushing_key,
-            e
-        );
-    }
+    delete_flushing_key_with_retry(&mut conn, redis_pool, &flushing_key, "views_hash").await;
 
     tracing::info!(
         "Batch flushed views for {} works (total rows updated: {})",
