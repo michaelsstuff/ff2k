@@ -489,7 +489,7 @@
                 </div>
             </div>
 
-            <div style="display: flex; justify-content: flex-end; gap: 1rem;">
+            <div style="display: flex; justify-content: flex-end; gap: 1rem; margin-bottom: 2rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--border-color);">
                 <button type="submit" class="btn" style="padding: 0.65rem 1.5rem; font-size: 1rem;">💾 Save Profile Settings</button>
             </div>
         </form>
@@ -517,7 +517,7 @@
                     <div>
                         {% if identity.connected %}
                         <form action="/profile/identities/{{ identity.provider }}/unlink" method="POST" style="margin: 0;">
-                            <button type="submit" class="btn" {% if !can_unlink_identity %}disabled title="Set a password or connect another provider before disconnecting your only sign-in method"{% endif %} style="background: transparent; border: 1px solid var(--border-color); color: var(--danger-text); padding: 0.35rem 0.8rem; font-size: 0.85rem; cursor: pointer;">
+                            <button type="submit" class="btn-danger-outline" {% if !can_unlink_identity %}disabled title="Set a password or connect another provider before disconnecting your only sign-in method"{% endif %}>
                                 Disconnect
                             </button>
                         </form>

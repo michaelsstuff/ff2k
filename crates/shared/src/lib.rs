@@ -1,3 +1,5 @@
+use workspace_hack as _;
+
 pub mod config;
 pub mod content;
 pub mod crypto;

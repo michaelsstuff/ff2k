@@ -1961,7 +1961,6 @@ checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
 dependencies = [
  "typenum",
  "version_check",
- "zeroize",
 ]
 
 [[package]]
@@ -2077,8 +2076,6 @@ version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 dependencies = [
- "allocator-api2",
- "equivalent",
  "foldhash 0.2.0",
 ]
 
@@ -6642,15 +6639,15 @@ dependencies = [
 name = "workspace-hack"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.22.1",
  "bitflags",
  "bumpalo",
- "cc",
  "chrono",
  "crc32fast",
  "crossbeam-utils",
+ "crypto-common 0.1.7",
  "digest 0.10.7",
- "digest 0.11.3",
  "either",
  "fastrand",
  "flate2",
@@ -6658,7 +6655,6 @@ dependencies = [
  "futures-channel",
  "futures-sink",
  "futures-util",
- "generic-array",
  "hashbrown 0.17.2",
  "hyper-util",
  "icu_collections",
@@ -6672,7 +6668,6 @@ dependencies = [
  "log",
  "mime_guess",
  "num-traits",
- "phf 0.13.1",
  "phf_shared 0.13.1",
  "potential_utf",
  "rand",
@@ -6680,7 +6675,6 @@ dependencies = [
  "regex",
  "regex-automata",
  "regex-syntax",
- "ring",
  "serde_core",
  "sha2 0.10.9",
  "simd-adler32",
@@ -6691,7 +6685,7 @@ dependencies = [
  "sqlx-postgres",
  "stable_deref_trait",
  "subtle",
- "syn 3.0.10",
+ "syn 2.0.119",
  "sync_wrapper",
  "time",
  "tinystr",
@@ -6710,6 +6704,7 @@ dependencies = [
  "zeroize",
  "zerotrie",
  "zerovec",
+ "zlib-rs",
 ]
 
 [[package]]
