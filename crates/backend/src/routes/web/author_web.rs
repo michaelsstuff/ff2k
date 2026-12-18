@@ -446,7 +446,6 @@ pub async fn edit_work_submit(
         status: form.status.as_deref().map(|s| match s {
             "published" => WorkStatus::Published,
             "archived" => WorkStatus::Archived,
-            "held_for_review" => WorkStatus::HeldForReview,
             _ => WorkStatus::Draft,
         }),
         language: form.language.clone(),
@@ -520,7 +519,7 @@ pub async fn delete_work_submit(
     };
 
     if let Err(e) = work_service::delete_work(&state, user, work_id).await {
-        return render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+        return render_html_error(e.status_code(), e.user_message());
     }
 
     Redirect::to("/author/dashboard").into_response()
@@ -634,9 +633,19 @@ pub async fn new_chapter_submit(
     match work_service::create_chapter(&state, user, work_id, req).await {
         Ok(_) => Redirect::to(&format!("/author/works/{}/chapters", work_id)).into_response(),
         Err(e) => {
+            if matches!(
+                e,
+                shared::AppError::Forbidden(_)
+                    | shared::AppError::NotFound(_)
+                    | shared::AppError::Unauthorized(_)
+            ) {
+                return render_html_error(e.status_code(), e.user_message());
+            }
             let work = match work_service::fetch_work_by_id(&state, work_id).await {
                 Ok(w) => w,
-                Err(fetch_err) => return fetch_err.into_response(),
+                Err(fetch_err) => {
+                    return render_html_error(fetch_err.status_code(), fetch_err.user_message());
+                }
             };
             let current_user_role = user.role.as_str().to_string();
             let template = ChapterEditorTemplate {
@@ -680,9 +689,9 @@ pub async fn edit_chapter_page(
         return render_html_error(StatusCode::FORBIDDEN, e.to_string());
     }
 
-    let chapter = match work_service::get_chapter_details(&state, work_id, seq).await {
+    let chapter = match work_service::get_author_chapter_details(&state, work_id, seq).await {
         Ok(c) => c,
-        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => return render_html_error(e.status_code(), e.user_message()),
     };
 
     let is_published = chapter.published_at.is_some();
@@ -733,9 +742,19 @@ pub async fn edit_chapter_submit(
     match work_service::update_chapter(&state, user, work_id, seq, req).await {
         Ok(_) => Redirect::to(&format!("/author/works/{}/chapters", work_id)).into_response(),
         Err(e) => {
+            if matches!(
+                e,
+                shared::AppError::Forbidden(_)
+                    | shared::AppError::NotFound(_)
+                    | shared::AppError::Unauthorized(_)
+            ) {
+                return render_html_error(e.status_code(), e.user_message());
+            }
             let work = match work_service::fetch_work_by_id(&state, work_id).await {
                 Ok(w) => w,
-                Err(fetch_err) => return fetch_err.into_response(),
+                Err(fetch_err) => {
+                    return render_html_error(fetch_err.status_code(), fetch_err.user_message());
+                }
             };
             let current_user_role = user.role.as_str().to_string();
             let template = ChapterEditorTemplate {
@@ -770,7 +789,7 @@ pub async fn delete_chapter_submit(
     };
 
     if let Err(e) = work_service::delete_chapter(&state, user, work_id, seq).await {
-        return render_html_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+        return render_html_error(e.status_code(), e.user_message());
     }
 
     Redirect::to(&format!("/author/works/{}/chapters", work_id)).into_response()

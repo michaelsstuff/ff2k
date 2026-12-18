@@ -101,6 +101,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .execute(&pool)
             .await?;
         sqlx::query("DELETE FROM works").execute(&pool).await?;
+        sqlx::query("DELETE FROM moderation_audit_logs")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM user_reports")
+            .execute(&pool)
+            .await?;
+        sqlx::query("DELETE FROM author_moderation_notices")
+            .execute(&pool)
+            .await?;
         sqlx::query(
             "DELETE FROM user_identities WHERE user_id != \x2700000000-0000-0000-0000-000000000000\x27",
         )
@@ -111,7 +120,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .await?;
     }
 
-    let default_pwd_hash = shared::crypto::hash_password("Password123!").unwrap();
+    let default_pwd_hash = shared::crypto::hash_password("Password123!")
+        .map_err(|e| anyhow::anyhow!("Failed to hash seed password: {}", e))?;
 
     // 2. Insert Users
     println!("👥 Seeding Users & Authors (All passwords: Password123!)...");
@@ -1155,7 +1165,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 7. Calculate Dynamic Bayesian Constants & Align All Seeded Works
     println!("📊 Calculating initial Bayesian constants from seeded works...");
-    let (confidence_c, global_ratio): (f64, f64) = sqlx::query_as(
+    let (global_ratio, confidence_c): (f64, f64) = sqlx::query_as(
         r#"
         SELECT 
             COALESCE(SUM(likes_count)::FLOAT8 / NULLIF(SUM(views_count)::FLOAT8, 0), 0.0) AS global_ratio,

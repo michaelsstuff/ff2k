@@ -106,7 +106,7 @@ pub async fn resolve_or_create_scoped_tags(
 
         let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
 
-        sqlx::query(
+        let tag_id: Uuid = sqlx::query_scalar(
             r#"
             INSERT INTO scoped_tags (id, fandom_id, tag_type, canonical_name, slug, is_canonical)
             VALUES ($1, $2, $3::scoped_tag_type, $4, $5, TRUE)
@@ -123,19 +123,20 @@ pub async fn resolve_or_create_scoped_tags(
         .await
         .map_err(AppError::DatabaseError)?;
 
-        // Seed alias table with normalized form scoped to this tag
-        let _ = sqlx::query(
+        // Seed alias table with normalized form scoped to the canonical tag id returned by Postgres
+        sqlx::query(
             r#"
             INSERT INTO tag_aliases (scoped_tag_id, alias_name, normalized_alias)
             VALUES ($1, $2, $3)
             ON CONFLICT (scoped_tag_id, normalized_alias) DO NOTHING
             "#,
         )
-        .bind(new_tag_id)
+        .bind(tag_id)
         .bind(trimmed)
         .bind(&normalized)
         .execute(&mut *tx)
-        .await;
+        .await
+        .map_err(AppError::DatabaseError)?;
 
         tx.commit().await.map_err(AppError::DatabaseError)?;
 
@@ -158,24 +159,32 @@ pub async fn resolve_or_create_scoped_tags(
                 .await
                 {
                     for (pos, char_id) in char_ids.into_iter().enumerate() {
-                        let _ = sqlx::query(
+                        if let Err(e) = sqlx::query(
                             r#"
                             INSERT INTO relationship_characters (relationship_id, character_id, position)
                             VALUES ($1, $2, $3)
                             ON CONFLICT (relationship_id, character_id) DO UPDATE SET position = EXCLUDED.position
                             "#
                         )
-                        .bind(new_tag_id)
+                        .bind(tag_id)
                         .bind(char_id)
                         .bind(pos as i32)
                         .execute(state.db())
-                        .await;
+                        .await
+                        {
+                            tracing::warn!(
+                                relationship_id = %tag_id,
+                                character_id = %char_id,
+                                "Failed to link relationship_characters: {:?}",
+                                e
+                            );
+                        }
                     }
                 }
             }
         }
 
-        resolved_ids.push(new_tag_id);
+        resolved_ids.push(tag_id);
     }
 
     Ok(resolved_ids)

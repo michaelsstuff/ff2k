@@ -12,6 +12,8 @@ use shared::{
     AppError, AppResult, BackgroundJob,
 };
 use sqlx::Row;
+use std::sync::{Arc, OnceLock};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 use validator::Validate;
 
@@ -21,6 +23,63 @@ const VERIFICATION_TOKEN_TTL_HOURS: i64 = 24;
 const PASSWORD_RESET_TOKEN_TTL_HOURS: i64 = 1;
 const EMAIL_ACTION_COOLDOWN_SECONDS: u64 = 60;
 const SUBNET_EMAIL_ACTION_HOURLY_LIMIT: i64 = 10;
+
+/// Bounds concurrent Argon2id operations (~19 MiB RAM each) to prevent OOM
+/// and keep CPU-heavy password hashing off Tokio's async worker threads.
+fn argon2_semaphore() -> &'static Arc<Semaphore> {
+    static SEM: OnceLock<Arc<Semaphore>> = OnceLock::new();
+    SEM.get_or_init(|| {
+        let permits = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .clamp(2, 16);
+        Arc::new(Semaphore::new(permits))
+    })
+}
+
+pub async fn hash_password_async(password: String) -> AppResult<String> {
+    let _permit = argon2_semaphore()
+        .acquire()
+        .await
+        .map_err(|e| AppError::InternalServerError(format!("Argon2 semaphore closed: {}", e)))?;
+
+    tokio::task::spawn_blocking(move || hash_password(&password))
+        .await
+        .map_err(|e| AppError::InternalServerError(format!("Argon2 task panicked: {}", e)))?
+        .map_err(|e| AppError::InternalServerError(e.to_string()))
+}
+
+pub async fn verify_password_async(password: String, password_hash: String) -> AppResult<bool> {
+    let _permit = argon2_semaphore()
+        .acquire()
+        .await
+        .map_err(|e| AppError::InternalServerError(format!("Argon2 semaphore closed: {}", e)))?;
+
+    tokio::task::spawn_blocking(move || verify_password(&password, &password_hash))
+        .await
+        .map_err(|e| AppError::InternalServerError(format!("Argon2 task panicked: {}", e)))
+}
+
+/// Validates and normalizes an ISO 3166-1 alpha-2 country code (e.g. `"US"`, `"DE"`, `"ZZ"`).
+/// Maps legacy `"OTHER"` selection to `"ZZ"` (ISO 3166-1 user-assigned unknown territory)
+/// and rejects invalid values with `422 ValidationError` instead of hitting a PostgreSQL VARCHAR(2) 500.
+pub fn normalize_country_code(raw: Option<String>, fallback: Option<String>) -> AppResult<String> {
+    let candidate = raw
+        .or(fallback)
+        .map(|s| s.trim().to_ascii_uppercase())
+        .filter(|s| !s.is_empty());
+
+    match candidate.as_deref() {
+        None => Ok("US".to_string()),
+        Some("OTHER") => Ok("ZZ".to_string()),
+        Some(code) if code.len() == 2 && code.bytes().all(|b| b.is_ascii_alphabetic()) => {
+            Ok(code.to_string())
+        }
+        Some(_) => Err(AppError::ValidationError(
+            "Country code must be a valid 2-letter ISO 3166-1 alpha-2 code.".to_string(),
+        )),
+    }
+}
 
 #[derive(Debug)]
 pub enum RegisterOutcome {
@@ -300,9 +359,8 @@ pub async fn register_user(
     // 4. HaveIBeenPwned password breach check
     crate::services::hibp_service::check_password_pwned(state, &req.password).await?;
 
-    // 5. Hash password with Argon2id
-    let password_hash =
-        hash_password(&req.password).map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    // 5. Hash password with Argon2id on blocking pool
+    let password_hash = hash_password_async(req.password.clone()).await?;
 
     let require_verification = state.config().require_email_verification;
     let verified_at = if require_verification {
@@ -311,13 +369,11 @@ pub async fn register_user(
         Some(Utc::now())
     };
 
+    let country = normalize_country_code(req.country_code, default_country)?;
+
     // 6. Begin transaction
     let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;
     let user_id = Uuid::new_v4();
-    let country = req
-        .country_code
-        .or(default_country)
-        .unwrap_or_else(|| "US".to_string());
 
     sqlx::query(
         r#"
@@ -442,7 +498,7 @@ pub async fn login_user(state: &AppState, req: LoginRequest) -> AppResult<AuthRe
     // Verify password BEFORE revealing email verification state to prevent account enumeration
     let password_hash: Option<String> = row.try_get("password_hash").ok();
     let is_valid = match password_hash {
-        Some(hash) => verify_password(&req.password, &hash),
+        Some(hash) => verify_password_async(req.password.clone(), hash).await?,
         None => false,
     };
 
@@ -848,8 +904,7 @@ pub async fn reset_password_with_token(
     validate_password_rules(new_password)?;
     crate::services::hibp_service::check_password_pwned(state, new_password).await?;
 
-    let password_hash =
-        hash_password(new_password).map_err(|e| AppError::InternalServerError(e.to_string()))?;
+    let password_hash = hash_password_async(new_password.to_string()).await?;
     let token_hash = hash_action_token(raw_token);
 
     let mut tx = state.db().begin().await.map_err(AppError::DatabaseError)?;

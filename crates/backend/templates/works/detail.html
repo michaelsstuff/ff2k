@@ -283,7 +283,7 @@
                     <button class="btn" style="background-color: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-color); cursor: default;" title="Finish reading to like this work">
                         🤍 Like (<span id="likes-count">{{ work.likes_count }}</span>)
                     </button>
-                    <div hx-get="/works/{{ work.slug }}/like-button"
+                    <div hx-get="/works/{{ work.slug }}/like-button?token={{ engagement_token }}"
                          hx-trigger="trigger-htmx from:body"
                          hx-target="#like-container"
                          hx-swap="outerHTML"></div>

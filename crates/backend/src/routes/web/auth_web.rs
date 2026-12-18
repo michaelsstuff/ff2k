@@ -1,6 +1,6 @@
 use crate::{
     extractors::{EdgeGeo, SessionAuth},
-    routes::web::seo::resolve_base_url,
+    routes::web::seo::canonical_base_url,
     services::{
         auth_service::{self, RegisterOutcome, VerifyEmailOutcome},
         oauth_service::{self, OAuthCallbackOutcome, OAuthMode},
@@ -383,14 +383,14 @@ pub async fn register_submit(
     State(state): State<AppState>,
     geo: EdgeGeo,
     session_auth: SessionAuth,
-    headers: HeaderMap,
+    _headers: HeaderMap,
     Query(query): Query<AuthQuery>,
     Form(req): Form<RegisterRequest>,
 ) -> Response {
     let country = geo.country_code.clone();
     let next_val = req.next.clone().or(query.next.clone());
     let redirect_url = resolve_redirect_url(next_val.as_deref());
-    let base_url = resolve_base_url(&headers, &state.config().base_url);
+    let base_url = canonical_base_url(&state.config().base_url);
 
     let prefill_username = req.username.clone();
     let prefill_email = req.email.clone();
@@ -541,7 +541,7 @@ pub async fn resend_verification_submit(
     headers: HeaderMap,
     Form(form): Form<ResendVerificationRequest>,
 ) -> Response {
-    let base_url = resolve_base_url(&headers, &state.config().base_url);
+    let base_url = canonical_base_url(&state.config().base_url);
     let subnet = extract_client_subnet(&headers);
     let encoded_email = urlencoding::encode(form.email.trim());
 
@@ -583,7 +583,7 @@ pub async fn forgot_password_submit(
     headers: HeaderMap,
     Form(form): Form<ForgotPasswordRequest>,
 ) -> Response {
-    let base_url = resolve_base_url(&headers, &state.config().base_url);
+    let base_url = canonical_base_url(&state.config().base_url);
     let subnet = extract_client_subnet(&headers);
 
     match auth_service::request_password_reset(
@@ -691,7 +691,7 @@ async fn start_oauth_redirect(
     state: &AppState,
     provider: AuthProvider,
     session_auth: SessionAuth,
-    headers: HeaderMap,
+    _headers: HeaderMap,
     query: OAuthStartQuery,
 ) -> Response {
     let mode = if query.mode.as_deref() == Some("link") {
@@ -703,7 +703,7 @@ async fn start_oauth_redirect(
         OAuthMode::Login
     };
 
-    let base_url = resolve_base_url(&headers, &state.config().base_url);
+    let base_url = canonical_base_url(&state.config().base_url);
     let safe_next = query
         .next
         .as_deref()
@@ -806,7 +806,7 @@ pub async fn oauth_google_callback(
     headers: HeaderMap,
     Query(query): Query<GoogleCallbackQuery>,
 ) -> Response {
-    let base_url = resolve_base_url(&headers, &state.config().base_url);
+    let base_url = canonical_base_url(&state.config().base_url);
     let is_https = base_url.starts_with("https://") || state.config().is_https();
 
     if let Some(err) = query.error {
@@ -841,7 +841,7 @@ pub async fn oauth_apple_callback(
     headers: HeaderMap,
     Form(form): Form<AppleCallbackForm>,
 ) -> Response {
-    let base_url = resolve_base_url(&headers, &state.config().base_url);
+    let base_url = canonical_base_url(&state.config().base_url);
     let is_https = base_url.starts_with("https://") || state.config().is_https();
 
     if let Some(err) = form.error {
@@ -923,7 +923,7 @@ pub async fn oauth_complete_submit(
     let prefill_username = req.username.clone();
     let prefill_dob = req.date_of_birth.to_string();
     let selected_country = req.country_code.clone().unwrap_or(geo.country_code);
-    let base_url = resolve_base_url(&headers, &state.config().base_url);
+    let base_url = canonical_base_url(&state.config().base_url);
     let is_https = base_url.starts_with("https://") || state.config().is_https();
 
     match oauth_service::complete_oauth_registration(

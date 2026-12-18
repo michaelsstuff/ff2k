@@ -4,7 +4,8 @@ use shared::{
     content::{calculate_word_count, sanitize_html},
     models::{
         Chapter, ChapterDetailsResponse, ContentRating, CreateChapterRequest, CreateWorkRequest,
-        FandomTag, ScopedTagType, UpdateChapterRequest, UpdateWorkRequest, User, Work, WorkTag,
+        FandomTag, ScopedTagType, UpdateChapterRequest, UpdateWorkRequest, User, UserRole, Work,
+        WorkStatus, WorkTag,
     },
     AppError, AppResult, BackgroundJob,
 };
@@ -66,6 +67,12 @@ pub struct WorkFullMetadata {
 }
 
 pub async fn create_work(state: &AppState, user: &User, req: CreateWorkRequest) -> AppResult<Work> {
+    if user.role == UserRole::Reader {
+        return Err(AppError::Forbidden(
+            "An Author account is required to create works.".to_string(),
+        ));
+    }
+
     req.validate()
         .map_err(|e| AppError::ValidationError(e.to_string()))?;
 
@@ -246,6 +253,67 @@ pub async fn check_work_authorization(
     Ok(())
 }
 
+/// Returns true if the caller is a staff moderator or administrator.
+fn is_staff_moderator(user: &User) -> bool {
+    matches!(user.role, UserRole::Moderator | UserRole::Admin)
+}
+
+/// Ensures a work is publicly visible (`status == Published`), or returns `NotFound` unless the
+/// viewer is a moderator/admin or an accepted author of the work.
+pub async fn ensure_work_publicly_readable(
+    state: &AppState,
+    work: &Work,
+    viewer: Option<&User>,
+) -> AppResult<()> {
+    if work.status == WorkStatus::Published {
+        return Ok(());
+    }
+
+    if let Some(user) = viewer {
+        if is_staff_moderator(user) {
+            return Ok(());
+        }
+        if check_work_authorization(state, work.id, user.id, false)
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+
+    Err(AppError::NotFound("Work not found".to_string()))
+}
+
+/// Ensures the user is authorized to mutate a work and that the work is neither locked
+/// nor held for moderation review (unless the caller is a moderator or admin).
+async fn ensure_work_mutable_by(
+    state: &AppState,
+    user: &User,
+    work_id: Uuid,
+    require_owner: bool,
+) -> AppResult<WorkStatus> {
+    if !is_staff_moderator(user) {
+        check_work_authorization(state, work_id, user.id, require_owner).await?;
+    }
+
+    let (status, is_locked): (WorkStatus, bool) =
+        sqlx::query_as("SELECT status, is_locked FROM works WHERE id = $1")
+            .bind(work_id)
+            .fetch_optional(state.db())
+            .await
+            .map_err(AppError::DatabaseError)?
+            .ok_or_else(|| AppError::NotFound(format!("Work {} not found", work_id)))?;
+
+    if !is_staff_moderator(user) && (is_locked || status == WorkStatus::HeldForReview) {
+        return Err(AppError::Forbidden(
+            "This work is locked or currently held for moderation review and cannot be modified."
+                .to_string(),
+        ));
+    }
+
+    Ok(status)
+}
+
 pub async fn update_work(
     state: &AppState,
     user: &User,
@@ -255,7 +323,16 @@ pub async fn update_work(
     req.validate()
         .map_err(|e| AppError::ValidationError(e.to_string()))?;
 
-    check_work_authorization(state, work_id, user.id, false).await?;
+    let current_status = ensure_work_mutable_by(state, user, work_id, false).await?;
+
+    if !is_staff_moderator(user)
+        && (req.status == Some(WorkStatus::HeldForReview)
+            || current_status == WorkStatus::HeldForReview)
+    {
+        return Err(AppError::Forbidden(
+            "Only moderators may change moderation hold status.".to_string(),
+        ));
+    }
 
     if req.fandom_ids.is_empty() {
         return Err(AppError::ValidationError(
@@ -404,7 +481,7 @@ pub async fn update_work(
 }
 
 pub async fn delete_work(state: &AppState, user: &User, work_id: Uuid) -> AppResult<()> {
-    check_work_authorization(state, work_id, user.id, true).await?;
+    ensure_work_mutable_by(state, user, work_id, true).await?;
 
     // Foreign keys cascade in DB for chapters, work_authors, work_fandoms, etc.
     sqlx::query("DELETE FROM works WHERE id = $1")
@@ -427,26 +504,8 @@ pub async fn create_chapter(
     req.validate()
         .map_err(|e| AppError::ValidationError(e.to_string()))?;
 
-    // 1. Check ownership / collaboration permission
-    let is_authorized: bool = sqlx::query_scalar(
-        r#"
-        SELECT EXISTS(
-            SELECT 1 FROM work_authors
-            WHERE work_id = $1 AND user_id = $2 AND status = 'accepted'
-        )
-        "#,
-    )
-    .bind(work_id)
-    .bind(user.id)
-    .fetch_one(state.db())
-    .await
-    .map_err(AppError::DatabaseError)?;
-
-    if !is_authorized {
-        return Err(AppError::Forbidden(
-            "You do not have permission to add chapters to this work".to_string(),
-        ));
-    }
+    // 1. Check ownership / collaboration permission and lock/moderation state
+    ensure_work_mutable_by(state, user, work_id, false).await?;
 
     // 2. Sanitize HTML content & compute word count
     let clean_html = sanitize_html(&req.content);
@@ -566,7 +625,8 @@ pub async fn create_chapter(
     })
 }
 
-pub async fn get_chapter_details(
+/// Fetches a published, non-quarantined chapter for public reading.
+pub async fn get_published_chapter_details(
     state: &AppState,
     work_id: Uuid,
     sequence_number: i32,
@@ -576,7 +636,10 @@ pub async fn get_chapter_details(
         SELECT id, work_id, sequence_number, title, s3_blob_path, word_count,
                authors_note_before, authors_note_after, published_at, created_at, updated_at
         FROM chapters
-        WHERE work_id = $1 AND sequence_number = $2 AND is_quarantined = FALSE
+        WHERE work_id = $1
+          AND sequence_number = $2
+          AND published_at IS NOT NULL
+          AND is_quarantined = FALSE
         "#,
     )
     .bind(work_id)
@@ -613,6 +676,61 @@ pub async fn get_chapter_details(
     })
 }
 
+/// Fetches any chapter (including drafts or quarantined chapters) for authorized Author Studio editing.
+pub async fn get_author_chapter_details(
+    state: &AppState,
+    work_id: Uuid,
+    sequence_number: i32,
+) -> AppResult<ChapterDetailsResponse> {
+    let chapter = sqlx::query_as::<_, Chapter>(
+        r#"
+        SELECT id, work_id, sequence_number, title, s3_blob_path, word_count,
+               authors_note_before, authors_note_after, published_at, created_at, updated_at
+        FROM chapters
+        WHERE work_id = $1 AND sequence_number = $2
+        "#,
+    )
+    .bind(work_id)
+    .bind(sequence_number)
+    .fetch_optional(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?
+    .ok_or_else(|| {
+        AppError::NotFound(format!(
+            "Chapter {} not found for work {}",
+            sequence_number, work_id
+        ))
+    })?;
+
+    let content_html = state
+        .storage()
+        .fetch_chapter_html(&chapter.s3_blob_path)
+        .await?;
+
+    Ok(ChapterDetailsResponse {
+        id: chapter.id,
+        work_id: chapter.work_id,
+        sequence_number: chapter.sequence_number,
+        title: chapter.title,
+        content_html,
+        word_count: chapter.word_count,
+        authors_note_before: chapter.authors_note_before,
+        authors_note_after: chapter.authors_note_after,
+        published_at: chapter.published_at,
+        created_at: chapter.created_at,
+        updated_at: chapter.updated_at,
+        engagement_token: None,
+    })
+}
+
+pub async fn get_chapter_details(
+    state: &AppState,
+    work_id: Uuid,
+    sequence_number: i32,
+) -> AppResult<ChapterDetailsResponse> {
+    get_published_chapter_details(state, work_id, sequence_number).await
+}
+
 pub async fn update_chapter(
     state: &AppState,
     user: &User,
@@ -623,7 +741,7 @@ pub async fn update_chapter(
     req.validate()
         .map_err(|e| AppError::ValidationError(e.to_string()))?;
 
-    check_work_authorization(state, work_id, user.id, false).await?;
+    ensure_work_mutable_by(state, user, work_id, false).await?;
 
     let existing = sqlx::query_as::<_, Chapter>(
         r#"
@@ -759,7 +877,7 @@ pub async fn delete_chapter(
     work_id: Uuid,
     sequence_number: i32,
 ) -> AppResult<()> {
-    check_work_authorization(state, work_id, user.id, false).await?;
+    ensure_work_mutable_by(state, user, work_id, false).await?;
 
     let existing = sqlx::query_as::<_, Chapter>(
         "SELECT id, work_id, sequence_number, title, s3_blob_path, word_count, authors_note_before, authors_note_after, published_at, created_at, updated_at FROM chapters WHERE work_id = $1 AND sequence_number = $2"

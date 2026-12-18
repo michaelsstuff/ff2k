@@ -67,8 +67,7 @@ impl From<User> for UserProfileResponse {
         (status = 403, description = "Missing read:user scope", body = shared::models::ApiErrorResponse)
     ),
     security(
-        ("bearer_auth" = []),
-        ("session_cookie" = [])
+        ("bearer_auth" = [])
     )
 )]
 pub async fn get_current_user(
@@ -91,8 +90,7 @@ pub async fn get_current_user(
         (status = 422, description = "Unprocessable request payload", body = shared::models::ApiErrorResponse)
     ),
     security(
-        ("bearer_auth" = []),
-        ("session_cookie" = [])
+        ("bearer_auth" = [])
     )
 )]
 pub async fn update_user_preferences(
@@ -134,8 +132,7 @@ pub async fn update_user_preferences(
         (status = 400, description = "Invalid theme value", body = shared::models::ApiErrorResponse)
     ),
     security(
-        ("session_cookie" = []),
-        ("bearer_auth" = [])
+        ("session_cookie" = [])
     )
 )]
 pub async fn update_theme_preference(

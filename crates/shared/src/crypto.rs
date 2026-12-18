@@ -162,11 +162,10 @@ pub fn verify_age_token(token: &str, secret: &str) -> Option<(String, bool)> {
     let payload = parts[0];
     let signature = parts[1];
 
+    let provided_sig = hex::decode(signature).ok()?;
     let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).ok()?;
     mac.update(payload.as_bytes());
-    let expected_sig = hex::encode(mac.finalize().into_bytes());
-
-    if signature != expected_sig {
+    if mac.verify_slice(&provided_sig).is_err() {
         return None;
     }
 
@@ -236,14 +235,16 @@ pub fn verify_ephemeral_like_token(
     let payload = parts[0];
     let signature = parts[1];
 
+    let provided_sig = match hex::decode(signature) {
+        Ok(b) => b,
+        Err(_) => return false,
+    };
     let mut mac = match HmacSha256::new_from_slice(secret.as_bytes()) {
         Ok(m) => m,
         Err(_) => return false,
     };
     mac.update(payload.as_bytes());
-    let expected_sig = hex::encode(mac.finalize().into_bytes());
-
-    if signature != expected_sig {
+    if mac.verify_slice(&provided_sig).is_err() {
         return false;
     }
 
@@ -306,14 +307,16 @@ pub fn verify_engagement_token(
         None => return false,
     };
 
+    let provided_sig = match hex::decode(signature) {
+        Ok(b) => b,
+        Err(_) => return false,
+    };
     let mut mac = match HmacSha256::new_from_slice(secret.as_bytes()) {
         Ok(m) => m,
         Err(_) => return false,
     };
     mac.update(payload.as_bytes());
-    let expected_sig = hex::encode(mac.finalize().into_bytes());
-
-    if signature != expected_sig {
+    if mac.verify_slice(&provided_sig).is_err() {
         return false;
     }
 

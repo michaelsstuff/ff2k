@@ -1,6 +1,6 @@
 use crate::{
     extractors::SessionAuth,
-    routes::web::{home::WorkViewItem, seo::resolve_base_url},
+    routes::web::{home::WorkViewItem, seo::canonical_base_url},
     services::{
         likes_service, reading_progress_service, report_service, user_service, work_service,
     },
@@ -196,17 +196,42 @@ fn extract_snapshot_target_label(snapshot: &str, target_type: ReportTarget) -> S
     }
 }
 
+/// Safely extracts the system-generated `Reported URL:` header only for Work/Chapter snapshots
+/// and enforces a strict URL scheme allowlist to prevent stored XSS via bio/comment injection.
+fn extract_safe_report_target_url(target_type: ReportTarget, content_snapshot: &str) -> String {
+    if !matches!(target_type, ReportTarget::Work | ReportTarget::Chapter) {
+        return String::new();
+    }
+
+    // Only inspect the structured header block preceding the first blank line
+    let candidate = content_snapshot
+        .lines()
+        .take_while(|l| !l.trim().is_empty())
+        .find_map(|l| l.strip_prefix("Reported URL: "))
+        .map(str::trim)
+        .unwrap_or("");
+
+    let is_safe_url = !candidate.is_empty()
+        && !candidate
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+        && (candidate.starts_with("https://")
+            || candidate.starts_with("http://")
+            || (candidate.starts_with('/') && !candidate.starts_with("//")));
+
+    if is_safe_url {
+        candidate.to_string()
+    } else {
+        String::new()
+    }
+}
+
 fn fetch_report_view_items(reports: Vec<shared::models::UserReport>) -> Vec<UserReportViewItem> {
     reports
         .into_iter()
         .map(|r| {
             let target_label = extract_snapshot_target_label(&r.content_snapshot, r.target_type);
-            let target_url = r
-                .content_snapshot
-                .lines()
-                .find_map(|l| l.strip_prefix("Reported URL: "))
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default();
+            let target_url = extract_safe_report_target_url(r.target_type, &r.content_snapshot);
             UserReportViewItem {
                 id: r.id,
                 target_type: r.target_type.as_str().to_string(),
@@ -348,7 +373,7 @@ pub async fn profile_page(
 pub async fn profile_submit(
     State(state): State<AppState>,
     session_auth: SessionAuth,
-    req_headers: HeaderMap,
+    _req_headers: HeaderMap,
     Form(form): Form<UpdateProfileForm>,
 ) -> Response {
     let user = match session_auth.require_user_web() {
@@ -358,7 +383,7 @@ pub async fn profile_submit(
 
     let mut error_msg = String::new();
     let mut success_msg = String::new();
-    let base_url = resolve_base_url(&req_headers, &state.config().base_url);
+    let base_url = canonical_base_url(&state.config().base_url);
 
     let new_email = form.email.trim().to_string();
     let new_adult_enabled = form.adult_content_enabled.as_deref() == Some("true")
@@ -554,7 +579,9 @@ pub async fn become_author(State(state): State<AppState>, session_auth: SessionA
         Err(redirect) => return redirect.into_response(),
     };
 
-    let _ = crate::services::user_service::set_user_role(&state, user.id, UserRole::Author).await;
+    if let Err(e) = crate::services::user_service::promote_reader_to_author(&state, user.id).await {
+        tracing::warn!(user_id = %user.id, "Failed to promote reader to author: {:?}", e);
+    }
 
     Redirect::to("/author/dashboard").into_response()
 }
@@ -761,8 +788,51 @@ pub async fn submit_report_web(
     {
         Ok(_) => Redirect::to("/profile?tab=reports&report_submitted=1").into_response(),
         Err(e) => {
-            let msg = e.user_message().replace(' ', "+");
+            let user_msg = e.user_message();
+            let msg = urlencoding::encode(&user_msg);
             Redirect::to(&format!("/profile?tab=reports&report_error={}", msg)).into_response()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_safe_report_target_url_blocks_bio_xss() {
+        // User profile bio containing a spoofed Reported URL with javascript: URI must be rejected
+        let user_snapshot =
+            "Username: attacker\nBio:\nReported URL: javascript:alert(document.domain)";
+        assert_eq!(
+            extract_safe_report_target_url(ReportTarget::User, user_snapshot),
+            ""
+        );
+
+        // Comment body containing javascript: URI must be rejected
+        let comment_snapshot = "Comment by attacker:\nReported URL: javascript:alert(1)";
+        assert_eq!(
+            extract_safe_report_target_url(ReportTarget::Comment, comment_snapshot),
+            ""
+        );
+
+        // Work snapshot with valid relative URL succeeds
+        let work_snapshot = "Work Title: Test\nReported URL: /works/test-story\n\nSummary body";
+        assert_eq!(
+            extract_safe_report_target_url(ReportTarget::Work, work_snapshot),
+            "/works/test-story"
+        );
+
+        // Protocol-relative or javascript: URLs in work snapshots are also rejected
+        let bad_work = "Work Title: Test\nReported URL: //evil.com/phish";
+        assert_eq!(
+            extract_safe_report_target_url(ReportTarget::Work, bad_work),
+            ""
+        );
+        let js_work = "Work Title: Test\nReported URL: javascript:alert(1)";
+        assert_eq!(
+            extract_safe_report_target_url(ReportTarget::Work, js_work),
+            ""
+        );
     }
 }

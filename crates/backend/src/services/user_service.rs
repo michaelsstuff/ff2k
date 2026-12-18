@@ -1,7 +1,7 @@
 use crate::{services::auth_service, state::AppState};
 use shared::{
     mailer::TransactionalEmailKind,
-    models::{AuthProvider, LinkedIdentitySummary, User, UserIdentity, UserRole, Work},
+    models::{AuthProvider, LinkedIdentitySummary, User, UserIdentity, Work},
     AppError, AppResult, BackgroundJob,
 };
 use uuid::Uuid;
@@ -146,8 +146,7 @@ pub async fn update_user_profile(
             auth_service::validate_password_rules(pwd)?;
             crate::services::hibp_service::check_password_pwned(state, pwd).await?;
 
-            let hash = shared::crypto::hash_password(pwd)
-                .map_err(|e| AppError::InternalServerError(e.to_string()))?;
+            let hash = auth_service::hash_password_async(pwd.clone()).await?;
             new_password_hash = Some(hash);
         }
     }
@@ -378,15 +377,17 @@ pub async fn unlink_oauth_identity(
     Ok(())
 }
 
-pub async fn set_user_role(state: &AppState, user_id: Uuid, role: UserRole) -> AppResult<()> {
-    sqlx::query("UPDATE users SET role = $1, updated_at = NOW() WHERE id = $2")
-        .bind(role)
-        .bind(user_id)
-        .execute(state.db())
-        .await
-        .map_err(AppError::DatabaseError)?;
+/// Promotes a `reader` account to `author`. Does not modify `author`, `moderator`, or `admin` roles.
+pub async fn promote_reader_to_author(state: &AppState, user_id: Uuid) -> AppResult<bool> {
+    let result = sqlx::query(
+        "UPDATE users SET role = 'author', updated_at = NOW() WHERE id = $1 AND role = 'reader'",
+    )
+    .bind(user_id)
+    .execute(state.db())
+    .await
+    .map_err(AppError::DatabaseError)?;
 
-    Ok(())
+    Ok(result.rows_affected() > 0)
 }
 
 pub struct AuthorDashboardData {

@@ -639,6 +639,7 @@ pub struct WorkDetailTemplate {
     #[allow(dead_code)]
     pub rec_pmi_active: bool,
     pub rec_items: Vec<shared::models::recommendation::RecommendationItem>,
+    pub engagement_token: String,
 }
 
 #[derive(Template)]
@@ -1218,6 +1219,7 @@ pub async fn get_work_web(
     State(state): State<AppState>,
     Path(slug): Path<String>,
     Query(query): Query<WorkDetailQuery>,
+    geo: EdgeGeo,
     session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> Response {
@@ -1231,13 +1233,24 @@ pub async fn get_work_web(
 
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
-        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => return render_html_error(e.status_code(), e.user_message()),
     };
+
+    if let Err(e) =
+        work_service::ensure_work_publicly_readable(&state, &work, session_auth.user.as_ref()).await
+    {
+        return render_html_error(e.status_code(), e.user_message());
+    }
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
         let current_url = format!("/works/{}", slug);
         return render_age_gate_response(&state, work, &session_auth, &current_url).await;
     }
+
+    let client_ip = geo.client_ip.unwrap_or_else(|| "127.0.0.1".to_string());
+    let subnet = shared::crypto::mask_ip_to_subnet(&client_ip);
+    let engagement_token =
+        shared::crypto::sign_engagement_token(&work.id, &subnet, &state.config().edge_hmac_secret);
 
     let meta = match work_service::fetch_work_full_metadata(&state, work.clone()).await {
         Ok(m) => m,
@@ -1371,6 +1384,7 @@ pub async fn get_work_web(
         rec_mode: recs.mode.as_str().to_string(),
         rec_pmi_active: recs.pmi_active,
         rec_items: recs.items,
+        engagement_token,
     };
 
     let work_rating = template.work.rating;
@@ -1390,8 +1404,15 @@ pub async fn download_epub_web(
 
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
-        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => return render_html_error(e.status_code(), e.user_message()),
     };
+
+    if work.status != shared::models::WorkStatus::Published {
+        return render_html_error(
+            StatusCode::NOT_FOUND,
+            "Work not found or not published".to_string(),
+        );
+    }
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
         return attach_rating_header(
@@ -1457,8 +1478,15 @@ pub async fn download_pdf_web(
 
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
-        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => return render_html_error(e.status_code(), e.user_message()),
     };
+
+    if work.status != shared::models::WorkStatus::Published {
+        return render_html_error(
+            StatusCode::NOT_FOUND,
+            "Work not found or not published".to_string(),
+        );
+    }
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
         return attach_rating_header(
@@ -1536,8 +1564,15 @@ pub async fn generate_export_web(
 
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
-        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => return render_html_error(e.status_code(), e.user_message()),
     };
+
+    if work.status != shared::models::WorkStatus::Published {
+        return render_html_error(
+            StatusCode::NOT_FOUND,
+            "Work not found or not published".to_string(),
+        );
+    }
 
     let export_fmt = match shared::services::export_service::ExportFormat::parse(&format_type) {
         Ok(f) => f,
@@ -1625,8 +1660,15 @@ pub async fn get_export_status_web(
     let is_logged_in = session_auth.user.is_some();
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
-        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => return render_html_error(e.status_code(), e.user_message()),
     };
+
+    if work.status != shared::models::WorkStatus::Published {
+        return render_html_error(
+            StatusCode::NOT_FOUND,
+            "Work not found or not published".to_string(),
+        );
+    }
 
     let (epub_available, pdf_available) = if is_logged_in {
         match shared::services::export_service::get_work_export_status(
@@ -1689,8 +1731,14 @@ pub async fn read_chapter_web(
 
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
-        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => return render_html_error(e.status_code(), e.user_message()),
     };
+
+    if let Err(e) =
+        work_service::ensure_work_publicly_readable(&state, &work, session_auth.user.as_ref()).await
+    {
+        return render_html_error(e.status_code(), e.user_message());
+    }
 
     if work.rating.is_adult() && !age_ctx.is_adult_verified {
         let current_url = format!("/works/{}/chapters/{}", slug, seq);
@@ -1703,9 +1751,9 @@ pub async fn read_chapter_web(
     let engagement_token =
         shared::crypto::sign_engagement_token(&work.id, &subnet, &state.config().edge_hmac_secret);
 
-    let chapter = match work_service::get_chapter_details(&state, work.id, seq).await {
+    let chapter = match work_service::get_published_chapter_details(&state, work.id, seq).await {
         Ok(c) => c,
-        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => return render_html_error(e.status_code(), e.user_message()),
     };
 
     let reading_progress_enabled = session_auth
@@ -1809,6 +1857,11 @@ pub struct ViewSubmitForm {
     pub token: Option<String>,
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct LikeButtonQuery {
+    pub token: Option<String>,
+}
+
 pub async fn post_work_view_web(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -1817,8 +1870,12 @@ pub async fn post_work_view_web(
 ) -> Response {
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
-        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => return render_html_error(e.status_code(), e.user_message()),
     };
+
+    if work.status != shared::models::WorkStatus::Published {
+        return render_html_error(StatusCode::NOT_FOUND, "Work not found".to_string());
+    }
 
     let client_ip = geo.client_ip.unwrap_or_else(|| "127.0.0.1".to_string());
 
@@ -1831,29 +1888,48 @@ pub async fn post_work_view_web(
     .await
     {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => render_html_error(StatusCode::BAD_REQUEST, e.to_string()),
+        Err(e) => render_html_error(e.status_code(), e.user_message()),
     }
 }
 
 pub async fn get_like_button_web(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    Query(query): Query<LikeButtonQuery>,
     geo: EdgeGeo,
     _session_auth: SessionAuth,
 ) -> Response {
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
-        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => return render_html_error(e.status_code(), e.user_message()),
     };
+
+    if work.status != shared::models::WorkStatus::Published {
+        return render_html_error(StatusCode::NOT_FOUND, "Work not found".to_string());
+    }
 
     let client_ip = geo.client_ip.unwrap_or_else(|| "127.0.0.1".to_string());
     let subnet = shared::crypto::mask_ip_to_subnet(&client_ip);
-    let token = shared::crypto::sign_engagement_token_with_timestamp(
-        &work.id,
-        &subnet,
-        &state.config().edge_hmac_secret,
-        chrono::Utc::now().timestamp() - 10,
-    );
+
+    // Reuse the page-load engagement token if it is genuinely valid (>= 5s dwell time);
+    // otherwise mint a fresh non-backdated token so direct GET requests cannot bypass the time-lock.
+    let token = match query.token {
+        Some(t)
+            if shared::crypto::verify_engagement_token(
+                &t,
+                &work.id,
+                &subnet,
+                &state.config().edge_hmac_secret,
+            ) =>
+        {
+            t
+        }
+        _ => shared::crypto::sign_engagement_token(
+            &work.id,
+            &subnet,
+            &state.config().edge_hmac_secret,
+        ),
+    };
 
     let template = LikeButtonTemplate {
         work_slug: work.slug,
@@ -1873,8 +1949,12 @@ pub async fn post_work_like_web(
 ) -> Response {
     let work = match work_service::fetch_work_by_slug(&state, &slug).await {
         Ok(w) => w,
-        Err(e) => return render_html_error(StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => return render_html_error(e.status_code(), e.user_message()),
     };
+
+    if work.status != shared::models::WorkStatus::Published {
+        return render_html_error(StatusCode::NOT_FOUND, "Work not found".to_string());
+    }
 
     let client_ip = geo.client_ip.unwrap_or_else(|| "127.0.0.1".to_string());
     let user_opt = session_auth.user.as_ref();
@@ -1895,7 +1975,7 @@ pub async fn post_work_like_web(
             };
             template.into_response()
         }
-        Err(e) => render_html_error(StatusCode::TOO_MANY_REQUESTS, e.to_string()),
+        Err(e) => render_html_error(e.status_code(), e.user_message()),
     }
 }
 

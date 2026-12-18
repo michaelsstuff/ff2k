@@ -1,6 +1,6 @@
 use crate::{
     extractors::{EdgeGeo, SessionAuth},
-    routes::web::seo::resolve_base_url,
+    routes::web::seo::canonical_base_url,
     services::auth_service::{self, RegisterOutcome, VerifyEmailOutcome},
     state::AppState,
 };
@@ -45,17 +45,14 @@ fn extract_client_subnet(headers: &HeaderMap) -> Option<String> {
 pub async fn register(
     State(state): State<AppState>,
     geo: EdgeGeo,
-    req_headers: HeaderMap,
+    _req_headers: HeaderMap,
     Json(req): Json<RegisterRequest>,
 ) -> AppResult<impl IntoResponse> {
-    let base_url = resolve_base_url(&req_headers, &state.config().base_url);
+    let base_url = canonical_base_url(&state.config().base_url);
     match auth_service::register_user(&state, req, Some(geo.country_code), Some(&base_url)).await? {
-        RegisterOutcome::VerificationPending(pending) => Ok((
-            StatusCode::ACCEPTED,
-            HeaderMap::new(),
-            Json(serde_json::to_value(pending).unwrap()),
-        )
-            .into_response()),
+        RegisterOutcome::VerificationPending(pending) => {
+            Ok((StatusCode::ACCEPTED, HeaderMap::new(), Json(pending)).into_response())
+        }
         RegisterOutcome::VerifiedSession(auth_res) => {
             let secure_attr = if state.config().is_https() {
                 "; Secure"
@@ -138,7 +135,7 @@ pub async fn resend_verification(
     req_headers: HeaderMap,
     Json(req): Json<ResendVerificationRequest>,
 ) -> AppResult<impl IntoResponse> {
-    let base_url = resolve_base_url(&req_headers, &state.config().base_url);
+    let base_url = canonical_base_url(&state.config().base_url);
     let subnet = extract_client_subnet(&req_headers);
     auth_service::resend_verification_email(&state, &req.email, subnet.as_deref(), Some(&base_url))
         .await?;
@@ -165,7 +162,7 @@ pub async fn forgot_password(
     req_headers: HeaderMap,
     Json(req): Json<ForgotPasswordRequest>,
 ) -> AppResult<impl IntoResponse> {
-    let base_url = resolve_base_url(&req_headers, &state.config().base_url);
+    let base_url = canonical_base_url(&state.config().base_url);
     let subnet = extract_client_subnet(&req_headers);
     auth_service::request_password_reset(&state, &req.email, subnet.as_deref(), Some(&base_url))
         .await?;

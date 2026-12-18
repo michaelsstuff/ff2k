@@ -202,9 +202,11 @@ fn attach_api_rating_header(mut response: Response, rating: ContentRating) -> Re
 pub async fn get_work(
     State(state): State<AppState>,
     Path(work_id): Path<Uuid>,
+    session_auth: SessionAuth,
     age_ctx: AgeGateContext,
 ) -> AppResult<Response> {
     let work = work_service::fetch_work_by_id(&state, work_id).await?;
+    work_service::ensure_work_publicly_readable(&state, &work, session_auth.user.as_ref()).await?;
     let rating = work.rating;
 
     // Check Age Verification if Mature or Explicit
@@ -295,10 +297,12 @@ pub async fn create_chapter(
 pub async fn get_chapter(
     State(state): State<AppState>,
     Path((work_id, seq)): Path<(Uuid, i32)>,
+    session_auth: SessionAuth,
     age_ctx: AgeGateContext,
     geo: EdgeGeo,
 ) -> AppResult<Response> {
     let work = work_service::fetch_work_by_id(&state, work_id).await?;
+    work_service::ensure_work_publicly_readable(&state, &work, session_auth.user.as_ref()).await?;
     let rating = work.rating;
 
     if rating.is_adult() && !age_ctx.is_adult_verified {
@@ -308,7 +312,7 @@ pub async fn get_chapter(
         ));
     }
 
-    let mut chapter = work_service::get_chapter_details(&state, work_id, seq).await?;
+    let mut chapter = work_service::get_published_chapter_details(&state, work_id, seq).await?;
     let client_ip = geo.client_ip.unwrap_or_else(|| "127.0.0.1".to_string());
     let subnet = shared::crypto::mask_ip_to_subnet(&client_ip);
     let token =

@@ -90,7 +90,7 @@ pub async fn get_work_vibe(
     post,
     path = "/api/v1/works/{work_id}/vibe-vote",
     tag = "Recommendations",
-    security(("session_cookie" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("work_id" = Uuid, Path, description = "Work UUID")
     ),
@@ -98,7 +98,8 @@ pub async fn get_work_vibe(
     responses(
         (status = 200, description = "Anonymous impression recorded or already submitted", body = SubmitVibeVoteResponse),
         (status = 400, description = "Validation error"),
-        (status = 401, description = "Authentication required")
+        (status = 401, description = "Authentication required"),
+        (status = 403, description = "Missing write:recommendations scope")
     )
 )]
 pub async fn submit_vibe_vote(
@@ -107,6 +108,7 @@ pub async fn submit_vibe_vote(
     auth: ApiAuth,
     Json(payload): Json<SubmitVibeVoteRequest>,
 ) -> AppResult<Json<SubmitVibeVoteResponse>> {
+    auth.require_scope("write:recommendations")?;
     let res =
         recommendation_service::submit_anonymous_vibe_vote(&state, work_id, auth.user.id, payload)
             .await?;
@@ -118,13 +120,14 @@ pub async fn submit_vibe_vote(
     post,
     path = "/api/v1/recommendations/{work_id}/dismiss",
     tag = "Recommendations",
-    security(("session_cookie" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     params(
         ("work_id" = Uuid, Path, description = "Work UUID to dismiss")
     ),
     responses(
         (status = 204, description = "Recommendation dismissed"),
-        (status = 401, description = "Authentication required")
+        (status = 401, description = "Authentication required"),
+        (status = 403, description = "Missing write:recommendations scope")
     )
 )]
 pub async fn dismiss_recommendation(
@@ -132,6 +135,7 @@ pub async fn dismiss_recommendation(
     Path(work_id): Path<Uuid>,
     auth: ApiAuth,
 ) -> AppResult<StatusCode> {
+    auth.require_scope("write:recommendations")?;
     recommendation_service::dismiss_recommendation(&state, auth.user.id, work_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -141,10 +145,11 @@ pub async fn dismiss_recommendation(
     get,
     path = "/api/v1/recommendations/for-you",
     tag = "Recommendations",
-    security(("session_cookie" = []), ("bearer_auth" = [])),
+    security(("bearer_auth" = [])),
     responses(
         (status = 200, description = "Personalized taste shelves and stale reminders", body = ForYouResponse),
-        (status = 401, description = "Authentication required")
+        (status = 401, description = "Authentication required"),
+        (status = 403, description = "Missing read:recommendations scope")
     )
 )]
 pub async fn get_for_you_recommendations(
@@ -152,6 +157,7 @@ pub async fn get_for_you_recommendations(
     auth: ApiAuth,
     age_gate: AgeGateContext,
 ) -> AppResult<Json<ForYouResponse>> {
+    auth.require_scope("read:recommendations")?;
     let is_adult = age_gate.is_adult_verified
         || (auth.user.is_age_verified && auth.user.adult_content_enabled);
     let res = recommendation_service::get_for_you_shelves(&state, auth.user.id, is_adult).await?;

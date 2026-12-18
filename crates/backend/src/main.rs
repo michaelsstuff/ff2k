@@ -49,16 +49,25 @@ async fn main() -> anyhow::Result<()> {
         .layer(cors);
 
     // Spawn background task for bulk-flushing dirty reading progress from Redis to PostgreSQL
+    let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
     let flush_state = state.clone();
     let flusher_handle = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(5));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            interval.tick().await;
-            if let Err(e) =
-                services::reading_progress_service::flush_dirty_progress_batch(&flush_state, 500)
-                    .await
-            {
-                tracing::warn!("Periodic progress flush error: {:?}", e);
+            tokio::select! {
+                _ = interval.tick() => {
+                    if let Err(e) =
+                        services::reading_progress_service::flush_dirty_progress_batch(&flush_state, 500)
+                            .await
+                    {
+                        tracing::warn!("Periodic progress flush error: {:?}", e);
+                    }
+                }
+                _ = shutdown_rx.changed() => {
+                    tracing::info!("Background progress flusher stopping for graceful shutdown...");
+                    break;
+                }
             }
         }
     });
@@ -71,9 +80,25 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
-    flusher_handle.abort();
-    let _ = services::reading_progress_service::flush_dirty_progress_batch(&state, 5000).await;
-    tracing::info!("Final reading progress flush completed.");
+    // Signal background flusher to exit cleanly so no in-flight batch is aborted mid-write
+    let _ = shutdown_tx.send(true);
+    if let Err(e) = flusher_handle.await {
+        tracing::warn!("Background progress flusher join error: {:?}", e);
+    }
+
+    // Drain remaining dirty progress in bounded batches
+    let mut total_flushed = 0usize;
+    for _ in 0..50 {
+        match services::reading_progress_service::flush_dirty_progress_batch(&state, 1000).await {
+            Ok(0) => break,
+            Ok(n) => total_flushed += n,
+            Err(e) => {
+                tracing::warn!("Final reading progress flush error: {:?}", e);
+                break;
+            }
+        }
+    }
+    tracing::info!(total_flushed, "Final reading progress flush completed.");
 
     Ok(())
 }

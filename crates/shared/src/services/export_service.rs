@@ -192,6 +192,31 @@ pub async fn request_export(
     slug: &str,
     format: ExportFormat,
 ) -> AppResult<ExportStatus> {
+    // Verify the work exists and is published BEFORE exposing cached presigned URLs or queuing compilation
+    let state_row =
+        sqlx::query_as::<
+            _,
+            (
+                crate::models::WorkStatus,
+                crate::models::WorkExportState,
+                Option<String>,
+            ),
+        >("SELECT status, export_status, export_failure_reason FROM works WHERE id = $1")
+        .bind(work_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(AppError::DatabaseError)?;
+
+    let (work_status, export_state, failure_reason) = match state_row {
+        Some(row) if row.0 == crate::models::WorkStatus::Published => row,
+        _ => {
+            return Err(AppError::NotFound(
+                "Work not found or not published".to_string(),
+            ));
+        }
+    };
+    let _ = work_status;
+
     let ext = format.extension();
     let key = format!("exports/{}/export.{}", work_id, ext);
 
@@ -215,30 +240,20 @@ pub async fn request_export(
     }
 
     // Work-level state machine: check for failed or processing status
-    let state_row = sqlx::query_as::<_, (crate::models::WorkExportState, Option<String>)>(
-        "SELECT export_status, export_failure_reason FROM works WHERE id = $1",
-    )
-    .bind(work_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(AppError::DatabaseError)?;
-
-    if let Some((export_state, failure_reason)) = state_row {
-        match export_state {
-            crate::models::WorkExportState::Processing => {
-                // Thundering herd protection: Already processing, return Queued without duplicate job or quota cost
-                return Ok(ExportStatus::Queued);
-            }
-            crate::models::WorkExportState::Failed => {
-                let reason = failure_reason
-                    .unwrap_or_else(|| "Compilation timed out or layout error".to_string());
-                return Err(AppError::ValidationError(format!(
-                    "Document export is currently unavailable for this work: {}. Please notify the author.",
-                    reason
-                )));
-            }
-            _ => {}
+    match export_state {
+        crate::models::WorkExportState::Processing => {
+            // Thundering herd protection: Already processing, return Queued without duplicate job or quota cost
+            return Ok(ExportStatus::Queued);
         }
+        crate::models::WorkExportState::Failed => {
+            let reason = failure_reason
+                .unwrap_or_else(|| "Compilation timed out or layout error".to_string());
+            return Err(AppError::ValidationError(format!(
+                "Document export is currently unavailable for this work: {}. Please notify the author.",
+                reason
+            )));
+        }
+        _ => {}
     }
 
     // Mark status as processing before queuing

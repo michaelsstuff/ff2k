@@ -977,10 +977,7 @@ pub async fn complete_oauth_registration(
     }
 
     let user_id = Uuid::new_v4();
-    let country = req
-        .country_code
-        .or(default_country)
-        .unwrap_or_else(|| "US".to_string());
+    let country = auth_service::normalize_country_code(req.country_code, default_country)?;
     let email_verified_at = if pending.email.is_some() && pending.email_verified {
         Some(Utc::now())
     } else {
